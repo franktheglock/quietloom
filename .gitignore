@@ -1,0 +1,6 @@
+# Godot 4 import cache and editor state
+.godot/
+# temporary / local
+*.tmp
+*.log
+tests/out/
