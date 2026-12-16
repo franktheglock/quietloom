@@ -20,6 +20,7 @@ const SCREENS: Dictionary = {
 	"settings": "res://src/ui/settings_screen.gd",
 	"main_menu": "res://src/ui/main_menu.gd",
 	"inventory": "res://src/ui/inventory_screen.gd",
+	"base": "res://src/ui/base_panel.gd",
 }
 
 const DEFAULT_ARENA := "default"
@@ -42,6 +43,7 @@ var warp_overlay: WarpOverlay = null
 var discoveries: Discoveries = null
 var scanner: Scanner = null
 var inventory: Inventory = null
+var bases: BaseManager = null
 
 var _save_provider: Galaxy.SaveProvider = null
 var _start_system: int = Galaxy.HOME_ID
@@ -91,6 +93,13 @@ func _exit_tree() -> void:
 	if Game.has_meta("inventory"):
 		Game.remove_meta("inventory")
 	Game.set("inventory", null)
+	if bases != null:
+		var cur_b: Variant = Save.providers.get(BaseManager.SAVE_KEY, null)
+		if cur_b == bases:
+			Save.unregister(BaseManager.SAVE_KEY)
+		if Game.has_meta("bases"):
+			Game.remove_meta("bases")
+		bases = null
 	scanner = null
 	if is_inside_tree():
 		get_tree().paused = false
@@ -216,6 +225,12 @@ func _build() -> void:
 	scanner.name = "Scanner"
 	scanner.discoveries = discoveries
 	add_child(scanner)
+
+	# Planet bases: BaseManager save provider + runtime/views ("bases" meta; main.bases).
+	bases = BaseManager.new()
+	bases.name = "BaseManager"
+	add_child(bases)
+	Game.set_meta("bases", bases)
 
 	var hud := Hud.new()
 	hud.name = "Hud"

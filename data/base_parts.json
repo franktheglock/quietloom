@@ -1,0 +1,77 @@
+{
+"outpost_core": {
+	"name": "Outpost Core", "desc": "Heart of a planet outpost. Provides 200 storage and a small trickle of power. Removing it deconstructs the whole base.",
+	"size": [3, 3], "cost": {"ferrite_plate": 8, "copper_wire": 4, "carbon_fiber": 2},
+	"hp": 600, "power": 4, "storage": 200, "cat": "core", "pool": true, "build_time": 0
+},
+"solar_panel": {
+	"name": "Solar Panel", "desc": "Generates up to 6 power in daylight, scaled by time of day. Nothing at night.",
+	"size": [1, 1], "cost": {"ferrite_plate": 2, "silicate": 4},
+	"hp": 80, "power": 6, "cat": "power", "build_time": 0
+},
+"wind_turbine": {
+	"name": "Wind Turbine", "desc": "Generates 5 power on windy worlds, 2 elsewhere. Constant day and night.",
+	"size": [1, 1], "cost": {"ferrite_plate": 3, "copper_wire": 2},
+	"hp": 100, "power": 5, "cat": "power", "build_time": 0
+},
+"reactor": {
+	"name": "Fusion Reactor", "desc": "Generates 25 power. Burns one fuel cell every 60 seconds from base storage. Explodes violently when destroyed.",
+	"size": [2, 2], "cost": {"ferrite_plate": 6, "copper_wire": 4, "circuits": 2, "fuel_cell": 1},
+	"hp": 150, "power": 25, "cat": "power", "volatile": true, "fuel": "fuel_cell", "fuel_time": 60, "build_time": 0
+},
+"battery": {
+	"name": "Battery Bank", "desc": "Stores up to 120 power for brownouts and night operation.",
+	"size": [1, 1], "cost": {"ferrite_plate": 2, "copper_wire": 2, "sulfur": 2},
+	"hp": 80, "power_cap": 120, "cat": "power", "build_time": 0
+},
+"storage_vault": {
+	"name": "Storage Vault", "desc": "Adds 400 resource storage to the outpost's shared pool.",
+	"size": [2, 2], "cost": {"ferrite_plate": 5, "copper_wire": 1},
+	"hp": 250, "storage": 400, "cat": "storage", "pool": true, "build_time": 0
+},
+"refiner": {
+	"name": "Refiner", "desc": "Refines raw resources into refined materials using a selected refine recipe (one batch every 4 s).",
+	"size": [2, 2], "cost": {"ferrite_plate": 5, "copper_wire": 2, "silicate": 4},
+	"hp": 200, "power": -8, "storage": 80, "cat": "production", "build_time": 0
+},
+"fabricator": {
+	"name": "Fabricator", "desc": "Crafts ammo and consumables from the base pool using a selected recipe (one batch every 4 s).",
+	"size": [2, 2], "cost": {"ferrite_plate": 5, "copper_wire": 3, "circuits": 1},
+	"hp": 200, "power": -12, "storage": 80, "cat": "production", "build_time": 0
+},
+"miner": {
+	"name": "Auto-Miner", "desc": "Mines the ore vein tile under or next to it every 3 s, depositing the ore into base storage. Stops when the veins are exhausted.",
+	"size": [1, 1], "cost": {"ferrite_plate": 3, "copper_wire": 1},
+	"hp": 120, "power": -5, "cat": "production", "mine_time": 3, "build_time": 0
+},
+"landing_pad": {
+	"name": "Landing Pad", "desc": "Flat pad for your ship: free refuel, slow hull repair while landed, automatic cargo storage and a respawn anchor.",
+	"size": [3, 3], "cost": {"ferrite_plate": 10, "copper_wire": 2, "sulfur": 2},
+	"hp": 400, "power": 0, "cat": "landing", "repair_rate": 20, "build_time": 0
+},
+"turret": {
+	"name": "Defense Turret", "desc": "Shoots hostile creatures within 420 px for 14 damage twice a second.",
+	"size": [1, 1], "cost": {"ferrite_plate": 3, "copper_wire": 2},
+	"hp": 120, "power": -4, "cat": "defense", "dmg": 14, "rate": 2, "range": 420, "build_time": 0
+},
+"shield_projector": {
+	"name": "Shield Projector", "desc": "Projects a 400-point base shield that absorbs damage to structures and regenerates 15 points per second.",
+	"size": [2, 2], "cost": {"ferrite_plate": 6, "copper_wire": 4, "glass": 2, "circuits": 1},
+	"hp": 200, "power": -20, "cat": "defense", "shield": 400, "shield_regen": 15, "build_time": 0
+},
+"lamp": {
+	"name": "Flood Lamp", "desc": "Lights the surrounding area with a warm glow.",
+	"size": [1, 1], "cost": {"ferrite_plate": 1, "copper_wire": 1, "glass": 1},
+	"hp": 40, "power": -1, "cat": "utility", "build_time": 0
+},
+"wall": {
+	"name": "Steel Wall", "desc": "Tough 300 HP barrier. Needs no power.",
+	"size": [1, 1], "cost": {"ferrite_plate": 2},
+	"hp": 300, "power": 0, "cat": "defense", "build_time": 0
+},
+"drone_pad": {
+	"name": "Drone Pad", "desc": "Octagonal service pad with storage for two combat drones (fleet milestone).",
+	"size": [2, 2], "cost": {"ferrite_plate": 6, "copper_wire": 2, "circuits": 2},
+	"hp": 220, "power": -6, "storage": 100, "cat": "utility", "drone_cap": 2, "build_time": 0
+}
+}
