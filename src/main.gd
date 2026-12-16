@@ -20,6 +20,7 @@ const SCREENS: Dictionary = {
 	"settings": "res://src/ui/settings_screen.gd",
 	"main_menu": "res://src/ui/main_menu.gd",
 	"inventory": "res://src/ui/inventory_screen.gd",
+	"tactical": "res://src/ui/tactical_map.gd",
 }
 
 const DEFAULT_ARENA := "default"
@@ -42,6 +43,8 @@ var warp_overlay: WarpOverlay = null
 var discoveries: Discoveries = null
 var scanner: Scanner = null
 var inventory: Inventory = null
+var fleet: FleetManager = null
+var fleet_director: FleetDirector = null
 
 var _save_provider: Galaxy.SaveProvider = null
 var _start_system: int = Galaxy.HOME_ID
@@ -91,6 +94,19 @@ func _exit_tree() -> void:
 	if Game.has_meta("inventory"):
 		Game.remove_meta("inventory")
 	Game.set("inventory", null)
+	if fleet != null and is_instance_valid(fleet):
+		var cur_f: Variant = Save.providers.get(FleetManager.SAVE_KEY, null)
+		if cur_f == fleet:
+			Save.unregister(FleetManager.SAVE_KEY)
+	if Game.has_meta("fleet"):
+		var mf_v: Variant = Game.get_meta("fleet")
+		if mf_v == fleet or mf_v == null:
+			Game.remove_meta("fleet")
+	fleet = null
+	if Game.has_meta("fleet_director"):
+		Game.remove_meta("fleet_director")
+	fleet_director = null
+	Game.set("fleet", null)
 	scanner = null
 	if is_inside_tree():
 		get_tree().paused = false
@@ -169,6 +185,14 @@ func _build() -> void:
 	world_node.add_child(director)
 	Game.director = director
 
+	# Enemy fleets: carrier + escorts + drones, boarding parties, paced waves and far despawn.
+	var fdir := FleetDirector.new()
+	fdir.name = "FleetDirector"
+	fdir.auto_waves = ambient
+	world_node.add_child(fdir)
+	fleet_director = fdir
+	Game.set_meta("fleet_director", fdir)
+
 	# Combat: projectiles, weapon controllers attached to every vessel, salvage pickups.
 	var cm := CombatManager.new()
 	cm.name = "CombatManager"
@@ -207,6 +231,12 @@ func _build() -> void:
 	Game.set("inventory", inventory)
 	Game.set_meta("inventory", inventory)
 	Ev.on("docked", Callable(inventory, "on_docked"))
+	# Fleet: owned ships/drones/mothership roster, orders, crew and save provider "fleet".
+	fleet = FleetManager.new()
+	fleet.name = "FleetManager"
+	add_child(fleet)
+	Game.set("fleet", fleet)
+	Game.set_meta("fleet", fleet)
 	# Discovery: logbook save provider + scanner. Created for the galaxy and the arena sandbox;
 	# the scanner lives on main so system rebuilds keep it, and pauses with the tree. First-scan
 	# and story rewards are paid into the shared Inventory wallet through the credits_provider hook.
@@ -238,7 +268,9 @@ func _build() -> void:
 		_spawn_galaxy_starter(player as Player)
 	else:
 		var arena2 := Game.world as Arena
-		player.spawn_ship(ExampleDesigns.starter_ship(), arena2.spawn_point)
+		var starter := player.spawn_ship(ExampleDesigns.starter_ship(), arena2.spawn_point)
+		if fleet != null and starter != null and is_instance_valid(fleet):
+			fleet.register_owned(starter, "player")
 	# Title screen on a normal windowed launch (never under tests/tools, `--no-menu` skips it,
 	# `--menu` forces it for screenshots).
 	if _want_main_menu():
@@ -346,6 +378,8 @@ func _spawn_galaxy_starter(player: Player) -> void:
 	var v := player.spawn_ship(_galaxy_starter_design(), system.spawn_point, rot)
 	if v != null:
 		v.add_cargo("warp_fuel", STARTING_WARP_FUEL)
+		if fleet != null and is_instance_valid(fleet):
+			fleet.register_owned(v, "player")
 	player.system_id = _start_system
 	galaxy.mark_visited(_start_system)
 	galaxy.record_known_stations(_start_system, system.details, true)
@@ -363,6 +397,10 @@ func new_game(seed_value: int = 0, p_system_id: int = -1) -> void:
 	galaxy = Galaxy.generate(sd)
 	if discoveries != null:
 		discoveries.reset()
+	if fleet_director != null and is_instance_valid(fleet_director):
+		fleet_director.reset()
+	if fleet != null and is_instance_valid(fleet):
+		fleet.reset()
 	if scanner != null and scanner.has_method("cancel_scan"):
 		scanner.cancel_scan()
 	var sid := p_system_id if p_system_id >= 0 else Galaxy.HOME_ID

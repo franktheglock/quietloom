@@ -339,6 +339,7 @@ func _draw() -> void:
 		_draw_cursor()
 		_draw_target_panel(v, tgt)
 		_draw_radar(v, tgt)
+	_draw_fleet_summary(on_foot)
 	_draw_scan()
 
 func _draw_status(v: Vessel) -> void:
@@ -870,6 +871,38 @@ func _draw_target_panel(v: Vessel, t: Vessel) -> void:
 	if sh_frac > 0.0:
 		draw_rect(Rect2(x, y + 101.0, w * sh_frac, 7.0), UiTheme.SHIELD, true)
 
+## Compact fleet roster line (owned ships / drones) + tactical map key hint. Drawn above the
+## bottom-left status panel so it never overlaps existing HUD elements.
+func _draw_fleet_summary(on_foot: bool) -> void:
+	var fleet_now: FleetManager = FleetManager.current()
+	if fleet_now == null:
+		return
+	var ships := 0
+	var drones := 0
+	var crew_n := 0
+	for v in fleet_now.owned_list():
+		if v.kind == "drone" or (v.design != null and v.design.kind == "drone"):
+			drones += 1
+		else:
+			ships += 1
+		crew_n += fleet_now.crew_roster(v).size()
+	if ships + drones <= 0:
+		return
+	if _font == null:
+		_font = ThemeDB.fallback_font
+		if _hint_style == null:
+			_ensure_styles()
+	var text := "FLEET  %d %s · %d %s · %d crew    [%s] Tactical" % [ships, "ship" if ships == 1 else "ships", drones, "drone" if drones == 1 else "drones", crew_n, Keys.label("tactical")]
+	# PILOT: sits just below the top-left radar/sensor label, clear of the scan prompt and bottom
+	# panels. ON_FOOT: sits under the top-left supplies chip so it never covers the interior view.
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
+	var fy := 66.0 if on_foot else 376.0
+	var rect := Rect2(MARGIN, fy, minf(tw + 26.0, 440.0), 26.0)
+	if rect.position.y + rect.size.y > size.y - 8.0:
+		return
+	draw_style_box(_hint_style, rect)
+	_text_left(Vector2(rect.position.x + 12.0, rect.position.y + 18.0), text, 13, UiTheme.TEAL)
+
 func _draw_radar(v: Vessel, tgt: Vessel) -> void:
 	var center := Vector2(MARGIN + RADAR_R + 4.0, MARGIN + TARGET_H + 14.0 + RADAR_R + 4.0)
 	var r := RADAR_R
@@ -890,6 +923,7 @@ func _draw_radar(v: Vessel, tgt: Vessel) -> void:
 	var sensor := maxf(float(v.stats.get("sensor_range", 0.0)), 600.0)
 	var pcenter := Targeting.center(v)
 	var inner := r - 9.0
+	var fleet_now: FleetManager = FleetManager.current()
 	if is_inside_tree():
 		for n_v: Node in get_tree().get_nodes_in_group("vessels"):
 			if not (n_v is Vessel):
@@ -913,6 +947,9 @@ func _draw_radar(v: Vessel, tgt: Vessel) -> void:
 				br = 2.3
 			draw_circle(bp, br + 1.4, Color(0.0, 0.0, 0.0, 0.55 * alpha))
 			draw_circle(bp, br, Color(col.r, col.g, col.b, alpha))
+			if fleet_now != null and fleet_now.is_owned(o):
+				# Owned fleet contacts get a teal ring so escorts/drones stand out from contacts.
+				draw_arc(bp, br + 3.0, 0.0, TAU, 14, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.85 * alpha), 1.2, true)
 			if tgt != null and o == tgt:
 				draw_arc(bp, br + 4.6, 0.0, TAU, 20, Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.95), 1.8, true)
 	# Player marker at the centre, pointing along the ship's heading.
