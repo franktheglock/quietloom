@@ -1,0 +1,1633 @@
+class_name Vessel
+extends RigidBody2D
+## Runtime ship instance (DESIGN.md 3.3 / 3.4). Owns a copy of a ShipDesign, simulates flight,
+## power, heat, shields, logic, damage and splitting.
+
+signal part_destroyed(vessel, uid, pos)
+signal vessel_split(vessel, fragment)
+signal vessel_destroyed(vessel)
+signal structure_changed
+
+const DIRS4: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+const NOZZLES: Array[Vector2] = [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]
+const COLLISION_MIN_SPEED := 120.0
+const COLLISION_DMG_FACTOR := 0.06
+const BOOST_MULT := 1.8
+const BOOST_FUEL_PER_SEC := 0.8
+const SHIELD_REGEN_DELAY := 2.0
+const OVERHEAT_DPS := 3.0
+const OVERHEAT_INTERVAL := 2.0
+const LOGIC_PERIOD := 0.1
+const SPREAD_CHANCE := 0.10
+const MAX_CONTACTS := 8
+
+var design: ShipDesign = null
+var hp: Dictionary = {}
+var team: int = C.TEAM_NEUTRAL
+var kind: String = "ship"
+var control: Dictionary = {"thrust": Vector2.ZERO, "turn": 0.0, "fire": {}, "boost": false, "brake": false}
+var pilot: Node = null
+var is_derelict: bool = false
+var shield: float = 0.0
+var energy: float = 0.0
+var heat: float = 0.0
+var fuel: float = 0.0
+var power_ratio: float = 1.0
+var docked_to: Vessel = null
+var stats: Dictionary = {}
+var brain: Node = null
+var channels: Dictionary = {}
+var cargo: Dictionary = {}
+
+# --- internals ------------------------------------------------------------------------------
+var _dirty: bool = false
+var _needs_ready_rebuild: bool = false
+var _in_integrate: bool = false
+var _tick_start_usec: int = 0
+var tick_usec: int = 0
+var _flash: bool = false
+
+var _shape_nodes: Array[CollisionShape2D] = []
+var _hull: VesselHull = null
+var _glow: VesselGlow = null
+var _plumes: VesselPlumes = null
+var _glow_mat: CanvasItemMaterial = null
+
+var _thrusters: Array[Dictionary] = []
+var _gens: Array[Dictionary] = []
+var _consumers: Array[Dictionary] = []
+var _torque_parts: Array[Dictionary] = []
+var _shields: Array[Dictionary] = []
+var _diss_parts: Array[Dictionary] = []
+var _logic_parts: Array[Dictionary] = []
+var _clamps: Array[Dictionary] = []
+
+var _thrust_levels: Dictionary = {}     # uid -> effective level (0..1+)
+var _disabled: Dictionary = {}          # uid -> seconds remaining
+var _burns: Dictionary = {}             # uid -> {dps, left, spread}
+var _hurt_flash: Dictionary = {}        # uid -> seconds remaining
+var _had_flash: bool = false
+var _plumes_active: bool = false
+var _shield_hold: float = 0.0
+var _overheat_cd: float = 0.0
+var _now_overheated: bool = false
+var _logic_accum: float = 0.0
+var _logic_time: float = 0.0
+var _last_paint: int = -1
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+# docking internals (leader side keeps _docked_targets; follower side keeps _dock_*)
+var _docked_targets: Array[Vessel] = []
+var _dock_rel: Transform2D = Transform2D.IDENTITY
+var _dock_clamp_uid: int = 0
+var _dock_target_cell: Vector2i = Vector2i.ZERO
+var _dock_side: int = 0
+var _dock_prev_freeze: bool = false
+var _dock_prev_freeze_mode: int = RigidBody2D.FREEZE_MODE_STATIC
+var _dock_sig_connected: bool = false
+# Fragments created from inside _integrate_forces are spawned deferred (physics queries are flushing).
+var _pending_frags: Array[Dictionary] = []
+var _pending_spawn_scheduled: bool = false
+
+func _init() -> void:
+	collision_layer = C.L_VESSEL
+	collision_mask = C.L_VESSEL | C.L_STATIC
+	gravity_scale = 0.0
+	linear_damp_mode = RigidBody2D.DAMP_MODE_REPLACE
+	linear_damp = 0.3
+	angular_damp_mode = RigidBody2D.DAMP_MODE_REPLACE
+	angular_damp = 1.5
+	contact_monitor = true
+	max_contacts_reported = MAX_CONTACTS
+	can_sleep = false
+	center_of_mass_mode = RigidBody2D.CENTER_OF_MASS_MODE_CUSTOM
+	_rng.seed = 0x51A7C0DE
+	_ensure_nodes()
+
+func _enter_tree() -> void:
+	add_to_group("vessels")
+
+func _ready() -> void:
+	if _needs_ready_rebuild and design != null:
+		_needs_ready_rebuild = false
+		_do_rebuild()
+		reset_physics_interpolation()
+	if not _docked_targets.is_empty():
+		_connect_dock_signal()
+
+func _exit_tree() -> void:
+	_disconnect_dock_signal()
+	# Release links without touching the physics server while the tree is coming apart.
+	if not _docked_targets.is_empty():
+		var list: Array[Vessel] = _docked_targets.duplicate()
+		_docked_targets.clear()
+		for t: Vessel in list:
+			if t != null and is_instance_valid(t) and t.docked_to == self:
+				t.docked_to = null
+				t._restore_freeze()
+	if docked_to != null and is_instance_valid(docked_to):
+		docked_to._docked_targets.erase(self)
+	docked_to = null
+
+func _ensure_nodes() -> void:
+	if _hull != null:
+		return
+	_plumes = VesselPlumes.new()
+	_plumes.name = "Plumes"
+	_plumes.vessel = self
+	_plumes.z_index = -1
+	_glow_mat = CanvasItemMaterial.new()
+	_glow_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_plumes.material = _glow_mat
+	add_child(_plumes, false, Node.INTERNAL_MODE_DISABLED)
+
+	_hull = VesselHull.new()
+	_hull.name = "Hull"
+	_hull.vessel = self
+	add_child(_hull, false, Node.INTERNAL_MODE_DISABLED)
+
+	_glow = VesselGlow.new()
+	_glow.name = "Glow"
+	_glow.vessel = self
+	_glow.material = _glow_mat
+	add_child(_glow, false, Node.INTERNAL_MODE_DISABLED)
+
+# --- setup / rebuild ------------------------------------------------------------------------
+
+func setup(d: ShipDesign, opts: Dictionary = {}) -> void:
+	_ensure_nodes()
+	if not _docked_targets.is_empty() or docked_to != null:
+		undock()
+	if d == null:
+		design = ShipDesign.new()
+	else:
+		design = d.clone()
+	team = int(opts.get("team", C.TEAM_NEUTRAL))
+	kind = design.kind
+	control = {"thrust": Vector2.ZERO, "turn": 0.0, "fire": {}, "boost": false, "brake": false}
+	pilot = null
+	brain = null
+	cargo = {}
+	channels = {}
+	heat = 0.0
+	energy = 0.0
+	shield = 0.0
+	fuel = 0.0
+	power_ratio = 1.0
+	hp.clear()
+	_thrust_levels.clear()
+	_disabled.clear()
+	_burns.clear()
+	_hurt_flash.clear()
+	_had_flash = false
+	_plumes_active = false
+	_shield_hold = 0.0
+	_overheat_cd = 0.0
+	_now_overheated = false
+	_logic_accum = 0.0
+	_logic_time = 0.0
+	_last_paint = -1
+	_dirty = false
+	_docked_targets.clear()
+	docked_to = null
+
+	_do_rebuild()
+
+	var com_v: Variant = stats.get("com", Vector2.ZERO)
+	var com: Vector2 = com_v if com_v is Vector2 else Vector2.ZERO
+	var xf_v: Variant = opts.get("xform", null)
+	if xf_v is Transform2D:
+		global_transform = xf_v
+	else:
+		var pos_v: Variant = opts.get("pos", Vector2.ZERO)
+		var pos: Vector2 = pos_v if pos_v is Vector2 else Vector2.ZERO
+		var rot := float(opts.get("rot", 0.0))
+		rotation = rot
+		global_position = pos - com.rotated(rot)
+	var vel_v: Variant = opts.get("vel", Vector2.ZERO)
+	linear_velocity = vel_v if vel_v is Vector2 else Vector2.ZERO
+	angular_velocity = float(opts.get("ang_vel", 0.0))
+
+	var given_v: Variant = opts.get("hp", null)
+	if given_v is Dictionary and not (given_v as Dictionary).is_empty():
+		var given: Dictionary = given_v
+		for uid_v: Variant in design.parts:
+			var uid: int = int(uid_v)
+			if given.has(uid):
+				hp[uid] = clampf(float(given[uid]), 0.0, part_hp_max(uid))
+			elif given.has(str(uid)):
+				hp[uid] = clampf(float(given[str(uid)]), 0.0, part_hp_max(uid))
+
+	var derelict_opt: bool = bool(opts.get("derelict", false))
+	is_derelict = derelict_opt or not _has_core()
+
+	# Pools start full on a fresh vessel.
+	energy = float(stats.get("battery", 0.0))
+	fuel = float(stats.get("fuel_cap", 0.0))
+	shield = float(stats.get("shield_cap", 0.0))
+	heat = 0.0
+	power_ratio = 1.0
+	_refresh_systems()
+	_queue_visuals()
+	if is_inside_tree():
+		reset_physics_interpolation()
+		_needs_ready_rebuild = false
+	else:
+		_needs_ready_rebuild = true
+
+## Recompute shapes, mass, centre of mass, inertia, stats and redraw. Immediate unless called
+## from inside the physics integration step, where it is batched to the next tick.
+func rebuild() -> void:
+	if _in_integrate:
+		_dirty = true
+	else:
+		_do_rebuild()
+
+func _mark_dirty() -> void:
+	_dirty = true
+	if not is_inside_tree():
+		_do_rebuild()
+
+func _do_rebuild() -> void:
+	_dirty = false
+	if design == null:
+		return
+	stats = design.compute_stats()
+	kind = design.kind
+	_sync_hp()
+	_rebuild_shapes()
+
+	var mass_v := float(stats.get("mass", 0.0))
+	mass = maxf(mass_v, 0.001)
+	center_of_mass_mode = RigidBody2D.CENTER_OF_MASS_MODE_CUSTOM
+	var com_v: Variant = stats.get("com", Vector2.ZERO)
+	center_of_mass = com_v if com_v is Vector2 else Vector2.ZERO
+	inertia = maxf(float(stats.get("inertia", 0.0)), 1.0)
+
+	energy = clampf(energy, 0.0, float(stats.get("battery", 0.0)))
+	fuel = clampf(fuel, 0.0, float(stats.get("fuel_cap", 0.0)))
+	shield = clampf(shield, 0.0, float(stats.get("shield_cap", 0.0)))
+	_trim_cargo()
+
+	_refresh_systems()
+	if not _has_core():
+		is_derelict = true
+	_queue_visuals()
+	structure_changed.emit()
+
+func _sync_hp() -> void:
+	for uid_v: Variant in hp.keys():
+		var uid: int = int(uid_v)
+		if not design.parts.has(uid):
+			hp.erase(uid)
+	for uid_v: Variant in design.parts:
+		var uid: int = int(uid_v)
+		var mx := part_hp_max(uid)
+		if not hp.has(uid):
+			hp[uid] = mx
+		else:
+			var cur := float(hp[uid])
+			if cur > mx:
+				hp[uid] = mx
+			elif cur < 0.0:
+				hp[uid] = 0.0
+
+func _trim_cargo() -> void:
+	if cargo.is_empty():
+		return
+	var cap := int(stats.get("cargo_cap", 0.0))
+	var total := 0
+	for k_v: Variant in cargo:
+		total += int(cargo[k_v])
+	if total <= cap:
+		return
+	var over := total - cap
+	var keys: Array = cargo.keys()
+	for i in range(keys.size() - 1, -1, -1):
+		if over <= 0:
+			break
+		var k: Variant = keys[i]
+		var q := int(cargo[k])
+		if q <= over:
+			over -= q
+			cargo.erase(k)
+		else:
+			cargo[k] = q - over
+			over = 0
+
+## Number of collision shapes currently used by this vessel.
+func shape_count() -> int:
+	return _shape_nodes.size()
+
+func _rebuild_shapes() -> void:
+	# CollisionShape2D only registers with a CollisionObject2D when it is a direct child of it
+	# (Godot requires this), so the merged rectangles live directly on the Vessel body.
+	for cs: CollisionShape2D in _shape_nodes:
+		if cs != null and is_instance_valid(cs):
+			if cs.get_parent() == self:
+				remove_child(cs)
+			cs.queue_free()
+	_shape_nodes.clear()
+	if design == null:
+		return
+	var rects := _greedy_rects()
+	for r: Rect2i in rects:
+		var cs := CollisionShape2D.new()
+		var shape := RectangleShape2D.new()
+		shape.size = Vector2(float(r.size.x * C.PART), float(r.size.y * C.PART))
+		cs.shape = shape
+		cs.position = Vector2((float(r.position.x) + float(r.size.x) * 0.5) * float(C.PART), (float(r.position.y) + float(r.size.y) * 0.5) * float(C.PART))
+		add_child(cs, false, Node.INTERNAL_MODE_DISABLED)
+		_shape_nodes.append(cs)
+
+## Greedy-meshes the occupied cells into as few rectangles as possible.
+func _greedy_rects() -> Array[Rect2i]:
+	var out: Array[Rect2i] = []
+	if design == null or design.parts.is_empty():
+		return out
+	var rows: Dictionary = {}     # y -> {x: true}
+	var row_xs: Dictionary = {}   # y -> sorted Array[int]
+	for uid_v: Variant in design.parts:
+		var p: Dictionary = design.parts[uid_v]
+		var def_id := str(p.get("def", ""))
+		if not DB.parts.has(def_id):
+			continue
+		var cell: Vector2i = p.get("cell", Vector2i.ZERO)
+		var size: Vector2i = DB.part_size(def_id, int(p.get("rot", 0)))
+		for dy in size.y:
+			var y := cell.y + dy
+			var row: Dictionary = rows.get(y, {})
+			if not rows.has(y):
+				rows[y] = row
+			for dx in size.x:
+				row[cell.x + dx] = true
+	var ys: Array = rows.keys()
+	ys.sort()
+	for y_v: Variant in ys:
+		var y: int = int(y_v)
+		var row: Dictionary = rows[y]
+		var xs: Array = row.keys()
+		xs.sort()
+		row_xs[y] = xs
+	var used_rows: Dictionary = {} # y -> {x: true}
+	for y_v: Variant in ys:
+		var y: int = int(y_v)
+		var xs: Array = row_xs[y]
+		var used_row: Dictionary = used_rows.get(y, {})
+		if not used_rows.has(y):
+			used_rows[y] = used_row
+		var i := 0
+		while i < xs.size():
+			var x: int = int(xs[i])
+			if used_row.has(x):
+				i += 1
+				continue
+			# extend width
+			var w := 1
+			while i + w < xs.size() and int(xs[i + w]) == x + w and not used_row.has(x + w):
+				w += 1
+			# extend height
+			var h := 1
+			while true:
+				var ny := y + h
+				if not rows.has(ny):
+					break
+				var nrow: Dictionary = rows[ny]
+				var nused: Dictionary = used_rows.get(ny, {})
+				var ok := true
+				for xx in range(x, x + w):
+					if not nrow.has(xx) or nused.has(xx):
+						ok = false
+						break
+				if not ok:
+					break
+				h += 1
+			# mark used
+			for yy in range(y, y + h):
+				var urow: Dictionary = used_rows.get(yy, {})
+				if not used_rows.has(yy):
+					used_rows[yy] = urow
+					used_rows[yy] = urow
+				for xx in range(x, x + w):
+					urow[xx] = true
+			out.append(Rect2i(x, y, w, h))
+			i += w
+	return out
+
+func _refresh_systems() -> void:
+	_thrusters.clear()
+	_gens.clear()
+	_consumers.clear()
+	_torque_parts.clear()
+	_shields.clear()
+	_diss_parts.clear()
+	_logic_parts.clear()
+	_clamps.clear()
+	_thrust_levels.clear()
+	if design == null:
+		return
+	for uid_v: Variant in design.parts:
+		var uid: int = int(uid_v)
+		var p: Dictionary = design.parts[uid_v]
+		var def_id := str(p.get("def", ""))
+		var def: Dictionary = DB.parts.get(def_id, {})
+		if def.is_empty():
+			continue
+		var rot := posmod(int(p.get("rot", 0)), 4)
+		var cell: Vector2i = p.get("cell", Vector2i.ZERO)
+		var size: Vector2i = DB.part_size(def_id, rot)
+		var centre := Vector2((float(cell.x) + float(size.x) * 0.5) * float(C.PART), (float(cell.y) + float(size.y) * 0.5) * float(C.PART))
+		var ch_v: Variant = p.get("channel", "")
+		var ch: String = str(ch_v) if (ch_v is String or ch_v is StringName) else ""
+		var power := float(def.get("power", 0.0))
+		var is_thruster := false
+		if def.has("thrust"):
+			var thrust_v := float(def.get("thrust", 0.0))
+			if thrust_v > 0.0:
+				is_thruster = true
+				_thrusters.append({
+					"uid": uid,
+					"ch": ch,
+					"pos": centre,
+					"dir": C.facing(rot),
+					"thrust": thrust_v,
+					"omni": bool(def.get("omni", false)),
+					"power": maxf(0.0, -power),
+					"heat": float(def.get("heat", 0.0)),
+					"rot": rot,
+				})
+		if power > 0.0:
+			_gens.append({"uid": uid, "ch": ch, "power": power, "heat": float(def.get("heat", 0.0))})
+		elif power < 0.0 and not is_thruster:
+			_consumers.append({"uid": uid, "ch": ch, "draw": -power})
+		var tq := float(def.get("torque", 0.0))
+		if tq > 0.0:
+			_torque_parts.append({"uid": uid, "ch": ch, "torque": tq})
+		var sh := float(def.get("shield", 0.0))
+		if sh > 0.0:
+			_shields.append({"uid": uid, "ch": ch, "cap": sh, "regen": float(def.get("shield_regen", 0.0))})
+		var hd := float(def.get("heat_diss", 0.0))
+		if hd > 0.0:
+			_diss_parts.append({"uid": uid, "ch": ch, "diss": hd})
+		var lg_v: Variant = def.get("logic", "")
+		if lg_v is String and str(lg_v) != "":
+			_logic_parts.append({"uid": uid, "ch": ch, "kind": str(lg_v)})
+		if bool(def.get("dock", false)):
+			_clamps.append({"uid": uid, "ch": ch, "cell": cell, "rot": rot})
+
+# --- frame updates --------------------------------------------------------------------------
+
+func _physics_process(delta: float) -> void:
+	_tick_start_usec = Time.get_ticks_usec()
+	if _dirty:
+		_do_rebuild()
+	if design == null:
+		return
+	# Release links whose leader vanished.
+	if docked_to != null and (not is_instance_valid(docked_to)):
+		docked_to = null
+		_restore_freeze()
+	_update_flashes(delta)
+	_update_disabled(delta)
+	_update_burns(delta)
+	if design == null:
+		return
+	_update_overheat(delta)
+	if design == null:
+		return
+	_logic_time += delta
+	_logic_accum += delta
+	if _logic_accum >= LOGIC_PERIOD - 0.00001:
+		_logic_accum -= LOGIC_PERIOD
+		if _logic_accum < 0.0:
+			_logic_accum = 0.0
+		_evaluate_logic()
+	# Repaint if the design's paint index changed without a rebuild.
+	if design.paint != _last_paint:
+		_queue_visuals()
+	if freeze:
+		tick_usec = Time.get_ticks_usec() - _tick_start_usec
+
+func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
+	if design == null:
+		return
+	_in_integrate = true
+	var dt: float = state.step
+	if dt <= 0.0:
+		dt = 1.0 / 60.0
+	var xf: Transform2D = state.transform
+
+	# --- control input ---
+	var thrust_in := Vector2.ZERO
+	var turn_in := 0.0
+	var brake_in := false
+	var boost_req := false
+	if not is_derelict:
+		var tv: Variant = control.get("thrust", Vector2.ZERO)
+		if tv is Vector2:
+			thrust_in = tv
+		turn_in = clampf(float(control.get("turn", 0.0)), -1.0, 1.0)
+		brake_in = bool(control.get("brake", false))
+		boost_req = bool(control.get("boost", false))
+
+	# --- brake: fire available thrusters against local velocity ---
+	if brake_in:
+		var lv: Vector2 = state.linear_velocity.rotated(-xf.get_rotation())
+		var sp := lv.length()
+		if sp > 0.5:
+			var mag := clampf(sp / 20.0, 0.0, 1.0)
+			thrust_in = (-lv / sp) * mag
+		else:
+			thrust_in = Vector2.ZERO
+
+	# --- boost ---
+	var boosting := false
+	if boost_req and fuel > 0.0 and not is_derelict:
+		boosting = true
+		if not (Game.is_creative() and team == C.TEAM_PLAYER):
+			fuel = maxf(0.0, fuel - BOOST_FUEL_PER_SEC * dt)
+
+	# --- first pass: desired thruster activity and power demand ---
+	var thruster_raw_power := 0.0
+	var count := _thrusters.size()
+	for i in count:
+		var e: Dictionary = _thrusters[i]
+		var uid: int = int(e["uid"])
+		if not _entry_active(uid, str(e["ch"])):
+			continue
+		if bool(e["omni"]):
+			var units := 0.0
+			for nz: Vector2 in NOZZLES:
+				units += clampf(thrust_in.dot(nz), 0.0, 1.0)
+			thruster_raw_power += float(e["power"]) * units
+		else:
+			var dir_raw: Vector2 = e["dir"]
+			var raw := clampf(thrust_in.dot(dir_raw), 0.0, 1.0)
+			thruster_raw_power += float(e["power"]) * raw
+
+	# --- power generation, passive draw, reaction torque ---
+	var gen := 0.0
+	for i in _gens.size():
+		var g: Dictionary = _gens[i]
+		if _entry_active(int(g["uid"]), str(g["ch"])):
+			gen += float(g["power"])
+	var passive := 0.0
+	for i in _consumers.size():
+		var c: Dictionary = _consumers[i]
+		if _entry_active(int(c["uid"]), str(c["ch"])):
+			passive += float(c["draw"])
+	var torque_cap := 0.0
+	for i in _torque_parts.size():
+		var t: Dictionary = _torque_parts[i]
+		if _entry_active(int(t["uid"]), str(t["ch"])):
+			torque_cap += float(t["torque"])
+
+	var demand_raw := passive + thruster_raw_power
+	var battery_cap := maxf(float(stats.get("battery", 0.0)), 0.0)
+	var heat_cap := float(stats.get("heat_cap", 0.0))
+	var over := heat > heat_cap
+	var ratio := 1.0
+	if demand_raw > 0.0001:
+		var need := demand_raw * dt
+		var avail := energy + gen * dt
+		if avail >= need:
+			ratio = 1.0
+		else:
+			ratio = clampf(avail / need, 0.0, 1.0)
+	if over:
+		ratio *= 0.5
+	power_ratio = ratio
+	var draw_actual := passive + thruster_raw_power * ratio
+	energy = clampf(energy + (gen - draw_actual) * dt, 0.0, battery_cap)
+
+	# --- thrusters: forces at their own positions, heat, plume levels ---
+	var boost_mult := BOOST_MULT if boosting else 1.0
+	var heat_factor := 3.0 if boosting else 1.0
+	var heat_gen := 0.0
+	var any_fired := false
+	for i in count:
+		var e: Dictionary = _thrusters[i]
+		var uid: int = int(e["uid"])
+		var level_eff := 0.0
+		if _entry_active(uid, str(e["ch"])):
+			var thrust_force := float(e["thrust"])
+			var pos_local: Vector2 = e["pos"]
+			var dir_local: Vector2 = e["dir"]
+			var offset_world: Vector2 = xf.basis_xform(pos_local)
+			if bool(e["omni"]):
+				for nz: Vector2 in NOZZLES:
+					var lraw := clampf(thrust_in.dot(nz), 0.0, 1.0)
+					if lraw <= 0.0:
+						continue
+					var leff := lraw * ratio
+					var fw: Vector2 = xf.basis_xform(nz) * (thrust_force * leff * boost_mult)
+					state.apply_force(fw, offset_world)
+					heat_gen += float(e["heat"]) * leff * heat_factor
+					if leff > level_eff:
+						level_eff = leff
+			else:
+				var lraw2 := clampf(thrust_in.dot(dir_local), 0.0, 1.0)
+				if lraw2 > 0.0:
+					var leff2 := lraw2 * ratio
+					var fw2: Vector2 = xf.basis_xform(dir_local) * (thrust_force * leff2 * boost_mult)
+					state.apply_force(fw2, offset_world)
+					heat_gen += float(e["heat"]) * leff2 * heat_factor
+					level_eff = leff2
+		_thrust_levels[uid] = level_eff
+		if level_eff > 0.002:
+			any_fired = true
+	if any_fired or _plumes_active:
+		_plumes_active = any_fired
+		if _plumes != null:
+			_plumes.queue_redraw()
+
+	# --- heat ---
+	for i in _gens.size():
+		var g: Dictionary = _gens[i]
+		if _entry_active(int(g["uid"]), str(g["ch"])):
+			heat_gen += float(g["heat"])
+	var heat_diss_now := 0.0
+	for i in _diss_parts.size():
+		var d: Dictionary = _diss_parts[i]
+		if _entry_active(int(d["uid"]), str(d["ch"])):
+			heat_diss_now += float(d["diss"])
+	heat = maxf(0.0, heat + (heat_gen - heat_diss_now) * dt)
+	_now_overheated = heat > heat_cap
+
+	# --- turning and flight assist ---
+	if not is_derelict:
+		var assist_on: bool = bool(Settings.get_value("flight_assist"))
+		if assist_on and absf(turn_in) < 0.05:
+			var limit := torque_cap * power_ratio
+			var assist := -state.angular_velocity * float(stats.get("inertia", 0.0)) * 6.0
+			state.apply_torque(clampf(assist, -limit, limit))
+		elif absf(turn_in) > 0.0:
+			state.apply_torque(turn_in * torque_cap * power_ratio)
+
+	# --- shields ---
+	var sh_cap := 0.0
+	var sh_regen := 0.0
+	for i in _shields.size():
+		var s: Dictionary = _shields[i]
+		if _entry_active(int(s["uid"]), str(s["ch"])):
+			sh_cap += float(s["cap"])
+			sh_regen += float(s["regen"])
+	if shield > sh_cap:
+		shield = sh_cap
+	if _shield_hold > 0.0:
+		_shield_hold = maxf(0.0, _shield_hold - dt)
+	elif shield < sh_cap:
+		shield = minf(sh_cap, shield + sh_regen * power_ratio * dt)
+
+	# --- collision damage ---
+	_handle_collisions(state)
+
+	_in_integrate = false
+	tick_usec = Time.get_ticks_usec() - _tick_start_usec
+
+func _entry_active(uid: int, ch: String) -> bool:
+	if float(hp.get(uid, 0.0)) <= 0.0:
+		return false
+	if _disabled.has(uid):
+		return false
+	if ch != "" and not bool(channels.get(ch, false)):
+		return false
+	return true
+
+# --- collision damage -----------------------------------------------------------------------
+
+func _handle_collisions(state: PhysicsDirectBodyState2D) -> void:
+	var n := state.get_contact_count()
+	if n <= 0:
+		return
+	var inv: Transform2D = state.transform.affine_inverse()
+	for i in n:
+		var lv: Vector2 = state.get_contact_local_velocity_at_position(i)
+		var cv: Vector2 = state.get_contact_collider_velocity_at_position(i)
+		var speed := (lv - cv).length()
+		if speed <= COLLISION_MIN_SPEED:
+			continue
+		var dmg := (speed - COLLISION_MIN_SPEED) * COLLISION_DMG_FACTOR
+		var pos: Vector2 = state.get_contact_local_position(i)
+		var local: Vector2 = inv * pos
+		var uid := _part_near_local(local)
+		if uid != 0:
+			damage_part(uid, dmg, "collision", pos, Vector2.ZERO, null)
+
+func _part_near_local(local: Vector2) -> int:
+	if design == null:
+		return 0
+	var cell := Vector2i(floori(local.x / float(C.PART)), floori(local.y / float(C.PART)))
+	var uid := design.part_at(cell)
+	if uid != 0 and float(hp.get(uid, 0.0)) > 0.0:
+		return uid
+	var best := 0
+	var best_d := INF
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			if dx == 0 and dy == 0:
+				continue
+			var nu := design.part_at(cell + Vector2i(dx, dy))
+			if nu == 0 or float(hp.get(nu, 0.0)) <= 0.0:
+				continue
+			var c := _part_local_centre(nu)
+			var d := c.distance_squared_to(local)
+			if d < best_d:
+				best_d = d
+				best = nu
+	return best
+
+func _part_local_centre(uid: int) -> Vector2:
+	if design == null or not design.parts.has(uid):
+		return Vector2.ZERO
+	var p: Dictionary = design.parts[uid]
+	var def_id := str(p.get("def", ""))
+	var rot := posmod(int(p.get("rot", 0)), 4)
+	var size: Vector2i = DB.part_size(def_id, rot)
+	var cell: Vector2i = p.get("cell", Vector2i.ZERO)
+	return Vector2((float(cell.x) + float(size.x) * 0.5) * float(C.PART), (float(cell.y) + float(size.y) * 0.5) * float(C.PART))
+
+# --- timed effects --------------------------------------------------------------------------
+
+func _update_flashes(delta: float) -> void:
+	if _hurt_flash.is_empty() and not _had_flash:
+		return
+	if _hurt_flash.is_empty():
+		_had_flash = false
+		_queue_visuals()
+		return
+	_had_flash = true
+	var removed := false
+	for uid_v: Variant in _hurt_flash.keys():
+		var uid: int = int(uid_v)
+		var t := float(_hurt_flash[uid]) - delta
+		if t <= 0.0:
+			_hurt_flash.erase(uid)
+			removed = true
+		else:
+			_hurt_flash[uid] = t
+	if removed:
+		_queue_visuals()
+
+func _update_disabled(delta: float) -> void:
+	if _disabled.is_empty():
+		return
+	for uid_v: Variant in _disabled.keys():
+		var uid: int = int(uid_v)
+		if design == null or not design.parts.has(uid):
+			_disabled.erase(uid)
+			continue
+		var t := float(_disabled[uid]) - delta
+		if t <= 0.0:
+			_disabled.erase(uid)
+		else:
+			_disabled[uid] = t
+
+func _update_burns(delta: float) -> void:
+	if _burns.is_empty():
+		return
+	var keys: Array = _burns.keys()
+	for uid_v: Variant in keys:
+		if design == null or _burns.is_empty():
+			return
+		var uid: int = int(uid_v)
+		if not _burns.has(uid):
+			continue
+		if not design.parts.has(uid) or float(hp.get(uid, 0.0)) <= 0.0:
+			_burns.erase(uid)
+			continue
+		var b: Dictionary = _burns[uid]
+		var dps := float(b.get("dps", 0.0))
+		var left := float(b.get("left", 0.0)) - delta
+		var spread_t := float(b.get("spread", 0.0)) + delta
+		if spread_t >= 1.0:
+			spread_t -= 1.0
+			if _rng.randf() < SPREAD_CHANCE:
+				var adj := _adjacent_uids(uid)
+				if not adj.is_empty():
+					var nuid: int = adj[_rng.randi_range(0, adj.size() - 1)]
+					if not _burns.has(nuid) and design != null and design.parts.has(nuid) and float(hp.get(nuid, 0.0)) > 0.0:
+						_burns[nuid] = {"dps": maxf(1.0, dps * 0.75), "left": 2.0, "spread": 0.0}
+		if left <= 0.0:
+			_burns.erase(uid)
+			continue
+		b["left"] = left
+		b["spread"] = spread_t
+		hp[uid] = float(hp.get(uid, 0.0)) - dps * delta
+		_hurt_flash[uid] = 0.1
+		if float(hp[uid]) <= 0.0:
+			_burns.erase(uid)
+			destroy_part(uid, "burn")
+			if design == null:
+				return
+		else:
+			_queue_visuals()
+
+func _update_overheat(delta: float) -> void:
+	if _overheat_cd > 0.0:
+		_overheat_cd = maxf(0.0, _overheat_cd - delta)
+	if not _now_overheated or design == null:
+		return
+	if _overheat_cd <= 0.0:
+		Ev.emit("overheat", {})
+		_overheat_cd = OVERHEAT_INTERVAL
+	var dmg := OVERHEAT_DPS * delta
+	var dead: Array[int] = []
+	for uid_v: Variant in design.parts.keys():
+		var uid: int = int(uid_v)
+		var cur := float(hp.get(uid, 0.0))
+		if cur <= 0.0:
+			continue
+		cur -= dmg
+		hp[uid] = cur
+		if cur <= 0.0:
+			dead.append(uid)
+	if not dead.is_empty():
+		for uid: int in dead:
+			destroy_part(uid, "overheat")
+			if design == null:
+				return
+	else:
+		_queue_visuals()
+
+# --- logic channels -------------------------------------------------------------------------
+
+func _evaluate_logic() -> void:
+	var prev: Dictionary = channels.duplicate()
+	channels.clear()
+	for i in _logic_parts.size():
+		var e: Dictionary = _logic_parts[i]
+		var uid: int = int(e["uid"])
+		if not _entry_active(uid, str(e["ch"])):
+			continue
+		var k := str(e["kind"])
+		if k == "sensor":
+			_eval_sensor(uid)
+		elif k == "timer":
+			_eval_timer(uid)
+	for i in _logic_parts.size():
+		var e2: Dictionary = _logic_parts[i]
+		var uid2: int = int(e2["uid"])
+		if str(e2["kind"]) != "gate":
+			continue
+		if not _entry_active(uid2, str(e2["ch"])):
+			continue
+		_eval_gate(uid2, prev)
+
+func _part_custom(uid: int) -> Dictionary:
+	if design == null or not design.parts.has(uid):
+		return {}
+	var p: Dictionary = design.parts[uid]
+	var cv: Variant = p.get("custom", {})
+	if cv is Dictionary:
+		return cv
+	return {}
+
+func _cfg_str(v: Variant) -> String:
+	if v is String or v is StringName:
+		return str(v)
+	return ""
+
+func _cfg_float(v: Variant) -> float:
+	if v is float:
+		return v if is_finite(v) else 0.0
+	if v is int:
+		return float(v)
+	if v is bool:
+		return 1.0 if v else 0.0
+	return 0.0
+
+func _eval_sensor(uid: int) -> void:
+	var cfg := _part_custom(uid)
+	var out_ch := _cfg_str(cfg.get("channel", ""))
+	if out_ch == "":
+		return
+	var stype := _cfg_str(cfg.get("type", ""))
+	var cond := false
+	if stype == "always":
+		cond = true
+	else:
+		var metric := 0.0
+		var known := true
+		match stype:
+			"enemy_in_range":
+				metric = _nearest_enemy_distance()
+			"distance":
+				var pv: Variant = cfg.get("point", null)
+				if pv is Array and (pv as Array).size() >= 2:
+					var arr: Array = pv
+					var px := _cfg_float(arr[0])
+					var py := _cfg_float(arr[1])
+					metric = global_position.distance_to(Vector2(px, py))
+				else:
+					metric = _nearest_enemy_distance()
+			"hull_pct":
+				metric = _hull_fraction() * 100.0
+			"shield_pct":
+				var scap := float(stats.get("shield_cap", 0.0))
+				metric = (shield / scap * 100.0) if scap > 0.0 else 0.0
+			"heat_pct":
+				var hcap := float(stats.get("heat_cap", 0.0))
+				if hcap > 0.0:
+					metric = heat / hcap * 100.0
+				else:
+					metric = 100.0 if heat > 0.0 else 0.0
+			"cargo_pct":
+				var ccap := float(stats.get("cargo_cap", 0.0))
+				if ccap > 0.0:
+					metric = float(cargo_used()) / ccap * 100.0
+				else:
+					metric = 100.0 if not cargo.is_empty() else 0.0
+			"fuel_pct":
+				var fcap := float(stats.get("fuel_cap", 0.0))
+				metric = (fuel / fcap * 100.0) if fcap > 0.0 else 0.0
+			_:
+				known = false
+		if not known:
+			return
+		var op := _cfg_str(cfg.get("op", ""))
+		var value := _cfg_float(cfg.get("value", 0.0))
+		match op:
+			"<":
+				cond = metric < value
+			">":
+				cond = metric > value
+			"<=":
+				cond = metric <= value
+			">=":
+				cond = metric >= value
+			_:
+				return
+	channels[out_ch] = cond
+
+func _eval_timer(uid: int) -> void:
+	var cfg := _part_custom(uid)
+	var out_ch := _cfg_str(cfg.get("channel", ""))
+	if out_ch == "":
+		return
+	var interval := _cfg_float(cfg.get("interval", 0.0))
+	if interval <= 0.0 or not is_finite(interval):
+		return
+	var duty := clampf(_cfg_float(cfg.get("duty", 0.5)), 0.0, 1.0)
+	var phase := fmod(_logic_time, interval)
+	if phase < 0.0:
+		phase += interval
+	channels[out_ch] = phase < interval * duty
+
+func _eval_gate(uid: int, prev: Dictionary) -> void:
+	var cfg := _part_custom(uid)
+	var out_ch := _cfg_str(cfg.get("channel", ""))
+	if out_ch == "":
+		return
+	var gate := _cfg_str(cfg.get("gate", ""))
+	var in_a := _cfg_str(cfg.get("in_a", ""))
+	var in_b := _cfg_str(cfg.get("in_b", ""))
+	var a := _read_channel(in_a, prev)
+	var b := _read_channel(in_b, prev)
+	var res := false
+	match gate:
+		"and":
+			res = a and b
+		"or":
+			res = a or b
+		"xor":
+			res = a != b
+		"not":
+			res = not a
+		_:
+			return
+	channels[out_ch] = res
+
+func _read_channel(nm: String, prev: Dictionary) -> bool:
+	if nm == "":
+		return false
+	if channels.has(nm):
+		return bool(channels[nm])
+	return bool(prev.get(nm, false))
+
+func _nearest_enemy_distance() -> float:
+	if not is_inside_tree():
+		return 1e9
+	var best := 1e9
+	var here := global_position
+	for n_v: Node in get_tree().get_nodes_in_group("vessels"):
+		if n_v == self or not (n_v is Vessel):
+			continue
+		var other: Vessel = n_v
+		if other.design == null or other.is_derelict:
+			continue
+		if not C.hostile(team, other.team):
+			continue
+		var d := here.distance_to(other.global_position)
+		if d < best:
+			best = d
+	return best
+
+func _hull_fraction() -> float:
+	if design == null:
+		return 0.0
+	var cur := 0.0
+	var mx := 0.0
+	for uid_v: Variant in design.parts:
+		var uid: int = int(uid_v)
+		mx += part_hp_max(uid)
+		cur += maxf(float(hp.get(uid, 0.0)), 0.0)
+	if mx <= 0.0:
+		return 0.0
+	return clampf(cur / mx, 0.0, 1.0)
+
+# --- queries --------------------------------------------------------------------------------
+
+func part_hp_max(uid: int) -> float:
+	if design == null or not design.parts.has(uid):
+		return 1.0
+	var p: Dictionary = design.parts[uid]
+	var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+	return maxf(float(def.get("hp", 1.0)), 0.001)
+
+func part_hp(uid: int) -> float:
+	if design == null or not design.parts.has(uid):
+		return 0.0
+	return float(hp.get(uid, 0.0))
+
+func is_part_flashing(uid: int) -> bool:
+	return _hurt_flash.has(uid)
+
+func is_part_disabled(uid: int) -> bool:
+	return _disabled.has(uid)
+
+func _world_xform() -> Transform2D:
+	return global_transform
+
+func _has_core() -> bool:
+	if design == null:
+		return false
+	for uid_v: Variant in design.parts:
+		var p: Dictionary = design.parts[uid_v]
+		var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+		if not str(def.get("core", "")).is_empty():
+			return true
+	return false
+
+func _part_core_kind_in(d: ShipDesign, uid: int) -> String:
+	if d == null or not d.parts.has(uid):
+		return ""
+	var p: Dictionary = d.parts[uid]
+	var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+	return str(def.get("core", ""))
+
+func _core_kind_of(uid: int) -> String:
+	if design == null or not design.parts.has(uid):
+		return ""
+	var p: Dictionary = design.parts[uid]
+	var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+	return str(def.get("core", ""))
+
+func part_world_pos(uid: int) -> Vector2:
+	if design == null or not design.parts.has(uid):
+		return _world_xform().origin
+	return _world_xform() * _part_local_centre(uid)
+
+func part_at_world(p: Vector2) -> int:
+	if design == null:
+		return 0
+	var local := _world_xform().affine_inverse() * p
+	var cell := Vector2i(floori(local.x / float(C.PART)), floori(local.y / float(C.PART)))
+	return design.part_at(cell)
+
+func living_parts() -> Array[int]:
+	var out: Array[int] = []
+	if design == null:
+		return out
+	for uid_v: Variant in design.parts:
+		var uid: int = int(uid_v)
+		if float(hp.get(uid, 0.0)) > 0.0:
+			out.append(uid)
+	return out
+
+func cargo_used() -> int:
+	var total := 0
+	for k_v: Variant in cargo:
+		total += int(cargo[k_v])
+	return total
+
+# --- cargo ----------------------------------------------------------------------------------
+
+func add_cargo(id: String, n: int) -> int:
+	if id == "" or n <= 0:
+		return 0
+	var cap := int(stats.get("cargo_cap", 0.0))
+	var space := cap - cargo_used()
+	if space <= 0:
+		return 0
+	var take := mini(n, space)
+	cargo[id] = int(cargo.get(id, 0)) + take
+	return take
+
+func take_cargo(id: String, n: int) -> int:
+	if n <= 0:
+		return 0
+	var have := int(cargo.get(id, 0))
+	if have <= 0:
+		return 0
+	var got := mini(n, have)
+	if got >= have:
+		cargo.erase(id)
+	else:
+		cargo[id] = have - got
+	return got
+
+# --- damage ---------------------------------------------------------------------------------
+
+func draw_power(amount: float) -> float:
+	if amount <= 0.0:
+		return 1.0
+	if energy >= amount:
+		energy -= amount
+		return 1.0
+	var got := energy
+	energy = 0.0
+	return clampf(got / amount, 0.0, 1.0)
+
+func damage_part(uid: int, amount: float, dmg_type: String, hit_pos: Vector2, impulse: Vector2 = Vector2.ZERO, source: Node = null) -> Dictionary:
+	var res := {"shield": false, "destroyed": false, "dealt": 0.0}
+	if design == null or not design.parts.has(uid):
+		return res
+	if float(hp.get(uid, 0.0)) <= 0.0:
+		return res
+	if Game.is_creative() and team == C.TEAM_PLAYER:
+		return res
+	if dmg_type == "emp":
+		if amount > 0.0:
+			set_disabled(uid, amount)
+		return res
+	if amount <= 0.0:
+		return res
+	var p: Dictionary = design.parts[uid]
+	var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+	var remaining := amount
+	var absorbed := 0.0
+	var hit_shield := false
+	if shield > 0.0:
+		absorbed = minf(shield, remaining)
+		shield -= absorbed
+		remaining -= absorbed
+		hit_shield = true
+		_shield_hold = SHIELD_REGEN_DELAY
+	var hp_dmg := 0.0
+	if remaining > 0.0:
+		var armor := clampf(float(def.get("armor", 0.0)), 0.0, 0.95)
+		hp_dmg = remaining * (1.0 - armor)
+	var dealt := absorbed + hp_dmg
+	if hp_dmg > 0.0:
+		hp[uid] = maxf(0.0, float(hp.get(uid, 0.0)) - hp_dmg)
+		_hurt_flash[uid] = 0.1
+		_had_flash = true
+		_queue_visuals()
+	if hit_shield or hp_dmg > 0.0:
+		Ev.emit("part_damaged", {"vessel": self, "uid": uid, "pos": hit_pos, "amount": dealt, "type": dmg_type})
+		if impulse != Vector2.ZERO and is_inside_tree():
+			apply_impulse(impulse, hit_pos - global_position)
+	res["shield"] = hit_shield
+	res["dealt"] = dealt
+	if float(hp.get(uid, 0.0)) <= 0.0:
+		res["destroyed"] = true
+		destroy_part(uid, dmg_type)
+	return res
+
+func set_disabled(uid: int, seconds: float) -> void:
+	if design == null or not design.parts.has(uid):
+		return
+	if seconds <= 0.0:
+		return
+	var cur := float(_disabled.get(uid, 0.0))
+	_disabled[uid] = maxf(cur, seconds)
+
+func apply_burn(uid: int, dps: float, seconds: float) -> void:
+	if design == null or not design.parts.has(uid):
+		return
+	if dps <= 0.0 or seconds <= 0.0:
+		return
+	if float(hp.get(uid, 0.0)) <= 0.0:
+		return
+	if _burns.has(uid):
+		var b: Dictionary = _burns[uid]
+		b["dps"] = maxf(float(b.get("dps", 0.0)), dps)
+		b["left"] = maxf(float(b.get("left", 0.0)), seconds)
+	else:
+		_burns[uid] = {"dps": dps, "left": seconds, "spread": 0.0}
+
+func repair_part(uid: int, amount: float) -> void:
+	if design == null or not design.parts.has(uid):
+		return
+	if amount <= 0.0:
+		return
+	var cur := float(hp.get(uid, 0.0))
+	if cur <= 0.0:
+		return
+	var mx := part_hp_max(uid)
+	var nxt := minf(mx, cur + amount)
+	if nxt > cur:
+		hp[uid] = nxt
+		_queue_visuals()
+
+func _adjacent_uids(uid: int) -> Array[int]:
+	var out: Array[int] = []
+	if design == null or not design.parts.has(uid):
+		return out
+	var seen: Dictionary = {}
+	var cells: Array[Vector2i] = design.part_cells(uid)
+	for c: Vector2i in cells:
+		for d: Vector2i in DIRS4:
+			var n := design.part_at(c + d)
+			if n != 0 and n != uid and not seen.has(n):
+				seen[n] = true
+				out.append(n)
+	return out
+
+func destroy_part(uid: int, cause: String = "") -> void:
+	if design == null or not design.parts.has(uid):
+		return
+	var p: Dictionary = design.parts[uid]
+	var def_id := str(p.get("def", ""))
+	var def: Dictionary = DB.parts.get(def_id, {})
+	var pos: Vector2 = part_world_pos(uid)
+	var volatile_amount := float(def.get("volatile", 0.0))
+	var adj: Array[int] = _adjacent_uids(uid)
+	var sz: Vector2i = DB.part_size(def_id, int(p.get("rot", 0)))
+	var fx_size := float(maxi(sz.x, sz.y) * C.PART)
+	design.remove_part(uid)
+	hp.erase(uid)
+	_disabled.erase(uid)
+	_burns.erase(uid)
+	_thrust_levels.erase(uid)
+	_hurt_flash.erase(uid)
+
+	part_destroyed.emit(self, uid, pos)
+	Ev.emit("part_destroyed", {"vessel": self, "uid": uid, "pos": pos})
+	Ev.emit("fx_explosion", {"pos": pos, "size": fx_size})
+	Ev.emit("salvage_drop", {"pos": pos, "part_def": def_id, "team": team})
+
+	if design.part_count() == 0:
+		_release_all_docking()
+		_mark_dirty()
+		vessel_destroyed.emit(self)
+		Ev.emit("vessel_destroyed", {"vessel": self})
+		queue_free()
+		return
+
+	var frags: Array[Vessel] = _split_after_loss(cause)
+	if volatile_amount > 0.0:
+		for nuid: int in adj:
+			if design != null and design.parts.has(nuid):
+				if float(hp.get(nuid, 0.0)) > 0.0:
+					damage_part(nuid, volatile_amount, "explosive", part_world_pos(nuid), Vector2.ZERO, null)
+			else:
+				for f: Vessel in frags:
+					if f != null and is_instance_valid(f) and f.design != null and f.design.parts.has(nuid):
+						if float(f.hp.get(nuid, 0.0)) > 0.0:
+							f.damage_part(nuid, volatile_amount, "explosive", f.part_world_pos(nuid), Vector2.ZERO, null)
+						break
+	_mark_dirty()
+
+func _split_after_loss(_cause: String) -> Array[Vessel]:
+	var frags: Array[Vessel] = []
+	if design == null or design.part_count() == 0:
+		return frags
+	var groups: Array = design.connected_groups()
+	if groups.size() <= 1:
+		if not _has_core():
+			is_derelict = true
+		return frags
+	var keeper_idx := -1
+	# 1. pilot's core when there is a pilot
+	if pilot != null and is_instance_valid(pilot):
+		for i in groups.size():
+			var grp: Array = groups[i]
+			for u_v: Variant in grp:
+				if _core_kind_of(int(u_v)) == "pilot":
+					keeper_idx = i
+					break
+			if keeper_idx >= 0:
+				break
+	# 2. largest group containing any core
+	if keeper_idx < 0:
+		var best_size := -1
+		for i in groups.size():
+			var grp2: Array = groups[i]
+			var has_core := false
+			for u_v: Variant in grp2:
+				if not _core_kind_of(int(u_v)).is_empty():
+					has_core = true
+					break
+			if has_core and grp2.size() > best_size:
+				best_size = grp2.size()
+				keeper_idx = i
+	# 3. largest group
+	if keeper_idx < 0:
+		var best2 := -1
+		for i in groups.size():
+			var grp3: Array = groups[i]
+			if grp3.size() > best2:
+				best2 = grp3.size()
+				keeper_idx = i
+	if keeper_idx < 0:
+		keeper_idx = 0
+
+	var base_xf: Transform2D = _world_xform()
+	var keeper_world := Vector2.ZERO
+	var keeper_n := 0
+	for u_v: Variant in groups[keeper_idx]:
+		keeper_world += base_xf * _part_local_centre(int(u_v))
+		keeper_n += 1
+	if keeper_n > 0:
+		keeper_world /= float(keeper_n)
+
+	var parent_node: Node = get_parent()
+	for i in groups.size():
+		if i == keeper_idx:
+			continue
+		var grp: Array = groups[i]
+		var fdesign: ShipDesign = design.extract(grp)
+		var fhp: Dictionary = {}
+		var has_drone := false
+		for u_v: Variant in grp:
+			var uu: int = int(u_v)
+			if hp.has(uu):
+				fhp[uu] = hp[uu]
+				hp.erase(uu)
+			if _part_core_kind_in(fdesign, uu) == "drone":
+				has_drone = true
+		var fstats: Dictionary = fdesign.compute_stats()
+		var fcom_v: Variant = fstats.get("com", Vector2.ZERO)
+		var fcom_local: Vector2 = fcom_v if fcom_v is Vector2 else Vector2.ZERO
+		var fcom_world: Vector2 = base_xf * fcom_local
+		var dir := fcom_world - keeper_world
+		if dir.length_squared() < 0.0001:
+			dir = Vector2.RIGHT.rotated(base_xf.get_rotation())
+		else:
+			dir = dir.normalized()
+
+		var pdata := {
+			"design": fdesign,
+			"hp": fhp,
+			"team": team,
+			"xform": base_xf,
+			"vel": linear_velocity + dir * 25.0,
+			"ang_vel": angular_velocity,
+			"has_drone": has_drone,
+			"parent": parent_node,
+		}
+		if _in_integrate:
+			_pending_frags.append(pdata)
+			if not _pending_spawn_scheduled:
+				_pending_spawn_scheduled = true
+				call_deferred("_spawn_pending_fragments")
+		else:
+			var frag := _spawn_fragment(pdata)
+			frags.append(frag)
+
+	if not _has_core():
+		is_derelict = true
+	return frags
+
+func _spawn_fragment(pdata: Dictionary) -> Vessel:
+	var frag := Vessel.new()
+	var parent_node: Node = pdata.get("parent", null)
+	if parent_node != null and is_instance_valid(parent_node):
+		parent_node.add_child(frag)
+	var has_drone: bool = bool(pdata.get("has_drone", false))
+	var opts := {
+		"team": int(pdata.get("team", C.TEAM_NEUTRAL)),
+		"xform": pdata.get("xform", Transform2D.IDENTITY),
+		"hp": pdata.get("hp", {}),
+		"derelict": not has_drone,
+		"vel": pdata.get("vel", Vector2.ZERO),
+	}
+	frag.setup(pdata.get("design", ShipDesign.new()), opts)
+	frag.angular_velocity = float(pdata.get("ang_vel", 0.0))
+	frag.is_derelict = not has_drone
+	if has_drone:
+		Ev.emit("vessel_spawned", {"vessel": frag})
+	vessel_split.emit(self, frag)
+	return frag
+
+func _spawn_pending_fragments() -> void:
+	_pending_spawn_scheduled = false
+	if _pending_frags.is_empty():
+		return
+	var list: Array[Dictionary] = _pending_frags.duplicate()
+	_pending_frags.clear()
+	for pdata: Dictionary in list:
+		_spawn_fragment(pdata)
+
+# --- docking --------------------------------------------------------------------------------
+
+func _cell_centre(cell: Vector2i) -> Vector2:
+	return Vector2((float(cell.x) + 0.5) * float(C.PART), (float(cell.y) + 0.5) * float(C.PART))
+
+func _dir_of_rot(rot: int) -> Vector2i:
+	var f := C.facing(rot)
+	return Vector2i(roundi(f.x), roundi(f.y))
+
+func can_dock(target: Vessel) -> Dictionary:
+	var res := {"ok": false, "cell": Vector2i.ZERO, "side": 0, "reason": "", "clamp_uid": 0}
+	if target == null or not is_instance_valid(target) or target == self:
+		res["reason"] = "invalid target"
+		return res
+	if target.design == null or design == null:
+		res["reason"] = "invalid target"
+		return res
+	if target.docked_to != null:
+		res["reason"] = "target already docked"
+		return res
+	var xf_a: Transform2D = _world_xform()
+	var xf_b: Transform2D = target._world_xform()
+	var inv_b: Transform2D = xf_b.affine_inverse()
+	var found_clamp := false
+	for i in _clamps.size():
+		var ce: Dictionary = _clamps[i]
+		var cuid: int = int(ce["uid"])
+		if not _entry_active(cuid, str(ce["ch"])):
+			continue
+		if not found_clamp:
+			found_clamp = true
+			res["clamp_uid"] = cuid
+		var ccell: Vector2i = ce["cell"]
+		var crot: int = int(ce["rot"]) & 3
+		var d := _dir_of_rot(crot)
+		# Front-edge cells of the clamp footprint (cells with no clamp cell in front).
+		var ccells: Array[Vector2i] = design.part_cells(cuid)
+		var own: Dictionary = {}
+		for c: Vector2i in ccells:
+			own[c] = true
+		for c: Vector2i in ccells:
+			var cf: Vector2i = c + d
+			if own.has(cf):
+				continue
+			var w: Vector2 = xf_a * _cell_centre(cf)
+			var pl: Vector2 = inv_b * w
+			var tcx := floori(pl.x / float(C.PART))
+			var tcy := floori(pl.y / float(C.PART))
+			var tcentre := _cell_centre(Vector2i(tcx, tcy))
+			if absf(pl.x - tcentre.x) > 4.0 or absf(pl.y - tcentre.y) > 4.0:
+				res["reason"] = "not aligned"
+				continue
+			var tc := Vector2i(tcx, tcy)
+			if target.design.part_at(tc) == 0:
+				res["reason"] = "no hull in front of clamp"
+				continue
+			# Direction from the target cell toward the clamp in target-local space.
+			var d_world: Vector2 = (xf_a.basis_xform(Vector2(d))).normalized()
+			var toward: Vector2 = (-d_world).rotated(-xf_b.get_rotation())
+			var side := -1
+			for s in 4:
+				if C.facing(s).dot(toward) > 0.99:
+					side = s
+					break
+			if side < 0:
+				res["reason"] = "not aligned"
+				continue
+			var sdir := _dir_of_rot(side)
+			if target.design.part_at(tc + sdir) != 0:
+				res["reason"] = "not an exterior edge"
+				continue
+			# The cell under this clamp must be empty on the target.
+			var clamp_world: Vector2 = xf_a * _cell_centre(ccell)
+			var clamp_pl: Vector2 = inv_b * clamp_world
+			var clamp_tc := Vector2i(floori(clamp_pl.x / float(C.PART)), floori(clamp_pl.y / float(C.PART)))
+			if target.design.part_at(clamp_tc) != 0:
+				res["reason"] = "clamp overlaps target hull"
+				continue
+			res["ok"] = true
+			res["cell"] = tc
+			res["side"] = side
+			res["reason"] = ""
+			res["clamp_uid"] = cuid
+			return res
+	if not found_clamp:
+		res["reason"] = "no docking clamp"
+	elif str(res["reason"]) == "":
+		res["reason"] = "no exterior edge in front of clamp"
+	return res
+
+func dock_to(target: Vessel, clamp_uid: int, target_cell: Vector2i, side: int) -> void:
+	if target == null or not is_instance_valid(target) or target == self:
+		return
+	if design == null or not design.parts.has(clamp_uid):
+		return
+	var cp: Dictionary = design.parts[clamp_uid]
+	var cdef: Dictionary = DB.parts.get(str(cp.get("def", "")), {})
+	if not bool(cdef.get("dock", false)):
+		return
+	if target.docked_to != null:
+		target.undock()
+	target._dock_prev_freeze = target.freeze
+	target._dock_prev_freeze_mode = target.freeze_mode
+	target._dock_rel = global_transform.affine_inverse() * target.global_transform
+	target._dock_clamp_uid = clamp_uid
+	target._dock_target_cell = target_cell
+	target._dock_side = side
+	target.docked_to = self
+	target.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
+	target.freeze = true
+	target.linear_velocity = Vector2.ZERO
+	target.angular_velocity = 0.0
+	target.reset_physics_interpolation()
+	if not _docked_targets.has(target):
+		_docked_targets.append(target)
+	if is_inside_tree() and target.is_inside_tree():
+		add_collision_exception_with(target)
+		target.add_collision_exception_with(self)
+	_connect_dock_signal()
+
+func undock() -> void:
+	var list: Array[Vessel] = _docked_targets.duplicate()
+	_docked_targets.clear()
+	_disconnect_dock_signal()
+	for t: Vessel in list:
+		if t != null and is_instance_valid(t) and t.docked_to == self:
+			t._detach_from_leader()
+	if docked_to != null:
+		_detach_from_leader()
+
+func _detach_from_leader() -> void:
+	var leader: Vessel = docked_to
+	docked_to = null
+	if leader != null and is_instance_valid(leader):
+		leader._docked_targets.erase(self)
+		if leader._docked_targets.is_empty():
+			leader._disconnect_dock_signal()
+		if is_inside_tree() and leader.is_inside_tree():
+			remove_collision_exception_with(leader)
+			leader.remove_collision_exception_with(self)
+	_restore_freeze()
+	# A frozen kinematic body accumulates velocity from the transform updates; drop it so the
+	# released vessel does not shoot away.
+	linear_velocity = Vector2.ZERO
+	angular_velocity = 0.0
+	reset_physics_interpolation()
+
+func _restore_freeze() -> void:
+	if _dock_prev_freeze:
+		freeze_mode = _dock_prev_freeze_mode
+		freeze = true
+	else:
+		freeze = false
+		freeze_mode = _dock_prev_freeze_mode
+
+func _release_all_docking() -> void:
+	undock()
+
+func _connect_dock_signal() -> void:
+	if _dock_sig_connected or not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	if not tree.physics_frame.is_connected(_on_physics_frame):
+		tree.physics_frame.connect(_on_physics_frame)
+	_dock_sig_connected = true
+
+func _disconnect_dock_signal() -> void:
+	if not _dock_sig_connected:
+		return
+	_dock_sig_connected = false
+	if not is_inside_tree():
+		return
+	var tree := get_tree()
+	if tree != null and tree.physics_frame.is_connected(_on_physics_frame):
+		tree.physics_frame.disconnect(_on_physics_frame)
+
+## Runs right after each physics step, once leader transforms are up to date.
+func _on_physics_frame() -> void:
+	if _docked_targets.is_empty():
+		_disconnect_dock_signal()
+		return
+	_sync_docked_targets(global_transform)
+
+func _sync_docked_targets(xf: Transform2D) -> void:
+	if _docked_targets.is_empty():
+		return
+	for i in range(_docked_targets.size() - 1, -1, -1):
+		var t: Vessel = _docked_targets[i]
+		if t == null or not is_instance_valid(t) or t.docked_to != self:
+			_docked_targets.remove_at(i)
+			continue
+		t.global_transform = xf * t._dock_rel
+		if not t._docked_targets.is_empty():
+			t._sync_docked_targets(t.global_transform)
+
+# --- visuals --------------------------------------------------------------------------------
+
+func _queue_visuals() -> void:
+	if design != null:
+		_last_paint = design.paint
+	if _hull != null:
+		_hull.queue_redraw()
+	if _glow != null:
+		_glow.queue_redraw()
+
+## Public hook for the builder after changing paint or visuals without a structural rebuild.
+func refresh_visuals() -> void:
+	_queue_visuals()
