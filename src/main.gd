@@ -44,6 +44,7 @@ var world_viewport: SubViewport
 var world_tex: TextureRect
 var _upscale_mat: ShaderMaterial = null
 var _fsr_shader: Shader = null
+var _temporal: TemporalUpscaler = null
 var hud_layer: CanvasLayer
 var ui_layer: CanvasLayer
 var arena_variant: String = DEFAULT_ARENA
@@ -241,6 +242,11 @@ func _build() -> void:
 	world_viewport.use_hdr_2d = true
 	add_child(world_viewport)
 	Game.world_viewport = world_viewport
+	# Temporal upscaler helper viewports render after the world viewport in tree order.
+	_temporal = TemporalUpscaler.new()
+	_temporal.name = "TemporalUpscaler"
+	add_child(_temporal)
+	_temporal.setup(world_viewport)
 
 	var bg := CanvasLayer.new()
 	bg.name = "WorldDisplay"
@@ -1341,16 +1347,28 @@ func _apply_upscaler() -> void:
 	if world_tex == null:
 		return
 	var mode := str(Settings.get_value("upscaler"))
+	var dst_i: Vector2i = Vector2i(maxi(8, get_window().size.x), maxi(8, get_window().size.y))
+	var src_i: Vector2i = world_viewport.size
+	if src_i.x < 8 or src_i.y < 8:
+		src_i = dst_i
+	var temporal_on: bool = mode == "temporal" and _temporal != null and _temporal.shader_ok()
+	if _temporal != null:
+		_temporal.set_active(temporal_on, src_i, dst_i, world_tex if temporal_on else null)
+	if temporal_on:
+		if world_tex.material != null:
+			world_tex.material = null
+		var ot := _temporal.output_texture()
+		if ot != null and world_tex.texture != ot:
+			world_tex.texture = ot
+		return
+	if world_tex.texture != world_viewport.get_texture():
+		world_tex.texture = world_viewport.get_texture()
 	if mode == "fsr1" and _upscale_mat != null:
 		if world_tex.material != _upscale_mat:
 			world_tex.material = _upscale_mat
-		var src_v: Vector2 = Vector2(world_viewport.size)
-		var dst_v: Vector2 = Vector2(get_window().size)
-		if src_v.x < 8.0 or src_v.y < 8.0:
-			src_v = dst_v
 		_upscale_mat.set_shader_parameter("src_tex", world_viewport.get_texture())
-		_upscale_mat.set_shader_parameter("src_size", src_v)
-		_upscale_mat.set_shader_parameter("dst_size", dst_v)
+		_upscale_mat.set_shader_parameter("src_size", Vector2(src_i))
+		_upscale_mat.set_shader_parameter("dst_size", Vector2(dst_i))
 		_upscale_mat.set_shader_parameter("sharpness", 0.2)
 	elif world_tex.material != null:
 		world_tex.material = null

@@ -11,10 +11,11 @@ const GFX_KEYS: Array[String] = ["gi", "shadows", "glow", "debris"]
 const PRESET_ORDER: Array[String] = ["Low", "Medium", "High", "Ultra", "Custom"]
 const WINDOW_ORDER: Array[String] = ["windowed", "maximized", "fullscreen", "exclusive"]
 const FPS_OPTIONS: Array[int] = [0, 30, 60, 120, 144, 240]
-const UPSCALER_ORDER: Array[String] = ["off", "fsr1", "fsr22", "fsr3", "fsr4", "dlss"]
+const UPSCALER_ORDER: Array[String] = ["off", "fsr1", "temporal", "fsr22", "fsr3", "fsr4", "dlss"]
 const UPSCALER_LABELS: Array[String] = [
 	"Off (native / bilinear)",
 	"FSR 1.0 (spatial EASU + RCAS)",
+	"Temporal 2D (motion vectors + TAA + RCAS)",
 	"FSR 2.2 — unavailable in 2D",
 	"FSR 3 — unavailable in 2D",
 	"FSR 4 — unavailable in 2D",
@@ -333,18 +334,18 @@ func _build_graphics() -> Control:
 	v.add_child(_slider_row("Particles", "particles", 0.0, 1.0))
 	v.add_child(_slider_row("Resolution scale", "res_scale", 0.5, 1.0))
 
-	v.add_child(_section_title("UPSCALING", "FSR 1.0 is a real 2D spatial upscaler; pair it with Resolution scale below 100%"))
+	v.add_child(_section_title("UPSCALING", "FSR 1.0 = spatial, Temporal 2D = motion-vector TAA; pair with Resolution scale below 100%"))
 	_upscaler_opt = OptionButton.new()
 	_upscaler_opt.name = "UpscalerOption"
 	_upscaler_opt.focus_mode = Control.FOCUS_ALL
 	_upscaler_opt.add_theme_font_size_override("font_size", 17)
 	for ui: int in UPSCALER_LABELS.size():
 		_upscaler_opt.add_item(UPSCALER_LABELS[ui])
-		if ui >= 2:
+		if ui >= 3:
 			_upscaler_opt.set_item_disabled(ui, true)
 	_upscaler_opt.item_selected.connect(_on_upscaler_selected)
-	v.add_child(_row("Upscaler", _upscaler_opt, "AMD FidelityFX FSR 1.0 (EASU + RCAS), 2D canvas pass"))
-	v.add_child(_note_label("FSR 2.2 / FSR 3 / FSR 4 and NVIDIA DLSS need temporal motion vectors, frame generation or the proprietary NVIDIA NGX SDK, which Godot 4.8's 2D renderer does not expose — listed above for visibility but unavailable. FSR 1.0 runs as a custom 2D shader on Vulkan, DirectX 12 and OpenGL."))
+	v.add_child(_row("Upscaler", _upscaler_opt, "FSR 1.0 spatial EASU+RCAS or Temporal 2D motion-vector TAA+RCAS"))
+	v.add_child(_note_label("Temporal 2D reprojects camera pan/zoom + per-object motion vectors (moving ships, orbiting planets, character) into a neighbourhood-clamped history buffer with EASU/RCAS reconstruction — a custom 2D temporal resolve, not FSR 2/3/4 or DLSS. FSR 2.2 / FSR 3 / FSR 4 and NVIDIA DLSS need engine-integrated depth/motion-vector pipelines, frame generation or the proprietary NVIDIA NGX SDK, which Godot 4.8's 2D renderer does not expose — listed above as unavailable."))
 
 	v.add_child(_section_title("RAY TRACING", "Software 2D light transport via radiance cascades"))
 	_toggles["ray_tracing"] = _make_check("ray_tracing")
@@ -594,7 +595,7 @@ func _on_toggle(key: String, on: bool) -> void:
 	_status.text = "%s: %s" % [key.capitalize(), "On" if on else "Off"]
 
 func _on_upscaler_selected(idx: int) -> void:
-	if idx < 0 or idx >= 2:
+	if idx < 0 or idx >= 3:
 		_refresh_values()
 		return
 	var val := UPSCALER_ORDER[idx]
@@ -603,8 +604,10 @@ func _on_upscaler_selected(idx: int) -> void:
 	if _status != null:
 		if val == "off":
 			_status.text = "Upscaler: Off"
-		else:
+		elif val == "fsr1":
 			_status.text = "Upscaler: FSR 1.0 (EASU + RCAS) — lower Resolution scale below 100% to see spatial upscaling."
+		else:
+			_status.text = "Upscaler: Temporal 2D (motion vectors + TAA + RCAS) — lower Resolution scale below 100% to see scaling."
 
 func _on_render_api_selected(idx: int) -> void:
 	if idx < 0 or idx >= Settings.RENDER_API_ORDER.size():

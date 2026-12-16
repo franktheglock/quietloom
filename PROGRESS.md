@@ -104,3 +104,8 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - GI: QUALITY_RT (3) and QUALITY_PATH (4) 7-level high-density cascades wired through GI + GIBridge settings mapping.
 - Main: FSR1 2D shader (EASU+RCAS) attached to world display when upscaler=fsr1, works with res_scale < 1. Verified Vulkan + D3D12 windowed screenshots/tests.
 - New test suite test_rendering_options (69 checks); full suite 49 suites / 17,490 checks / 0 failed.
+
+
+## Temporal motion-vector pass — Temporal 2D upscaler
+- New TemporalUpscaler + temporal_2d.gdshader: ping-pong HDR history viewports at window res, low-res MotionMap viewport drawn with moving vessels/orbiting planets/character motion vectors + analytic camera pan/zoom reprojection, neighbourhood-clamped reactive TAA blend + FSR1 EASU/RCAS reconstruction.
+- Settings upscaler option "Temporal 2D (motion vectors + TAA + RCAS)"; tests extended in test_rendering_options (90 checks). Verified headless full suite 49 suites / 17,511 checks / 0 failed; windowed Vulkan & D3D12 0.75x screenshots no shader errors.

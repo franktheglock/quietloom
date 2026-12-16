@@ -160,15 +160,32 @@ Added under Settings → Graphics (all persisted in `Settings`):
   Pair with the existing Resolution scale slider below 100% for real reconstruction from a
   lower internal resolution. Verified at 0.75× on Vulkan and D3D12 via the built-in screenshot
   harness (`tests/reports/render_fsr_rt.png`).
+- **Temporal 2D upscaler (motion vectors + TAA + RCAS):** third selectable upscaler mode
+  (`Settings.upscaler = "temporal"`, `TemporalUpscaler` + `temporal_2d.gdshader`). It renders the
+  low-res world into a ping-pong HDR history pair at window resolution and reprojects the
+  previous resolved frame using:
+  - analytic **camera reprojection** (pan + zoom) for the static world, terrain and background;
+  - **per-object world-space motion vectors** drawn into a low-res RG-encoded MotionMap for moving
+    vessels, orbiting planets/moons and the player character on a planet surface (world-space
+    deltas → signed UV motion, ±0.0156 UV range with 32× encoding).
+  History is clamped to the current frame's local raw-colour neighbourhood and weighted reactively
+  (`exp(-colour_diff*14)`) so cuts, teleports, warp/system changes, viewport resizes and fast
+  objects do not ghost; the current frame is reconstructed with FSR 1 EASU + RCAS before blending.
+  HUD/UI stays crisp. **Honest scope:** this is a custom 2D temporal resolve built on the FSR 1
+  EASU/RCAS algorithm — not AMD FSR 2.2/3/4 or NVIDIA DLSS, which require engine-integrated
+  depth/motion-vector pipelines, frame generation or NVIDIA's proprietary NGX SDK. Verified
+  windowed under Vulkan and D3D12 at 0.75× with no shader errors (`tests/reports/render_temporal.png`).
 - **FSR 2.2 / FSR 3 / FSR 4 / NVIDIA DLSS:** listed in the Upscaler dropdown as **unavailable**
   (disabled entries) with an explanatory note. FSR 2.2/3/4 need temporal motion vectors/frame
   generation and FSR 4/DLSS need proprietary SDK/NGX integration that Godot 4.8's 2D renderer
   does not expose; no fake toggles were wired for them.
-- **Tests:** new `tests/suites/test_rendering_options.gd` (69 checks) covers defaults, labels,
-  API availability, relaunch argument building/project-path injection, SettingsScreen controls
-  (including disabled entries and mutual exclusion), GI quality mapping/rebuilds at RT/PATH, and
-  FSR shader material attach/detach. Full suite: **49 suites, 17,490 checks, 0 failed**.
-  Screenshots: `tests/reports/render_settings.png`, `tests/reports/render_fsr_rt.png`.
+- **Tests:** `tests/suites/test_rendering_options.gd` (90 checks) covers defaults, labels, API
+  availability, relaunch argument building/project-path injection, SettingsScreen controls
+  (including disabled entries and mutual exclusion), GI quality mapping/rebuilds at RT/PATH, FSR
+  shader attach/detach, motion-vector encode/decode/reprojection math, temporal resolve activation,
+  ping-pong history buffers, motion-map sizing and moving-ship motion vector emission. Full suite:
+  **49 suites, 17,511 checks, 0 failed**. Screenshots: `tests/reports/render_settings.png`,
+  `tests/reports/render_fsr_rt.png`, `tests/reports/render_temporal.png`.
 
 ### Friend PR #2 merged: CRT terminal UI redesign (amber phosphor menus, CRT backdrops, icon HUD)
 

@@ -99,17 +99,19 @@ func run(t: TestCtx) -> void:
 	t.ok(scr._upscaler_opt is OptionButton and scr._render_api_opt is OptionButton, "settings screen has upscaler and render API dropdowns")
 	t.ok(scr._restart_api_btn is Button, "settings screen has restart-to-apply button")
 	var up_opt := scr._upscaler_opt as OptionButton
-	t.eq(up_opt.item_count, 6, "upscaler exposes off, FSR 1.0 and unavailable FSR 2.2/3/4 + DLSS entries")
-	t.ok(not up_opt.is_item_disabled(0) and not up_opt.is_item_disabled(1), "Off and FSR 1.0 are selectable")
+	t.eq(up_opt.item_count, 7, "upscaler exposes off, FSR 1.0, Temporal 2D and unavailable FSR 2.2/3/4 + DLSS entries")
+	t.ok(not up_opt.is_item_disabled(0) and not up_opt.is_item_disabled(1) and not up_opt.is_item_disabled(2), "Off, FSR 1.0 and Temporal 2D are selectable")
 	var all_disabled := true
-	for di in range(2, up_opt.item_count):
+	for di in range(3, up_opt.item_count):
 		if not up_opt.is_item_disabled(di):
 			all_disabled = false
 	t.ok(all_disabled, "FSR 2.2 / FSR 3 / FSR 4 / DLSS entries are disabled/unavailable")
 	up_opt.item_selected.emit(1)
 	t.eq(str(Settings.get_value("upscaler")), "fsr1", "selecting FSR 1.0 writes upscaler setting")
 	up_opt.item_selected.emit(2)
-	t.eq(str(Settings.get_value("upscaler")), "fsr1", "disabled FSR 2.2 selection is ignored")
+	t.eq(str(Settings.get_value("upscaler")), "temporal", "selecting Temporal 2D writes upscaler setting")
+	up_opt.item_selected.emit(3)
+	t.eq(str(Settings.get_value("upscaler")), "temporal", "disabled FSR 2.2 selection is ignored")
 	up_opt.item_selected.emit(0)
 	t.eq(str(Settings.get_value("upscaler")), "off", "selecting Off clears upscaler")
 
@@ -139,6 +141,28 @@ func run(t: TestCtx) -> void:
 	t.eq(str(Settings.get_value("render_api")), "vulkan", "selecting Vulkan stores render_api")
 	scr.queue_free()
 	await t.step(2)
+
+	# --- 2b. temporal motion-vector math (pure helpers mirroring the shader) -------------------
+	var zc := TemporalUpscaler.encode_motion_color(Vector2.ZERO)
+	var zq := Color(roundi(zc.r * 255.0) / 255.0, roundi(zc.g * 255.0) / 255.0, zc.b, 1.0)
+	t.ok(TemporalUpscaler.decode_motion_uv(zq).length() < 0.0001, "zero motion vector encodes to neutral 0.5 / 128 and decodes to 0")
+	var mv := Vector2(0.008, -0.011)
+	var mcol := TemporalUpscaler.encode_motion_color(mv)
+	var mq := Color(roundi(mcol.r * 255.0) / 255.0, roundi(mcol.g * 255.0) / 255.0, mcol.b, 1.0)
+	var mdec := TemporalUpscaler.decode_motion_uv(mq)
+	t.approx(mdec.x, mv.x, 0.00025, "encoded motion vector X decodes accurately")
+	t.approx(mdec.y, mv.y, 0.00025, "encoded motion vector Y decodes accurately")
+	var clampe := TemporalUpscaler.encode_motion_color(Vector2(99.0, -99.0))
+	t.ok(clampe.r > 0.999 and clampe.g < 0.001, "extreme motion vectors clamp to the representable range")
+	var pan_uv := TemporalUpscaler.reproject_uv(Vector2(0.5, 0.5), Vector2(100.0, 0.0), Vector2(1000.0, 500.0), Vector2(0.0, 0.0), Vector2(1000.0, 500.0))
+	t.approx(pan_uv.x, 0.6, 0.0001, "camera pan reprojects current centre to previous screen UV")
+	var zoom_uv := TemporalUpscaler.reproject_uv(Vector2(0.75, 0.5), Vector2.ZERO, Vector2(1000.0, 500.0), Vector2.ZERO, Vector2(500.0, 250.0))
+	t.approx(zoom_uv.x, 1.0, 0.0001, "camera zoom-out reprojection expands previous screen UV")
+	var obj_uv := TemporalUpscaler.motion_uv_for(Vector2(0.0, 0.0), Vector2(10.0, 0.0), Vector2(1600.0, 900.0))
+	t.approx(obj_uv.x, -10.0 / 1600.0, 0.00001, "object motion vector points from current back to previous screen position")
+	var obj_reproj := TemporalUpscaler.reproject_uv(Vector2(0.5, 0.5), Vector2.ZERO, Vector2(1600.0, 900.0), Vector2.ZERO, Vector2(1600.0, 900.0), obj_uv)
+	t.approx(obj_reproj.x, 0.5 - 10.0 / 1600.0, 0.00001, "object motion vector shifts static camera reprojection for moving ships")
+	t.ok(TemporalUpscaler.HISTORY_WEIGHT > 0.5 and TemporalUpscaler.HISTORY_WEIGHT < 0.95, "temporal history weight is in a stable accumulation range")
 
 	# --- 3. GI ray/path quality mapping + live quality ----------------------------------------
 	t.eq(GIBridge.gi_quality_for("High", true), GI.QUALITY_HIGH, "quality map: High + gi -> HIGH")
@@ -184,9 +208,33 @@ func run(t: TestCtx) -> void:
 			t.ok(mat.get_shader_parameter("src_tex") != null, "FSR shader receives world viewport texture")
 			var ss_v: Variant = mat.get_shader_parameter("src_size")
 			t.ok(ss_v is Vector2 and (ss_v as Vector2).x > 0.0, "FSR shader receives positive source size")
+		# Temporal 2D upscaler: ping-pong history viewports, motion map and motion vectors.
+		_apply_mem({"upscaler": "temporal", "res_scale": 0.75})
+		await t.step(4)
+		var temporal := main.get("_temporal") as TemporalUpscaler
+		t.ok(temporal != null, "main owns a TemporalUpscaler node")
+		if temporal != null:
+			t.ok(temporal.shader_ok(), "temporal 2D shader loaded")
+			t.ok(temporal.is_active(), "upscaler=temporal activates the temporal resolve")
+			t.ok(temporal.motion_map_size().x > 0 and temporal.motion_map_size().y > 0, "motion vector map viewport has a valid size")
+			t.ok(temporal._hist_vp.size() == 2 and temporal._hist_mat.size() == 2, "two ping-pong history buffers exist")
+			t.ok(temporal._tick_count > 0, "temporal resolve ticks every frame")
+			t.ok(wt.material == null, "temporal resolve replaces the direct world display (no FSR material)")
+			t.ok(temporal.output_texture() != null and wt.texture == temporal.output_texture(), "world display shows the latest temporal resolve output")
+			var pv: Variant = Game.player
+			if pv is Player and (pv as Player).vessel != null and is_instance_valid((pv as Player).vessel):
+				var vv := (pv as Player).vessel
+				vv.linear_velocity = Vector2(260.0, 0.0)
+				await t.step(4)
+				t.ok(temporal.last_motion_items() > 0, "moving ship emits a motion vector into the motion map (items=%d)" % temporal.last_motion_items())
+				vv.linear_velocity = Vector2.ZERO
+				await t.step(2)
 		_apply_mem({"upscaler": "off", "res_scale": 1.0})
 		await t.step(3)
 		t.ok(wt.material == null, "upscaler=off clears the world display shader material")
+		if temporal != null:
+			t.ok(not temporal.is_active(), "upscaler=off deactivates the temporal resolve")
+		t.ok(wt.texture == (main.get("world_viewport") as SubViewport).get_texture(), "upscaler=off restores the direct world viewport texture")
 	main.queue_free()
 	await t.step(3)
 	_restore()
