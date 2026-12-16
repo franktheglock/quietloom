@@ -284,6 +284,14 @@ func _physics_process(delta: float) -> void:
 		# cursor", on by default in play; headless/tests keep deterministic hull-facing fire).
 		var follow_v: Variant = Settings.get_value("pilot_turrets_follow_mouse") if Settings != null else null
 		var follow_mouse: bool = true if follow_v == null else bool(follow_v)
+		# Crew gunner aiming: while the Gunner crew member is firing, shots track their target.
+		if vessel.has_meta("gunner_aim_pos") and Game.player != null and is_instance_valid(Game.player):
+			var gv: Variant = vessel.get_meta("gunner_aim_pos")
+			if gv is Vector2 and Game.player.get("vessel") == vessel:
+				var to_gun: Vector2 = (gv as Vector2) - mount_pos
+				if to_gun.length_squared() > 25.0:
+					aim_dir = to_gun.normalized()
+					follow_mouse = false
 		if follow_mouse and DisplayServer.get_name() != "headless" and Game.player != null and is_instance_valid(Game.player):
 			var pv: Variant = Game.player.get("vessel")
 			if pv == vessel and not bool(part.get("no_track", false)):

@@ -69,6 +69,15 @@ var fleet: FleetManager = null
 var fleet_director: FleetDirector = null
 var bases: BaseManager = null
 
+# Onboarding / progression: NPC comms, waypoints, linear tutorial guide, guide overlay.
+var tutorial_guide: TutorialGuide = null
+var comms_director: CommsDirector = null
+var waypoints: WaypointSystem = null
+var guide_ui: GuideUI = null
+var ship_crew: ShipCrew = null
+var _staged_vessels: Array[Vessel] = []
+var _staging_t: float = 0.0
+
 var _save_provider: Galaxy.SaveProvider = null
 var _start_system: int = Galaxy.HOME_ID
 
@@ -105,6 +114,7 @@ func _ready() -> void:
 	Ev.on("screen_opened", _on_audio_screen_opened)
 	Ev.on("warp", _on_audio_event)
 	Ev.on("reputation_changed", _on_reputation_changed)
+	Ev.on("tutorial_changed", _on_tutorial_changed)
 	get_window().size_changed.connect(_apply_resolution)
 	_apply_settings()
 	_apply_reputation_effects()
@@ -115,6 +125,7 @@ func _exit_tree() -> void:
 	Ev.off("screen_opened", _on_audio_screen_opened)
 	Ev.off("warp", _on_audio_event)
 	Ev.off("reputation_changed", _on_reputation_changed)
+	Ev.off("tutorial_changed", _on_tutorial_changed)
 	Ev.off("save_request", _on_save_request)
 	if Game.main == self:
 		_stop_audio_loops()
@@ -378,11 +389,39 @@ func _build() -> void:
 	add_child(bases)
 	Game.set_meta("bases", bases)
 
+	# Onboarding: waypoints, named-NPC comms and the linear tutorial/progression manager. The
+	# tutorial manager is also what HUD/Player query for progressive feature unlocking.
+	waypoints = WaypointSystem.new()
+	waypoints.name = "WaypointSystem"
+	add_child(waypoints)
+	Game.set_meta("waypoints", waypoints)
+	comms_director = CommsDirector.new()
+	comms_director.name = "CommsDirector"
+	add_child(comms_director)
+	Game.set_meta("comms", comms_director)
+	tutorial_guide = TutorialGuide.new()
+	tutorial_guide.name = "TutorialGuide"
+	tutorial_guide.comms = comms_director
+	tutorial_guide.waypoints = waypoints
+	add_child(tutorial_guide)
+	Game.set_meta("tutorial", tutorial_guide)
+	# Living ship crew: named specialists, their visible crew posts and their gameplay perks.
+	ship_crew = ShipCrew.new()
+	ship_crew.name = "ShipCrew"
+	add_child(ship_crew)
+	Game.set_meta("ship_crew", ship_crew)
+	Game.set("ship_crew", ship_crew)
+
 	var hud := Hud.new()
 	hud.name = "Hud"
 	hud_layer.add_child(hud)
 	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	Game.hud = hud
+	guide_ui = GuideUI.new()
+	guide_ui.name = "GuideUI"
+	hud_layer.add_child(guide_ui)
+	guide_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	guide_ui.set_managers(tutorial_guide, comms_director, waypoints)
 
 	var ui := ScreenManager.new()
 	ui.name = "ScreenManager"
@@ -440,6 +479,10 @@ func _physics_process(delta: float) -> void:
 	if _ambient_sync_t <= 0.0:
 		_ambient_sync_t = 0.5
 		_sync_ambient_directors()
+	_staging_t -= delta
+	if _staging_t <= 0.0:
+		_staging_t = 0.5
+		_sync_tutorial_staging()
 
 ## True when the tutorial/progression layer has unlocked a feature. Before the tutorial manager
 ## exists (tests, tools) advanced ambient threats are treated as locked in galaxy play.
@@ -771,15 +814,10 @@ func _build_galaxy_world() -> Node2D:
 	Ev.on("save_request", _on_save_request)
 	return sys
 
-## Starter ship for galaxy play: the regular Wren-class refitted with a Warp Drive and two extra
-## fission reactors to power it, plus a few warp fuel cells in the cargo hold.
+## Starter ship for galaxy play: the roomy Wren-class Pathfinder with a real multi-room interior
+## (cockpit, corridor, quarters, medbays, cargo holds, reactor rooms, airlock) and a warp drive.
 func _galaxy_starter_design() -> ShipDesign:
-	var d := ExampleDesigns.starter_ship()
-	d.name = "Wren-class Pathfinder"
-	d.add_part("warp_drive", Vector2i(0, 3))
-	d.add_part("reactor_s", Vector2i(2, 3))
-	d.add_part("reactor_s", Vector2i(3, 3))
-	return d
+	return ExampleDesigns.pathfinder_ship()
 
 func _spawn_galaxy_starter(player: Player) -> void:
 	if player == null or system == null or galaxy == null:
@@ -832,6 +870,7 @@ func new_game(seed_value: int = 0, p_system_id: int = -1) -> void:
 	var sid := p_system_id if p_system_id >= 0 else Galaxy.HOME_ID
 	sid = clampi(sid, 0, maxi(galaxy.systems.size() - 1, 0))
 	_start_system = sid
+	_clear_staged_vessels()
 	system.setup(galaxy, sid)
 	if salvage != null:
 		salvage.apply_to_system(system)
@@ -839,6 +878,139 @@ func new_game(seed_value: int = 0, p_system_id: int = -1) -> void:
 	if player != null:
 		player.system_id = sid
 		_spawn_galaxy_starter(player)
+	# Fresh campaign: reset onboarding (intro card + Mara's first call) and waypoints.
+	if comms_director != null and is_instance_valid(comms_director):
+		comms_director.reset()
+	if waypoints != null and is_instance_valid(waypoints):
+		waypoints.reset()
+	if ship_crew != null and is_instance_valid(ship_crew):
+		ship_crew.reset()
+	if tutorial_guide != null and is_instance_valid(tutorial_guide):
+		tutorial_guide.reset()
+	_sync_tutorial_staging()
+
+# --- tutorial world staging ------------------------------------------------------------------
+
+func _on_tutorial_changed(_data: Dictionary) -> void:
+	_sync_tutorial_staging()
+
+func _clear_staged_vessels() -> void:
+	for v_v: Variant in _staged_vessels:
+		if v_v is Vessel and is_instance_valid(v_v) and not (v_v as Vessel).is_queued_for_deletion():
+			(v_v as Vessel).queue_free()
+	_staged_vessels.clear()
+
+func _staged_vessel(meta_key: String) -> Vessel:
+	for i in range(_staged_vessels.size() - 1, -1, -1):
+		var v_v: Vessel = _staged_vessels[i]
+		if not is_instance_valid(v_v) or v_v.is_queued_for_deletion():
+			_staged_vessels.remove_at(i)
+			continue
+		if bool(v_v.get_meta(meta_key, false)):
+			return v_v
+	return null
+
+func _stage_pos(side: float, along: float) -> Vector2:
+	var st := system.main_station_pos
+	var a := st - system.star_pos
+	if a.length_squared() < 1.0:
+		a = Vector2.RIGHT
+	a = a.normalized()
+	var s := Vector2(-a.y, a.x)
+	var pos := st + s * side + a * along
+	# Keep staged tutorial ships clear of the star's lethal corona and big bodies.
+	for i in 6:
+		var too_close_star: bool = pos.distance_to(system.star_pos) < system.star_lethal_radius() * 1.8
+		var in_body: bool = not system.body_at(pos, 240.0).is_empty()
+		if not too_close_star and not in_body:
+			break
+		pos = st + (pos - st).rotated(0.7)
+	return pos
+
+func _ensure_staged(meta_key: String, design: ShipDesign, side: float, along: float, team: int, derelict: bool) -> Vessel:
+	var have := _staged_vessel(meta_key)
+	if have != null:
+		return have
+	if system == null or not is_instance_valid(system) or design == null:
+		return null
+	var v := Vessel.new()
+	v.name = "Tutorial_" + meta_key
+	system.add_child(v)
+	v.setup(design, {"team": team, "pos": _stage_pos(side, along), "rot": 0.0, "derelict": derelict})
+	v.linear_velocity = Vector2.ZERO
+	v.angular_velocity = 0.0
+	if derelict:
+		v.is_derelict = true
+	v.set_meta(meta_key, true)
+	v.set_meta("tutorial_staged", true)
+	_staged_vessels.append(v)
+	return v
+
+## Tutorial ships are peaceful practice targets / derelicts: remove any crew the ambient
+## CrewSpawner put aboard them, but leave real derelicts elsewhere untouched.
+func _pacify_staged_vessels() -> void:
+	for i in range(_staged_vessels.size() - 1, -1, -1):
+		var v_v: Vessel = _staged_vessels[i]
+		if not is_instance_valid(v_v) or v_v.is_queued_for_deletion():
+			_staged_vessels.remove_at(i)
+			continue
+		var inter: ShipInterior = v_v.get_interior()
+		if inter == null:
+			continue
+		for occ_v: Variant in inter.occupants.duplicate():
+			if not (occ_v is Character):
+				continue
+			var c: Character = occ_v as Character
+			var pc_v: Variant = null
+			if Game.player != null and is_instance_valid(Game.player):
+				pc_v = Game.player.get("character")
+			if pc_v != null and c == pc_v:
+				continue
+			if c.alive:
+				c.die("tutorial_cleanup")
+			if is_instance_valid(c) and c.get_parent() == v_v:
+				c.queue_free()
+		v_v.pilot = null
+
+func _sync_tutorial_staging() -> void:
+	if not is_galaxy or system == null or not is_instance_valid(system) or tutorial_guide == null or not is_instance_valid(tutorial_guide):
+		return
+	if tutorial_guide.needs_intro() or tutorial_guide.is_skipped() or tutorial_guide.is_completed():
+		_clear_staged_vessels()
+		return
+	var ch := tutorial_guide.chapter()
+	var sid := str(tutorial_guide.current_step().get("id", ""))
+	if ch >= 5:
+		_clear_staged_vessels()
+		return
+	if ch == 0:
+		_clear_staged_vessels()
+		return
+	# Chapter 1: a safe, guaranteed derelict just off Meridian Station for the salvage lesson.
+	if ch == 1:
+		var d := ExampleDesigns.hauler()
+		d.name = "Derelict Mule"
+		d.paint = 6
+		_ensure_staged("tutorial_derelict", d, 620.0, 160.0, C.TEAM_NEUTRAL, true)
+	# Chapter 3: practice drone then a lone passive scout, both safe to learn gunnery on.
+	if ch == 3:
+		if sid == "open_tactical" or sid == "destroy_target":
+			var td := ExampleDesigns.starter_drone()
+			td.name = "Training Drone"
+			td.paint = 6
+			_ensure_staged("tutorial_training", td, -560.0, 240.0, C.TEAM_PIRATE, false)
+		if sid == "defeat_pirate":
+			var pd := ExampleDesigns.starter_ship()
+			pd.name = "Rust Scout"
+			pd.paint = 2
+			_ensure_staged("tutorial_pirate", pd, -880.0, 120.0, C.TEAM_PIRATE, false)
+	# Chapter 4: a crewless raider hulk to board and claim.
+	if ch == 4 and (sid == "board_pirate" or sid == "claim_ship"):
+		var bd := ExampleDesigns.hauler()
+		bd.name = "Raider Hulk"
+		bd.paint = 2
+		_ensure_staged("tutorial_boarding", bd, 980.0, 90.0, C.TEAM_NEUTRAL, true)
+	_pacify_staged_vessels()
 
 # --- save provider ---------------------------------------------------------------------------
 

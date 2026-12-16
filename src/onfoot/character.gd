@@ -56,7 +56,7 @@ var _tex_kind: String = ""
 var _tex_cache: Dictionary = {}
 
 func _init() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	z_index = 1
 	_rng.randomize()
 	ammo = OnFootData.starting_ammo()

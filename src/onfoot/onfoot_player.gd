@@ -1681,6 +1681,22 @@ func _scan_interaction() -> void:
 				t2["dist"] = d2
 				best = t2
 				best_d = d2
+	# Hired crew aboard your ship: walking up and pressing F talks to them.
+	if Game.has_meta("ship_crew"):
+		var sc_v: Variant = Game.get_meta("ship_crew")
+		if sc_v is ShipCrew and is_instance_valid(sc_v) and (own == null or v == own or v.team == C.TEAM_PLAYER):
+			var cm: Dictionary = (sc_v as ShipCrew).crew_near(inter, pos, INTERACT_RANGE + 5.0)
+			if not cm.is_empty():
+				var cp_v: Variant = cm.get("pos", null)
+				if cp_v is Vector2:
+					var dc: float = (cp_v as Vector2).distance_to(pos)
+					if dc <= best_d:
+						best = {
+							"type": "crew",
+							"prompt": "%s: Talk to %s (%s)" % [key, str(cm.get("name", "Crew")), str(cm.get("title", "Crew"))],
+							"hold": false, "duration": 0.0, "role": str(cm.get("role", "")), "dist": dc,
+						}
+						best_d = dc
 	_interaction = best
 	prompt = str(best.get("prompt", ""))
 	if _hack_target.is_empty():
@@ -1704,6 +1720,13 @@ func _handle_interaction(delta: float) -> void:
 		_cancel_hack()
 		if key_just and player != null and is_instance_valid(player):
 			player.sit_at_helm()
+		return
+	if typ == "crew":
+		_cancel_hack()
+		if key_just and Game.has_meta("ship_crew"):
+			var sc_v2: Variant = Game.get_meta("ship_crew")
+			if sc_v2 is ShipCrew and is_instance_valid(sc_v2):
+				(sc_v2 as ShipCrew).talk_to(str(t.get("role", "")))
 		return
 	if bool(t.get("hold", false)):
 		if not key_down:

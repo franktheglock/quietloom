@@ -305,6 +305,8 @@ func _build_graphics() -> Control:
 		v.add_child(_row(key.capitalize(), _make_check(key), "Lighting/effects quality"))
 	v.add_child(_slider_row("Particles", "particles", 0.0, 1.0))
 	v.add_child(_slider_row("Resolution scale", "res_scale", 0.5, 1.0))
+	_toggles["auto_perf"] = _make_check("auto_perf")
+	v.add_child(_row("Adaptive performance", _toggles["auto_perf"], "Automatically sheds GI/glow/FX lights if frame time stays high"))
 
 	v.add_child(_section_title("DISPLAY"))
 	_window_opt = OptionButton.new()
@@ -340,6 +342,8 @@ func _build_graphics() -> Control:
 	v.add_child(_row("Pause-and-aim auto pause", _toggles["auto_pause_aim"], "Pause again after each queued on-foot action"))
 	_toggles["flight_assist"] = _make_check("flight_assist")
 	v.add_child(_row("Flight assist", _toggles["flight_assist"], "Brake/assist keeps the ship steady"))
+	_toggles["pilot_turrets_follow_mouse"] = _make_check("pilot_turrets_follow_mouse")
+	v.add_child(_row("Turrets follow cursor", _toggles["pilot_turrets_follow_mouse"], "Player-piloted ship weapons aim at the mouse cursor; off = fixed hull facing"))
 	return v
 
 func _build_audio() -> Control:

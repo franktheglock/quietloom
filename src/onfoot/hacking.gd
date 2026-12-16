@@ -232,6 +232,16 @@ static func apply(target: Dictionary, vessel: Vessel, actor: Character, gm: Gadg
 			var rng := RandomNumberGenerator.new()
 			rng.seed = hash([int(cprop.get("tile", Vector2i.ZERO).x), int(cprop.get("tile", Vector2i.ZERO).y), vessel.get_instance_id()])
 			var items := make_loot(rng)
+			# Scavenger crew perk: extra yield from searched crates, and the loot actually goes
+			# into the shared Inventory bank (it used to only emit the event).
+			if Game.has_meta("ship_crew"):
+				var sc_v: Variant = Game.get_meta("ship_crew")
+				if sc_v is ShipCrew and is_instance_valid(sc_v):
+					items = (sc_v as ShipCrew).apply_scavenge(items)
+			var inv_loot := Inventory.current()
+			if inv_loot != null:
+				for lid_v: Variant in items:
+					inv_loot.add(str(lid_v), int(items[lid_v]))
 			Sfx.play_at("pickup", vessel.to_global(prop_tile_center(cprop)), 0.7)
 			Ev.emit("loot", {"items": items, "vessel": vessel, "by": actor})
 			Ev.toast("Found: %s" % loot_text(items), "good")

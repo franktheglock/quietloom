@@ -18,8 +18,8 @@ const STEPS: Array[Dictionary] = [
 		"text": "Mara Voss is hailing you. Fly to the station marker and press F to dock.",
 		"hint": "W/S thrust · A/D turn · Space brake · F dock when close", "keys": ["W", "A", "S", "D", "F"]},
 	{"id": "leave_cockpit", "ch": 0, "title": "Step out of the cockpit",
-		"text": "The clamps are locked. Press F to stand up and walk your loaner Pathfinder.",
-		"hint": "Press F to leave the pilot seat", "keys": ["F"]},
+		"text": "The clamps are locked. Press V to step out of the pilot seat and walk your loaner Pathfinder.",
+		"hint": "V: walk ship while docked · scroll wheel zooms in", "keys": ["V"]},
 	{"id": "explore_ship", "ch": 0, "title": "Look around your ship",
 		"text": "Walk into at least two other rooms — quarters, medbay, cargo hold or reactor.",
 		"hint": "WASD walk · doors open as you approach · scroll to zoom in", "keys": ["W", "A", "S", "D", "Scroll"]},
@@ -72,8 +72,8 @@ const STEPS: Array[Dictionary] = [
 		"text": "Dock at the station and open Services → Crew Office. Hire a specialist to crew your ship.",
 		"hint": "Dock · F Station Services · Crew Office", "keys": ["F"]},
 	{"id": "set_waypoint", "ch": 4, "title": "Set a navigation waypoint",
-		"text": "Open the tactical map with T and mark a custom waypoint (right-click or the Waypoint button).",
-		"hint": "T tactical map · right-click sets a waypoint", "keys": ["T"]},
+		"text": "Open the tactical map with T, move the cursor and press G to drop a navigation waypoint.",
+		"hint": "T tactical map · move cursor · G sets the waypoint", "keys": ["T", "G"]},
 	{"id": "board_pirate", "ch": 4, "title": "Board the raider hulk",
 		"text": "Mara found a derelict raider nearby. Scan it, dock, step aboard and loot a crate.",
 		"hint": "R scan · F dock/board · walk the dock tube · F loot", "keys": ["R", "F"]},
@@ -161,6 +161,13 @@ var _bound: bool = false
 func _ready() -> void:
 	Save.register(self, SAVE_KEY)
 	_bind()
+	# Headless boots (tests, tools, soaks) default to free flight so legacy suites that drive
+	# main directly keep every control available. A real windowed launch starts at the intro;
+	# new_game()/reset() always brings the intro back explicitly.
+	if DisplayServer.get_name() == "headless" and not _started and not _skipped:
+		_skipped = true
+		_completed = true
+		_needs_intro = false
 
 func _exit_tree() -> void:
 	_unbind()
@@ -643,7 +650,7 @@ func _waypoint_for_step() -> Dictionary:
 								var stand: Vector2 = OnFootPlayer.helm_stand_spot(inter)
 								return {"vessel": host, "interior_local": stand, "label": "Helm", "icon": "helm"}
 						else:
-							var room := _unvisited_room_center(inter)
+							var room: Variant = _unvisited_room_center(inter)
 							if room is Vector2:
 								return {"vessel": host, "interior_local": room, "label": "Next room", "icon": "room"}
 		"scan_signal":
@@ -744,7 +751,7 @@ func _announce_chapter(ch: int) -> void:
 	if not CHAPTER_CALLS.has(ch):
 		return
 	var entry: Array = CHAPTER_CALLS[ch]
-	comms.call(str(entry[0]), entry[1] as Array, Callable(), "chapter_%d" % ch)
+	comms.start_call(str(entry[0]), entry[1] as Array, Callable(), "chapter_%d" % ch)
 
 func _grant_reward(ch: int) -> void:
 	if _rewarded.has(ch) or not CHAPTER_REWARDS.has(ch):

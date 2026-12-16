@@ -1334,7 +1334,9 @@ func prompt_secondary_text() -> String:
 		if boarding.is_docking():
 			return ""
 		if not boarding.has_candidate() and boarding.is_docked(vessel):
-			if _docked_station() == null and _docked_wreck() != null:
+			if _docked_station() != null:
+				return "Hold %s: Undock   |   %s: Walk ship" % [Keys.label("interact"), Keys.label("melee")]
+			if _docked_wreck() != null:
 				return "Hold %s: Undock   |   %s: Scrap wreck" % [Keys.label("interact"), Keys.label("cruise")]
 			return "Hold %s: Undock" % Keys.label("interact")
 		if not boarding.has_candidate() and not boarding.is_docked(vessel) and _scrap_target() != null and can_leave_cockpit():
@@ -1415,6 +1417,12 @@ func _physics_process(delta: float) -> void:
 		if character == null or not is_instance_valid(character) or character.is_queued_for_deletion():
 			_die("ship destroyed")
 			return
+		# Pilot crew perk: while you are walking your own ship, the hired pilot flies it along
+		# the navigation waypoint (docked ships just hold position).
+		if _vessel_valid() and character.vessel == vessel:
+			var crew_walk := _ship_crew()
+			if crew_walk != null and crew_walk.autopilot_active():
+				_apply_autopilot(vessel, delta)
 		if Input.is_action_just_pressed("pause"):
 			if onfoot != null and is_instance_valid(onfoot) and onfoot.is_build_mode():
 				onfoot.exit_build_mode()
@@ -1490,6 +1498,13 @@ func _physics_process(delta: float) -> void:
 			_call_scanner_scan()
 	if _vessel_valid():
 		_write_pilot_controls(vessel)
+		# Pilot crew perk: autopilot flies to the navigation waypoint until you grab the stick.
+		var crew_p := _ship_crew()
+		if crew_p != null and crew_p.autopilot_active():
+			if _pilot_manual_input():
+				crew_p.cancel_autopilot("manual")
+			else:
+				_apply_autopilot(vessel, delta)
 		_handle_pilot_interact(delta)
 		_update_pilot_visibility()
 		_update_pilot_atmosphere(delta)
@@ -1523,6 +1538,13 @@ func _handle_pilot_interact(delta: float) -> void:
 			boarding.begin_dock(boarding.candidate_vessel, boarding.candidate)
 		return
 	if boarding.is_docked(vessel):
+		# V steps out of the pilot seat into your own ship even while clamped to a station
+		# (where tapping F opens Station Services instead).
+		if Input.is_action_just_pressed("melee") and _docked_station() != null:
+			_f_hold_active = false
+			_f_consumed = true
+			enter_on_foot()
+			return
 		# X (cruise) scraps a docked wreck explicitly while F boards it.
 		if Input.is_action_just_pressed("cruise"):
 			var wr_x := _docked_wreck()
@@ -1593,6 +1615,37 @@ func _try_salvage_claim() -> bool:
 	Ev.toast("Salvaged %s — open the tactical map (T) to take control." % nm, "good")
 	Ev.emit("derelict_claimed", {"vessel": cand})
 	return true
+
+func _ship_crew() -> ShipCrew:
+	if not Game.has_meta("ship_crew"):
+		return null
+	var cv: Variant = Game.get_meta("ship_crew")
+	if cv is ShipCrew and is_instance_valid(cv):
+		return cv as ShipCrew
+	return null
+
+## True when the player is actively giving flight input (cancels autopilot so they can take over).
+func _pilot_manual_input() -> bool:
+	for a: String in ["thrust_fwd", "thrust_back", "turn_left", "turn_right", "strafe_left", "strafe_right", "brake", "boost"]:
+		if Input.is_action_pressed(a):
+			return true
+	return false
+
+## Writes the hired pilot's steering into the vessel controls, keeping any manual fire input.
+func _apply_autopilot(v: Vessel, delta: float) -> void:
+	var crew := _ship_crew()
+	if crew == null or v == null or not is_instance_valid(v):
+		return
+	var ac: Dictionary = crew.autopilot_controls(v, delta)
+	var c: Dictionary = v.control
+	var fwd := 1.0 if bool(ac.get("thrust_fwd", false)) else 0.0
+	var back := 1.0 if bool(ac.get("thrust_back", false)) else 0.0
+	var right := 1.0 if bool(ac.get("strafe_right", false)) else 0.0
+	var left := 1.0 if bool(ac.get("strafe_left", false)) else 0.0
+	c["thrust"] = Vector2(fwd - back, right - left)
+	c["turn"] = (1.0 if bool(ac.get("turn_right", false)) else 0.0) - (1.0 if bool(ac.get("turn_left", false)) else 0.0)
+	c["brake"] = bool(ac.get("brake", false))
+	c["boost"] = bool(ac.get("boost", false))
 
 ## Writes the flight actions into the vessel's control dictionary (local x fwd, local y right).
 func _write_pilot_controls(v: Vessel) -> void:

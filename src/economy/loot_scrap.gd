@@ -181,12 +181,20 @@ func scrap(v: Variant, inv_override: Inventory = null) -> Dictionary:
 		return {"ok": false, "reason": "No inventory to store scrap."}
 	var key := wreck_key(ves)
 	var yields := scrap_yields(ves)
+	# Scavenger crew perk: +25% scrap yield while a Scavenger is aboard the player's ship.
+	var scav_mult := 1.0
+	if Game.has_meta("ship_crew"):
+		var sc_v: Variant = Game.get_meta("ship_crew")
+		if sc_v is ShipCrew and is_instance_valid(sc_v):
+			scav_mult = (sc_v as ShipCrew).salvage_yield_mult()
 	var stored: Dictionary = {}
 	for id_v: Variant in yields:
 		var id := str(id_v)
 		var qty := int(yields[id_v])
 		if qty <= 0:
 			continue
+		if scav_mult > 1.0:
+			qty = maxi(qty + 1, int(ceil(float(qty) * scav_mult)))
 		var added := inv.add(id, qty)
 		if added > 0:
 			stored[id] = added

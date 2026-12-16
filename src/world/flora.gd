@@ -243,7 +243,17 @@ func _process(delta: float) -> void:
 			else:
 				p["respawn"] = t
 	_redraw_acc += delta
-	if _redraw_acc >= 0.033:
+	# Adaptive performance: under load the sway animation redraws less often and stops when the
+	# safety net reaches critical tier (plants still draw correctly, just without animation).
+	var tier: int = 0
+	if Settings.has_method("get_perf_tier"):
+		tier = int(Settings.call("get_perf_tier"))
+	var interval: float = 0.033
+	if tier == 1:
+		interval = 0.09
+	elif tier >= 2:
+		interval = 0.30
+	if _redraw_acc >= interval and (tier < 3 or need_redraw):
 		_redraw_acc = 0.0
 		queue_redraw()
 	elif need_redraw:
@@ -251,6 +261,13 @@ func _process(delta: float) -> void:
 
 func _update_lights() -> void:
 	if _lights.is_empty():
+		return
+	# Adaptive performance: drop the six PointLight2D lights under load (glow is drawn in _draw).
+	var perf_tier: int = 0
+	if Settings.has_method("get_perf_tier"):
+		perf_tier = int(Settings.call("get_perf_tier"))
+	if perf_tier >= 1:
+		_hide_lights()
 		return
 	if planet == null or not active:
 		_hide_lights()

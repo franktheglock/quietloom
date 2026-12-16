@@ -357,6 +357,7 @@ func _draw() -> void:
 			_draw_speed(v)
 			_draw_bindings(v)
 	_draw_supplies(v)
+	_draw_crew_strip()
 	if _feature("economy_hud"):
 		_draw_economy()
 	_draw_paim_banner()
@@ -736,7 +737,8 @@ func _draw_toasts() -> void:
 	if toasts.is_empty():
 		return
 	var x := size.x - MARGIN - TOAST_W
-	var y := MARGIN
+	# Keep toasts clear of the onboarding objective card in the top-right corner.
+	var y := MARGIN + (112.0 if _tutorial_active() else 0.0)
 	var shown := 0
 	var text_w := TOAST_W - 34.0
 	for i in range(toasts.size() - 1, -1, -1):
@@ -1328,6 +1330,57 @@ func _draw_supplies(v: Vessel) -> void:
 	var rect := Rect2(MARGIN, MARGIN, tw + 24.0, 26.0)
 	draw_style_box(_hint_style, rect)
 	_text_left(Vector2(rect.position.x + 12.0, rect.position.y + 18.0), text, 12, UiTheme.TEXT_DIM)
+
+## Compact top-center crew strip: hired specialists + autopilot status. Hidden until the crew
+## chapter unlocks and at least one specialist is aboard.
+func _draw_crew_strip() -> void:
+	if not _feature("crew") or not Game.has_meta("ship_crew"):
+		return
+	var cv: Variant = Game.get_meta("ship_crew")
+	if not (cv is ShipCrew) or not is_instance_valid(cv):
+		return
+	var sc := cv as ShipCrew
+	var list := sc.assigned_list()
+	if list.is_empty():
+		return
+	var parts: Array[String] = []
+	var cols: Array[Color] = []
+	for m: Dictionary in list:
+		var rid := str(m.get("role", ""))
+		parts.append("%s: %s" % [sc.role_title(rid).to_upper(), str(m.get("name", ""))])
+		cols.append(sc.role_color(rid))
+	var auto_txt := ""
+	if sc.autopilot_active():
+		auto_txt = "AUTOPILOT → %s" % (sc.destination_label() if sc.destination_label() != "" else "waypoint")
+	# Build total width from measured text.
+	var sep := "  ·  "
+	var total := 0.0
+	for s: String in parts:
+		total += _font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
+	total += float(maxi(parts.size() - 1, 0)) * _font.get_string_size(sep, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
+	if auto_txt != "":
+		total += 18.0 + _font.get_string_size(auto_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
+	var w := total + 92.0
+	var rect := Rect2((size.x - w) * 0.5, 10.0, w, 24.0)
+	if rect.end.y > size.y - 8.0:
+		return
+	draw_style_box(_hint_style, rect)
+	var x := rect.position.x + 10.0
+	draw_rect(Rect2(x, rect.position.y + 9.0, 5.0, 5.0), UiTheme.AMBER, true)
+	x += 11.0
+	_text_left(Vector2(x, rect.position.y + 16.0), "CREW", 11, UiTheme.AMBER)
+	x += _font.get_string_size("CREW", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x + 8.0
+	for i in parts.size():
+		var s2: String = parts[i]
+		var col: Color = cols[i] if i < cols.size() else UiTheme.TEXT_DIM
+		_text_left(Vector2(x, rect.position.y + 16.0), s2, 11, col)
+		x += _font.get_string_size(s2, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
+		if i < parts.size() - 1:
+			_text_left(Vector2(x, rect.position.y + 16.0), sep, 11, UiTheme.TEXT_FAINT)
+			x += _font.get_string_size(sep, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
+	if auto_txt != "":
+		var pulse := 0.65 + 0.35 * sin(_time * 4.0)
+		_text_left(Vector2(x + 14.0, rect.position.y + 16.0), auto_txt, 11, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, pulse))
 
 ## Mission tracker + credits + faction standing panel (bottom-left above the status panel).
 func _draw_economy() -> void:

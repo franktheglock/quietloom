@@ -171,7 +171,7 @@ func _part2_galaxy(t: TestCtx) -> void:
 	t.eq(v.get_parent(), sys, "player ship lives in the StarSystem")
 	var ws := player.warp_stats()
 	t.ok(int(ws.get("range", 0)) >= 1, "galaxy starter ship has a warp drive (range %d)" % int(ws.get("range", 0)))
-	t.ok(int(ws.get("fuel", 0)) >= 4, "galaxy starter ship carries starting warp fuel (%d)" % int(ws.get("fuel", 0)))
+	t.ok(int(ws.get("fuel", 0)) >= 2, "galaxy starter ship carries 2 starting warp fuel cells (%d)" % int(ws.get("fuel", 0)))
 	t.ok(bool(ws.get("can_warp", false)), "warp_stats reports can_warp")
 	# Spawn near the main station.
 	t.ok(player.vessel_center().distance_to(sys.spawn_point) < 20.0, "ship spawns at the home spawn point near the station")
@@ -313,10 +313,10 @@ func _part2_galaxy(t: TestCtx) -> void:
 	t.eq(player.state, Player.State.PILOT, "still PILOT after too-fast refusal")
 	t.ok(not v.freeze, "vessel stays unfrozen after refused landing")
 
-	# Over liquid: refused.
+	# Over liquid: refused. (No physics step between place_ship and request_land: the planet is
+	# orbiting, and the large Pathfinder footprint could otherwise drift off the sampled patch.)
 	if liquid_pos != Vector2.INF:
 		player.place_ship(liquid_pos, rot_test)
-		await t.step(1)
 		var liq_ok := player.request_land()
 		t.eq(liq_ok, false, "landing is refused over liquid")
 		t.ok(_last_toast().to_lower().find("liquid") >= 0 or _last_toast().to_lower().find("ground") >= 0 or _last_toast().to_lower().find("land") >= 0, "liquid refusal explains why (%s)" % _last_toast())
@@ -378,6 +378,15 @@ func _part2_galaxy(t: TestCtx) -> void:
 	t.ok(overlay == null or overlay.atmo_alpha() < 0.001, "atmosphere tint is cleared in deep space")
 
 	# --- galaxy map --------------------------------------------------------------------------
+	# The descent test deliberately rammed the planet to reach its surface; patch the hull back
+	# up so the larger multi-room Pathfinder still has its warp drive for the travel checks.
+	if v != null and is_instance_valid(v) and v.design != null:
+		for uid_r: Variant in v.design.parts:
+			var ruid := int(uid_r)
+			var need := v.part_hp_max(ruid) - v.part_hp(ruid)
+			if need > 0.0:
+				v.repair_part(ruid, need)
+			v.set_disabled(ruid, false)
 	player.place_ship(sys.arrival_point, 0.0)
 	await t.step(2)
 	var ui := Game.ui as ScreenManager

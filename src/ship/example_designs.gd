@@ -6,6 +6,7 @@ extends RefCounted
 static func all() -> Dictionary:
 	return {
 		"starter_ship": starter_ship(),
+		"pathfinder_ship": pathfinder_ship(),
 		"starter_drone": starter_drone(),
 		"gunship": gunship(),
 		"hauler": hauler(),
@@ -75,6 +76,112 @@ static func starter_ship() -> ShipDesign:
 	# falling back to the 600 px minimum. Sits inside the existing bounds (the docking clamp
 	# below already reaches x=6), so the hull footprint and interior room layout do not change.
 	_put(d, "sensor", 6, 0)
+	return d
+
+# --- pathfinder (roomy campaign starter) ----------------------------------------------------
+
+## The campaign's loaner Pathfinder: a 13x7-cell hull with a real ship interior — central
+## corridor spine, cockpit/helm, two crew quarters, two medbays, three cargo holds, three reactor
+## rooms and an airlock/docking area, all connected by normal interior doors. Includes the warp
+## drive and enough reactors to jump. (The compact 7x4 `starter_ship()` above stays as the
+## arena/legacy test hull.)
+static func pathfinder_ship() -> ShipDesign:
+	var d := _design("Wren-class Pathfinder", "ship", 0)
+	# row 0
+	_put(d, "radiator", 0, 0)
+	_put(d, "hull", 1, 0)
+	_put(d, "hull", 2, 0)
+	_put(d, "quarters", 3, 0)
+	_put(d, "hull", 5, 0)
+	_put(d, "hull", 6, 0)
+	_put(d, "medbay", 7, 0)
+	_put(d, "hull", 8, 0)
+	_put(d, "hull", 9, 0)
+	_put(d, "sensor", 10, 0)
+	_put(d, "hull_wedge", 12, 0)
+	# row 1
+	_put(d, "thruster_m", 0, 1, 0)
+	_put(d, "hull", 1, 1)
+	_put(d, "reactor_s", 2, 1)
+	_put(d, "hull", 3, 1)
+	_put(d, "hull", 4, 1)
+	_put(d, "hull", 5, 1)
+	_put(d, "cockpit", 6, 1)
+	_put(d, "hull", 7, 1)
+	_put(d, "hull", 8, 1)
+	_put(d, "cargo_s", 9, 1)
+	_put(d, "hull", 10, 1)
+	_put(d, "reactor_s", 11, 1)
+	_put(d, "hull", 12, 1)
+	# row 2
+	_put(d, "thruster_m", 0, 2, 0)
+	_put(d, "hull", 1, 2)
+	_put(d, "battery", 2, 2)
+	_put(d, "hull", 3, 2)
+	_put(d, "quarters", 4, 2)
+	_put(d, "hull", 6, 2)
+	_put(d, "cargo_s", 7, 2)
+	_put(d, "hull", 8, 2)
+	_put(d, "reactor_s", 9, 2)
+	_put(d, "hull", 10, 2)
+	_put(d, "shield_s", 11, 2)
+	_put(d, "radiator", 12, 2)
+	# row 3 — main corridor spine
+	_put(d, "radiator", 0, 3)
+	_put(d, "hull", 1, 3)
+	_put(d, "hull", 2, 3)
+	_put(d, "hull", 3, 3)
+	_put(d, "hull", 4, 3)
+	_put(d, "hull", 5, 3)
+	_put(d, "hull", 6, 3)
+	_put(d, "hull", 7, 3)
+	_put(d, "hull", 8, 3)
+	_put(d, "hull", 9, 3)
+	_put(d, "hull", 10, 3)
+	_put(d, "hull", 11, 3)
+	_put(d, "solar", 12, 3)
+	# row 4
+	_put(d, "rcs", 0, 4)
+	_put(d, "thruster_m", 1, 4, 0)
+	_put(d, "fuel_tank", 2, 4)
+	_put(d, "hull", 3, 4)
+	_put(d, "medbay", 4, 4)
+	_put(d, "hull", 5, 4)
+	_put(d, "hull", 6, 4)
+	_put(d, "airlock", 7, 4)
+	_put(d, "cargo_s", 8, 4)
+	_put(d, "hull", 9, 4)
+	_put(d, "hull", 10, 4)
+	_put(d, "hull", 11, 4)
+	_put(d, "docking_clamp", 12, 4, 0)
+	# row 5 (warp drive fills 0-1 / rows 5-6; two extra reactors keep the big hull powered)
+	_put(d, "warp_drive", 0, 5)
+	_put(d, "hull", 2, 5)
+	_put(d, "reactor_s", 3, 5)
+	_put(d, "hull", 4, 5)
+	_put(d, "hull", 5, 5)
+	_put(d, "hull", 6, 5)
+	_put(d, "hull", 7, 5)
+	_put(d, "hull", 8, 5)
+	_put(d, "reactor_s", 9, 5)
+	_put(d, "hull", 10, 5)
+	_put(d, "thruster_m", 11, 5, 0)
+	_put(d, "hull_wedge", 12, 5)
+	# row 6 — lower armour lip
+	_put(d, "hull_wedge", 2, 6)
+	_put(d, "armor", 3, 6)
+	_put(d, "armor", 4, 6)
+	_put(d, "armor", 5, 6)
+	_put(d, "armor", 6, 6)
+	_put(d, "armor", 7, 6)
+	_put(d, "armor", 8, 6)
+	_put(d, "armor", 9, 6)
+	_put(d, "hull_wedge", 10, 6)
+	_put(d, "hull_wedge", 11, 6)
+	# forward pulse laser in the nose, bound to the primary fire group (LMB / key 1).
+	var gun_uid := _put(d, "wpn_pulse", 11, 0, 0)
+	if gun_uid > 0:
+		d.parts[gun_uid]["key"] = "part_1"
 	return d
 
 # --- starter drone --------------------------------------------------------------------------

@@ -50,7 +50,7 @@ static func parse_color(hex: String, fallback: Color = Color(1.0, 0.70, 0.28, 1.
 
 ## Queues a comms call. `lines` entries are Strings or {speaker, text} dictionaries. `on_done` runs
 ## once when the last line is dismissed (or close_call is called on it).
-func call(npc_id: String, lines: Array, on_done: Callable = Callable(), context: String = "") -> void:
+func start_call(npc_id: String, lines: Array, on_done: Callable = Callable(), context: String = "") -> void:
 	var clean: Array[String] = []
 	for l_v: Variant in lines:
 		if l_v is Dictionary:

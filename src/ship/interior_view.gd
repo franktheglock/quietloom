@@ -34,7 +34,7 @@ class Chunk extends Node2D:
 	var tiles_h: int = 0
 
 	func _init() -> void:
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 	func _draw() -> void:
 		if view != null and is_instance_valid(view):
@@ -57,7 +57,7 @@ var _art_tex: Texture2D = null
 var _fb_cache: Dictionary = {}
 
 func _init() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	visible = false
 
 func _ready() -> void:

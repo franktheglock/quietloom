@@ -22,6 +22,7 @@ const DEFAULTS := {
 	"screen_shake": 1.0,
 	"auto_pause_aim": true,     # pause again after each queued action in pause-and-aim
 	"flight_assist": true,
+	"pilot_turrets_follow_mouse": true,  # player-piloted ship weapons track the mouse cursor
 	"auto_perf": true,          # adaptive performance safety net (drops optional effects under load)
 	"keybinds": {},             # action -> {key: int} or {mouse: int}; see Keys
 }

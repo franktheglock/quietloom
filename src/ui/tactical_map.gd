@@ -257,6 +257,10 @@ func _input(event: InputEvent) -> void:
 			accept_event()
 			cycle_selection(-1 if k.shift_pressed else 1)
 			return
+		if kc == KEY_G or pc == KEY_G:
+			accept_event()
+			set_waypoint_at_cursor()
+			return
 		var okeys: Dictionary = DroneOrders.order_keys()
 		for action_v: Variant in okeys.keys():
 			var action := str(action_v)
@@ -442,6 +446,22 @@ func order_auto() -> bool:
 
 ## Context order from the cursor world point: hostile vessel -> attack, owned vessel -> guard,
 ## derelict -> salvage, pickup -> salvage, planet/field/rock -> mine, empty space -> move.
+## Sets the shared navigation waypoint at the cursor's world position (G on the tactical map).
+## With a Pilot crew member aboard your ship, closing the map engages autopilot to fly there.
+func set_waypoint_at_cursor() -> void:
+	set_custom_waypoint(_mouse_world)
+
+func set_custom_waypoint(world_pos: Vector2) -> void:
+	if not Game.has_meta("waypoints"):
+		_status_msg("Navigation waypoints are unavailable.", "warn")
+		queue_redraw()
+		return
+	var wv: Variant = Game.get_meta("waypoints")
+	if wv is WaypointSystem and is_instance_valid(wv):
+		(wv as WaypointSystem).set_custom(world_pos, "Waypoint")
+		_status_msg("Waypoint set. A Pilot crew member will fly the ship there.", "good")
+	queue_redraw()
+
 func right_click_world(world_pos: Vector2) -> bool:
 	set_cursor_world(world_pos)
 	var sp := to_screen(world_pos)
@@ -1498,7 +1518,7 @@ func _draw_vessel_tooltip(sz: Vector2, font: Font, v: Vessel) -> void:
 		var order := fleet.order_of(v)
 		var ot := "Piloted by you" if _active_owned(v) else _order_text_for(order)
 		lines.append({"t": "Order: " + ot, "s": 13, "c": UiTheme.AMBER})
-		lines.append({"t": "Click to select · RMB to order", "s": 12, "c": UiTheme.TEXT_FAINT})
+		lines.append({"t": "Click: select  ·  RMB: order  ·  G: set waypoint", "s": 12, "c": UiTheme.TEXT_FAINT})
 	elif not v.is_derelict and C.hostile(C.TEAM_PLAYER, v.team):
 		lines.append({"t": "Hostile — select a unit, RMB to attack", "s": 12, "c": Color(1.0, 0.56, 0.50, 0.9)})
 	elif v.is_derelict:

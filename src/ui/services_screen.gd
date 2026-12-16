@@ -388,7 +388,51 @@ func _build_hangar() -> void:
 		rb.pressed.connect(_do_retrieve.bind(i))
 		hb.add_child(rb)
 
+func _ship_crew_mgr() -> ShipCrew:
+	if Game.has_meta("ship_crew"):
+		var sc_v: Variant = Game.get_meta("ship_crew")
+		if sc_v is ShipCrew and is_instance_valid(sc_v):
+			return sc_v as ShipCrew
+	return null
+
 func _build_crew() -> void:
+	# Ship Specialists: named crew who live aboard YOUR ship and grant perks (Pilot autopilot,
+	# Gunner auto-fire, Engineer repairs, Medic healing, Scavenger salvage). Available at every
+	# station so the onboarding crew lesson never depends on a station's service roll.
+	var sc := _ship_crew_mgr()
+	if sc != null:
+		var hired_n := sc.assigned_list().size()
+		_content_box.add_child(UiTheme.make_label("SHIP SPECIALISTS  ·  %d / %d aboard" % [hired_n, sc.role_ids().size()], 13, UiTheme.AMBER))
+		var blurb := UiTheme.make_label("Specialists live inside your ship, stand at their posts and grant perks. Hire one of each role for the full crew.", 13, UiTheme.TEXT_DIM)
+		blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_content_box.add_child(blurb)
+		for rid: String in sc.role_ids():
+			var info := sc.role_info(rid)
+			var has := sc.has_role(rid)
+			var card := _card()
+			_content_box.add_child(card)
+			var hb := HBoxContainer.new()
+			hb.add_theme_constant_override("separation", 10)
+			_pad(card, 10).add_child(hb)
+			var col := VBoxContainer.new()
+			col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			col.add_theme_constant_override("separation", 2)
+			hb.add_child(col)
+			var title_txt := str(info.get("title", rid.capitalize()))
+			var nm_txt := str(sc.member(rid).get("name", "")) if has else ""
+			var head := "%s  —  %s" % [title_txt, nm_txt] if has else title_txt
+			col.add_child(UiTheme.make_label(head, 15, UiTheme.TEXT))
+			var sum_lbl := UiTheme.make_label(str(info.get("summary", "")), 12, UiTheme.TEXT_DIM)
+			sum_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			col.add_child(sum_lbl)
+			var cost := sc.role_cost(rid)
+			hb.add_child(UiTheme.make_label("Aboard" if has else "%d cr" % cost, 15, UiTheme.TEAL if has else UiTheme.AMBER))
+			if not has:
+				var btn := _action_btn("Hire", "HireSpecialist_" + rid)
+				btn.disabled = inventory == null or (inventory.credits < cost and not Game.is_creative())
+				btn.pressed.connect(_do_hire_specialist.bind(rid))
+				hb.add_child(btn)
+		_content_box.add_child(UiTheme.make_label("STATION CREW OFFICE  ·  FLEET DECKHANDS", 13, UiTheme.AMBER))
 	if not services.has_service(station, "crew"):
 		_content_box.add_child(UiTheme.make_label("This station has no crew office.", 15, UiTheme.TEXT_FAINT))
 		return
@@ -455,12 +499,29 @@ func _build_bar() -> void:
 
 # --- actions ----------------------------------------------------------------------------------
 
+func _feature_locked(feature: String, label: String) -> bool:
+	if not Game.has_meta("tutorial"):
+		return false
+	var tv: Variant = Game.get_meta("tutorial")
+	if tv == null or not is_instance_valid(tv) or not (tv as Object).has_method("feature_unlocked"):
+		return false
+	if bool((tv as Object).call("feature_unlocked", feature)):
+		return false
+	status_text = "%s unlocks later in the Guild onboarding." % label
+	status_kind = "warn"
+	refresh()
+	return true
+
 func _on_open_market() -> void:
+	if _feature_locked("market", "The market"):
+		return
 	if Game.ui == null or not is_instance_valid(Game.ui) or not (Game.ui is ScreenManager):
 		return
 	(Game.ui as ScreenManager).open("market", {"station": station, "market": market, "inventory": inventory})
 
 func _on_open_missions() -> void:
+	if _feature_locked("missions", "The mission board"):
+		return
 	if Game.ui == null or not is_instance_valid(Game.ui) or not (Game.ui is ScreenManager):
 		return
 	(Game.ui as ScreenManager).open("missions", {"station": station, "missions": missions, "inventory": inventory})
@@ -509,6 +570,19 @@ func _do_hire(index: int) -> void:
 		return
 	var res := services.hire_crew(station, index)
 	_set_result(res, "Crew hired.", "Could not hire crew.")
+	refresh()
+
+func _do_hire_specialist(role_id: String) -> void:
+	var sc := _ship_crew_mgr()
+	if sc == null:
+		return
+	var cost := sc.role_cost(role_id)
+	if sc.hire_role(role_id, inventory):
+		status_text = "Hired %s — %s" % [sc.role_title(role_id), str(sc.role_info(role_id).get("perk", ""))]
+		status_kind = "good"
+	else:
+		status_text = "Need %d credits to hire a %s." % [cost, sc.role_title(role_id)]
+		status_kind = "warn"
 	refresh()
 
 func _do_buy_phrase() -> void:
