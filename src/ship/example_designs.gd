@@ -67,6 +67,10 @@ static func starter_ship() -> ShipDesign:
 	_put(d, "cargo_s", 4, 2)
 	_put(d, "hull", 5, 2)
 	_put(d, "docking_clamp", 6, 2, 0)
+	# One forward pulse laser in the nose notch, bound to the primary fire group (LMB / key 1).
+	var gun_uid := _put(d, "wpn_pulse", 5, 0, 0)
+	if gun_uid > 0:
+		d.parts[gun_uid]["key"] = "part_1"
 	return d
 
 # --- starter drone --------------------------------------------------------------------------

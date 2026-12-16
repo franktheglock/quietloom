@@ -15,6 +15,14 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 | 7. Economy, factions, missions, discoveries, story | Not started | |
 | 8. Lighting, settings, menus, audio, polish | Not started | |
 
+## Lead integration queue (wiring to do in `src/main.gd` / merged files)
+
+- [ ] Player fire groups in `Player._write_pilot_controls`: LMB (`fire` action) triggers slot `part_1` (primary group); the `part_1..part_12` actions trigger their own slot directly (`control.fire["part_N"] = true`). Do after the on-foot worker's `player.gd` merges. Starter ship now carries a pulse laser bound to `part_1` at (5,0).
+- [ ] Create `CrewSpawner` in `main.gd` (`Game.crew`) when `src/onfoot/crew_spawner.gd` merges.
+- [ ] HUD binding bar: show the bound part's sprite/icon per slot (currently key label + dot).
+- [ ] Explosion flashes are overexposed white in big fights (fx tuning: lower peak energy / size).
+- [ ] Starter ship has no sensor part (targeting range falls back to the 600 px minimum).
+
 ## Log
 
 - **Foundation.** Godot 4.8 stable (portable) chosen and verified: Compatibility renderer supports HDR 2D glow, normal-mapped 2D lights and 2D shadows (checked by screenshot). Wrote DESIGN.md, DECISIONS.md, core autoloads (Ev, DB, Game, Settings, Keys, Art, Sfx, Save), core data (parts, weapons, mods, resources, tiles), `tests/run.tscn` headless runner, `tests/shot.tscn` screenshot tool, `tools/godot.cmd`, `tools/test.ps1`. Core suite: 1050 checks, 0 failed.
@@ -34,3 +42,4 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - **Enemy AI (merged and wired).** `AIBrain`, `ShipGenerator` (6 roles + wrecks), `AIDirector` (waves, traders), `Targeting`, HUD target panel/bracket/radar. Wired into the arena as `Game.director` (ambient spawning off in headless and `--arena=empty`). Suites: 320 + 81 + 96 checks.
 - **Ship interiors (merged).** `ShipInterior` generated from a ship's parts (rooms, 4-tile doors, hatches, dock doors, props, machines), atmosphere/fire/smoke simulation, pathfinding, and the cut-away `InteriorView` chunk renderer. Suite: 550 checks. Cross-dock walking fixed: `ShipInterior.resolve_circle` accepts open doorway rects that make the out-of-bounds doorway band passable while docked; `test_character` now passes all 253 checks against the real interior.
 - **Milestone 3 in progress.** On-foot/boarding/crew-AI workers launched on top of the real interior + character.
+- **Combat core (merged and wired).** `Projectiles` (flat-array sim, interpolated additive draw, wells, hit providers), `ProjEffect` + 15 composable mod effects, `WeaponController` (ammo, power, heat, recoil, toggles, channel gating), `Salvage` pickups, `CombatManager` (creates `Game.projectiles`, attaches controllers on `vessel_spawned`). Suites: 65 + 1241 + 75 + 61 checks; `test_ai` now 82 with real weapons. Lead combat check in the real main scene: pirate wave spawned via the director, explosions and shield ripples rendered, HUD radar/target panel live. Starter ship now has a pulse laser at (5,0) bound to `part_1`.

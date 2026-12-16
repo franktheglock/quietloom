@@ -40,6 +40,8 @@ func _exit_tree() -> void:
 		Game.ui = null
 		Game.fx = null
 		Game.director = null
+		Game.combat = null
+		Game.projectiles = null
 
 func _build() -> void:
 	# --- world viewport and root-viewport display (structure kept from the bootstrap) ---
@@ -93,6 +95,12 @@ func _build() -> void:
 	director.ambient_traders = ambient
 	arena.add_child(director)
 	Game.director = director
+
+	# Combat: projectiles, weapon controllers attached to every vessel, salvage pickups.
+	var cm := CombatManager.new()
+	cm.name = "CombatManager"
+	arena.add_child(cm)
+	Game.combat = cm
 
 	var cam := CameraRig.new()
 	cam.name = "CameraRig"
