@@ -128,6 +128,16 @@ func _build() -> void:
 	_controls_btn.pressed.connect(_on_controls_pressed)
 	_main_col.add_child(_controls_btn)
 
+	var settings_btn := UiTheme.make_button("Settings")
+	settings_btn.name = "SettingsButton"
+	settings_btn.pressed.connect(_on_settings_pressed)
+	_main_col.add_child(settings_btn)
+
+	var menu_btn := UiTheme.make_button("Main Menu")
+	menu_btn.name = "MainMenuButton"
+	menu_btn.pressed.connect(_on_main_menu_pressed)
+	_main_col.add_child(menu_btn)
+
 	var quit_btn := UiTheme.make_button("Quit to Desktop")
 	quit_btn.name = "QuitButton"
 	quit_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.84, 1.0))
@@ -214,6 +224,16 @@ func _rebuild_bindings() -> void:
 
 func _resume() -> void:
 	closed.emit({"action": "resume"})
+
+func _on_settings_pressed() -> void:
+	if Game.ui != null and is_instance_valid(Game.ui) and Game.ui.has_method("open"):
+		Game.ui.open("settings")
+
+func _on_main_menu_pressed() -> void:
+	var ui: Variant = Game.ui
+	if ui != null and is_instance_valid(ui) and (ui as Object).has_method("open"):
+		(ui as Object).call_deferred("open", "main_menu")
+	closed.emit({"action": "main_menu"})
 
 ## Opens or closes the live bindings list (also used by the screenshot scenario).
 func show_controls(on: bool = true) -> void:

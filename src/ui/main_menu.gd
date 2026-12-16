@@ -320,7 +320,7 @@ func _on_new_game_pressed() -> void:
 			return
 		sid = int(stext2)
 	_loading = true
-	close_menu({"action": "new_game", "seed": seed_v, "system": sid})
+	close_menu({"action": "new_game", "seed": seed_v if seed_v != 0 else Galaxy.DEFAULT_SEED, "system": sid})
 
 func _on_settings() -> void:
 	if Game.ui != null and is_instance_valid(Game.ui) and Game.ui.has_method("open"):

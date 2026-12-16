@@ -17,6 +17,8 @@ const SCREENS: Dictionary = {
 	"builder": "res://src/builder/builder_screen.gd",
 	"galaxy_map": "res://src/ui/galaxy_map.gd",
 	"logbook": "res://src/ui/logbook.gd",
+	"settings": "res://src/ui/settings_screen.gd",
+	"main_menu": "res://src/ui/main_menu.gd",
 }
 
 const DEFAULT_ARENA := "default"
@@ -59,11 +61,13 @@ func _ready() -> void:
 		is_galaxy = true
 	_build()
 	Ev.on("settings_changed", _apply_settings)
+	Ev.on("screen_closed", _on_screen_closed)
 	get_window().size_changed.connect(_apply_resolution)
 	_apply_settings()
 
 func _exit_tree() -> void:
 	Ev.off("settings_changed", _apply_settings)
+	Ev.off("screen_closed", _on_screen_closed)
 	Ev.off("save_request", _on_save_request)
 	if _save_provider != null:
 		var cur: Variant = Save.providers.get("galaxy", null)
@@ -214,6 +218,61 @@ func _build() -> void:
 	else:
 		var arena2 := Game.world as Arena
 		player.spawn_ship(ExampleDesigns.starter_ship(), arena2.spawn_point)
+	# Title screen on a normal windowed launch (never under tests/tools, `--no-menu` skips it,
+	# `--menu` forces it for screenshots).
+	if _want_main_menu():
+		call_deferred("open_main_menu")
+
+## True when this main is the actual launched game scene (not a test/tool instance).
+func _want_main_menu() -> bool:
+	var args := OS.get_cmdline_user_args()
+	if args.has("--no-menu"):
+		return false
+	if args.has("--menu"):
+		return true
+	if DisplayServer.get_name() == "headless" or _under_test_runner():
+		return false
+	if not is_inside_tree():
+		return false
+	var tree := get_tree()
+	if tree == null:
+		return false
+	return tree.current_scene == self
+
+## Opens the title screen (Continue / New Game / Load / Settings / Quit).
+func open_main_menu() -> void:
+	if Game.ui == null or not is_instance_valid(Game.ui):
+		return
+	Game.ui.open("main_menu")
+
+func _on_screen_closed(data: Dictionary) -> void:
+	if str(data.get("name", "")) != "main_menu":
+		return
+	var d_v: Variant = data.get("data", {})
+	var d: Dictionary = d_v if d_v is Dictionary else {}
+	var action := str(d.get("action", ""))
+	if action == "new_game" or action == "load":
+		call_deferred("_apply_menu_action", d.duplicate())
+
+func _apply_menu_action(d: Dictionary) -> void:
+	var action := str(d.get("action", ""))
+	if action == "new_game":
+		if not is_galaxy or system == null:
+			Ev.toast("New Game needs the galaxy campaign.", "warn")
+			return
+		var sd := int(d.get("seed", 0))
+		if sd == 0:
+			sd = DEFAULT_GALAXY_SEED
+		new_game(sd, int(d.get("system", -1)))
+		Ev.toast("New galaxy seeded  %d" % sd, "good")
+	elif action == "load":
+		var slot := str(d.get("slot", ""))
+		if slot == "":
+			return
+		if Save.load_game(slot):
+			Ev.toast("Loaded %s" % slot, "good")
+		else:
+			Ev.toast("Could not load %s: %s" % [slot, Save.last_error], "bad")
 
 # --- galaxy mode -----------------------------------------------------------------------------
 
