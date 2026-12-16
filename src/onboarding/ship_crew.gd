@@ -283,11 +283,11 @@ func role_post(inter: ShipInterior, role_id: String) -> Vector2:
 		"pilot":
 			anchor = _prop_pos(inter, "prop_helm")
 			if anchor is Vector2:
-				return _walkable_near(inter, (anchor as Vector2) + Vector2(-7.0, 7.0))
+				return _walkable_near(inter, (anchor as Vector2) + Vector2(-10.0, 10.0))
 		"gunner":
 			anchor = _prop_pos(inter, "prop_helm")
 			if anchor is Vector2:
-				return _walkable_near(inter, (anchor as Vector2) + Vector2(-6.0, -8.0))
+				return _walkable_near(inter, (anchor as Vector2) + Vector2(12.0, -12.0))
 		"engineer":
 			anchor = _prop_pos(inter, "prop_core")
 			if anchor is Vector2:

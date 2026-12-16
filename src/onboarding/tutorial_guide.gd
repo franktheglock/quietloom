@@ -81,8 +81,8 @@ const STEPS: Array[Dictionary] = [
 		"text": "At the raider's empty helm, hold F to claim the vessel — or press F near a derelict in space.",
 		"hint": "Hold F at a crewless enemy helm · or F near a derelict", "keys": ["F"]},
 	{"id": "warp", "ch": 5, "title": "Follow the signal",
-		"text": "Lio Marrow traced the signal to a neighbouring system. Open the galaxy map with M and warp.",
-		"hint": "M opens the galaxy map · pick a system · warp", "keys": ["M"]},
+		"text": "Lio Marrow traced the signal to a neighbouring system. Take a helm (F to sit), then open the galaxy map with M and warp.",
+		"hint": "F at a helm to sit · M opens the galaxy map · pick a system · warp", "keys": ["F", "M"]},
 	{"id": "scan_signal", "ch": 5, "title": "Scan a world in the new system",
 		"text": "Scan a planet, moon, anomaly or wreck with R to log it in your survey book.",
 		"hint": "R scans what is in front of you", "keys": ["R"]},
@@ -630,8 +630,10 @@ func _waypoint_for_step() -> Dictionary:
 			return {"target": "vessel", "vessel": _meta_vessel("tutorial_training"), "label": "Training drone", "icon": "target"}
 		"defeat_pirate":
 			return {"target": "vessel", "vessel": _meta_vessel("tutorial_pirate"), "label": "Pirate scout", "icon": "target"}
-		"board_pirate", "claim_ship":
+		"board_pirate":
 			return _roam_waypoint("tutorial_boarding", "Raider hulk", "wreck")
+		"claim_ship":
+			return _helm_waypoint_on("tutorial_boarding", "Raider hulk")
 		"explore_ship", "sit_helm":
 			if pl != null and is_instance_valid(pl):
 				var cv: Variant = pl.get("character")
@@ -681,6 +683,21 @@ func _roam_waypoint(meta_key: String, label: String, icon: String) -> Dictionary
 
 static func GameObject_is_target(_v: Object, _k: String) -> bool:
 	return false
+
+## Points at the helm of a staged ship: interior helm if you are aboard it, else the ship itself.
+func _helm_waypoint_on(meta_key: String, label: String) -> Dictionary:
+	var pl: Variant = Game.player
+	if pl != null and is_instance_valid(pl):
+		var cv: Variant = pl.get("character")
+		if cv is Character and is_instance_valid(cv) and (cv as Character).vessel != null:
+			var aboard: Vessel = (cv as Character).vessel
+			if bool(aboard.get_meta(meta_key, false)):
+				var inter: ShipInterior = aboard.get_interior()
+				if inter != null:
+					var helm := OnFootPlayer.find_helm_prop(inter)
+					if not helm.is_empty():
+						return {"vessel": aboard, "interior_local": Hacking.prop_tile_center(helm), "label": "Helm", "icon": "helm"}
+	return _roam_target_waypoint(meta_key, label, "wreck")
 
 func _roam_target_waypoint(meta_key: String, label: String, icon: String) -> Dictionary:
 	var v := _meta_vessel(meta_key)

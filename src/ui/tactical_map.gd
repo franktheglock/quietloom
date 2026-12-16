@@ -449,6 +449,11 @@ func order_auto() -> bool:
 ## Sets the shared navigation waypoint at the cursor's world position (G on the tactical map).
 ## With a Pilot crew member aboard your ship, closing the map engages autopilot to fly there.
 func set_waypoint_at_cursor() -> void:
+	# Sample the live cursor position too, in case the player opened the map and pressed G
+	# without moving the mouse first.
+	var mp := get_local_mouse_position()
+	if _map_rect().has_point(mp):
+		_mouse_world = to_world(mp)
 	set_custom_waypoint(_mouse_world)
 
 func set_custom_waypoint(world_pos: Vector2) -> void:

@@ -221,6 +221,14 @@ func _test_tutorial_chapters(t: TestCtx) -> void:
 	var derelict: Vessel = _main.call("_staged_vessel", "tutorial_derelict") as Vessel
 	t.ok(derelict != null and is_instance_valid(derelict), "a tutorial derelict is staged in chapter 1")
 	t.ok(derelict != null and bool(derelict.get_meta("tutorial_derelict", false)), "staged derelict is tagged")
+	if derelict != null:
+		var dinter: ShipInterior = derelict.get_interior()
+		var has_crate := false
+		for dp_v: Variant in (dinter.props if dinter != null else []):
+			if str((dp_v as Dictionary).get("kind", "")) == "prop_crate":
+				has_crate = true
+		t.ok(has_crate, "staged derelict has a searchable cargo crate")
+		t.ok(dinter != null and not OnFootPlayer.find_helm_prop(dinter).is_empty(), "staged derelict has a claimable helm")
 	await t.step(2)
 	t.ok(_comms.has_call(), "Mara calls with the next job when chapter 1 begins")
 	_comms.clear_all()

@@ -127,6 +127,14 @@ func _exit_tree() -> void:
 	Ev.off("reputation_changed", _on_reputation_changed)
 	Ev.off("tutorial_changed", _on_tutorial_changed)
 	Ev.off("save_request", _on_save_request)
+	for key_m: String in ["tutorial", "comms", "waypoints", "ship_crew"]:
+		if Game.has_meta(key_m):
+			var mv: Variant = Game.get_meta(key_m)
+			if mv != null and is_instance_valid(mv) and (mv as Node).get_parent() == self:
+				Game.remove_meta(key_m)
+	if Game.get("ship_crew") == ship_crew:
+		Game.set("ship_crew", null)
+	_clear_staged_vessels()
 	if Game.main == self:
 		_stop_audio_loops()
 		Sfx.music("")
@@ -896,7 +904,7 @@ func _on_tutorial_changed(_data: Dictionary) -> void:
 
 func _clear_staged_vessels() -> void:
 	for v_v: Variant in _staged_vessels:
-		if v_v is Vessel and is_instance_valid(v_v) and not (v_v as Vessel).is_queued_for_deletion():
+		if v_v is Vessel and is_instance_valid(v_v) and not (v_v as Vessel).is_queued_for_deletion() and (v_v as Vessel).is_inside_tree():
 			(v_v as Vessel).queue_free()
 	_staged_vessels.clear()
 

@@ -21,7 +21,7 @@ const HINT_FONT := 13
 const HULL_SEGMENTS := 24
 const TOAST_W := 360.0
 const TOAST_FONT := 15
-const TOAST_MAX := 6
+const TOAST_MAX := 4
 const TARGET_W := 336.0
 const TARGET_H := 118.0
 const RADAR_R := 90.0
@@ -349,6 +349,7 @@ func _draw() -> void:
 			_draw_onfoot_weapon(ofp)
 			_draw_mining(ofp)
 			_draw_detection(ofp)
+			_draw_crew_tags()
 			_draw_base_status(ofp)
 			_draw_base_build(ofp)
 	else:
@@ -966,11 +967,14 @@ func _draw_fleet_summary(on_foot: bool) -> void:
 		crew_n += fleet_now.crew_roster(v).size()
 	if ships + drones <= 0:
 		return
+	# A lone starter ship with no drones/fleet crew is not worth a HUD line.
+	if ships <= 1 and drones == 0 and crew_n == 0:
+		return
 	if _font == null:
 		_font = UiTheme.font(false)
 		if _hint_style == null:
 			_ensure_styles()
-	var text := "FLEET  %d %s · %d %s · %d crew    [%s] Tactical" % [ships, "ship" if ships == 1 else "ships", drones, "drone" if drones == 1 else "drones", crew_n, Keys.label("tactical")]
+	var text := "FLEET  %d %s  ·  %d %s  ·  %d crew    [%s] Tactical" % [ships, "ship" if ships == 1 else "ships", drones, "drone" if drones == 1 else "drones", crew_n, Keys.label("tactical")]
 	# PILOT: sits just below the top-left radar/sensor label, clear of the scan prompt and bottom
 	# panels. ON_FOOT: sits under the top-left supplies chip so it never covers the interior view.
 	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
@@ -1361,7 +1365,8 @@ func _draw_crew_strip() -> void:
 	if auto_txt != "":
 		total += 18.0 + _font.get_string_size(auto_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
 	var w := total + 92.0
-	var rect := Rect2((size.x - w) * 0.5, 10.0, w, 24.0)
+	# Sit below the signal-trail panel (top-centre, 14..70 px) so the two never overlap.
+	var rect := Rect2((size.x - w) * 0.5, 78.0, w, 24.0)
 	if rect.end.y > size.y - 8.0:
 		return
 	draw_style_box(_hint_style, rect)
@@ -1382,6 +1387,44 @@ func _draw_crew_strip() -> void:
 		var pulse := 0.65 + 0.35 * sin(_time * 4.0)
 		_text_left(Vector2(x + 14.0, rect.position.y + 16.0), auto_txt, 11, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, pulse))
 
+## Floating name tags above hired crew inside your own ship interior (constant screen size, so
+## they stay readable at every zoom level). Only drawn when walking your own ship on foot.
+func _draw_crew_tags() -> void:
+	if not _feature("crew") or not Game.has_meta("ship_crew"):
+		return
+	var ofp := _onfoot_player()
+	if ofp == null or ofp.character == null or not is_instance_valid(ofp.character):
+		return
+	var ch: Character = ofp.character
+	var pv: Variant = Game.player.get("vessel") if (Game.player != null and is_instance_valid(Game.player)) else null
+	if not (pv is Vessel) or ch.vessel != pv:
+		return
+	var v: Vessel = pv as Vessel
+	if not v.interior_visible:
+		return
+	var cv: Variant = Game.get_meta("ship_crew")
+	if not (cv is ShipCrew) or not is_instance_valid(cv):
+		return
+	var sc := cv as ShipCrew
+	for entry: Dictionary in sc.crew_world_positions():
+		var lp_v: Variant = entry.get("pos", null)
+		if not (lp_v is Vector2):
+			continue
+		var sp := _world_to_screen(v.to_global(lp_v as Vector2))
+		if sp.x < 40.0 or sp.y < 40.0 or sp.x > size.x - 40.0 or sp.y > size.y - 40.0:
+			continue
+		var role := str(entry.get("role", ""))
+		var nm := str(entry.get("name", "Crew"))
+		var first := nm.split(" ", false)
+		var short_nm := str(first[0]) if not first.is_empty() else nm
+		var label := "%s · %s" % [short_nm, sc.role_title(role)]
+		var col := sc.role_color(role)
+		var tw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10).x
+		var r := Rect2(sp.x - tw * 0.5 - 6.0, sp.y - 28.0, tw + 12.0, 16.0)
+		draw_style_box(UiTheme.panel_style(Color(0.055, 0.046, 0.036, 0.82), Color(col.r, col.g, col.b, 0.55), 1, 1), r)
+		draw_rect(Rect2(r.position.x + 3.0, r.position.y + 5.0, 3.0, 6.0), col, true)
+		_text_left(Vector2(r.position.x + 9.0, r.position.y + 12.0), label, 10, UiTheme.TEXT)
+
 ## Mission tracker + credits + faction standing panel (bottom-left above the status panel).
 func _draw_economy() -> void:
 	if not _feature("economy_hud"):
@@ -1399,6 +1442,10 @@ func _draw_economy() -> void:
 	if inv == null and missions == null and rep_mgr == null:
 		return
 	var active: Array = missions.active if missions != null else []
+	# No active contracts -> no big contract panel. Keep the screen calm; contracts are picked up
+	# at stations and shown here only when you actually have one.
+	if active.is_empty():
+		return
 	var shown_n := mini(active.size(), 4)
 	var panel_w := 392.0
 	var panel_h := 58.0 + float(shown_n) * 22.0 + (10.0 if shown_n == 0 else 4.0)

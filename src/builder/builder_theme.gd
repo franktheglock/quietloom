@@ -2,24 +2,25 @@ class_name BuilderTheme
 extends RefCounted
 ## Shared look & feel helpers for the builder screen: palette, theme factory and text formatting.
 
-const BG_DARK := Color(0.039, 0.054, 0.082, 0.97)
-const BG_PANEL := Color(0.063, 0.086, 0.125, 0.975)
-const BG_PANEL_LIGHT := Color(0.086, 0.118, 0.169, 0.98)
-const BG_INPUT := Color(0.039, 0.058, 0.082, 0.96)
-const BORDER := Color(0.145, 0.212, 0.286, 0.95)
-const BORDER_LIGHT := Color(0.22, 0.32, 0.42, 0.95)
-const ACCENT := Color(0.184, 0.761, 0.690)        # teal
-const ACCENT_DARK := Color(0.075, 0.29, 0.27)
-const ACCENT_HOVER := Color(0.27, 0.86, 0.79)
-const TEXT := Color(0.867, 0.906, 0.941)
-const TEXT_DIM := Color(0.557, 0.635, 0.718)
-const TEXT_FAINT := Color(0.388, 0.459, 0.541)
-const AMBER := Color(0.953, 0.678, 0.208)
-const AMBER_DIM := Color(0.45, 0.33, 0.12)
-const RED := Color(0.937, 0.333, 0.353)
-const RED_DIM := Color(0.38, 0.15, 0.16)
-const GREEN := Color(0.369, 0.847, 0.510)
-const BLUE := Color(0.4, 0.68, 0.96)
+# Warm salvager-datapad palette (matches UiTheme): ink/umber plates, bone text, amber primary.
+const BG_DARK := Color(0.050, 0.040, 0.031, 0.97)
+const BG_PANEL := Color(0.102, 0.082, 0.063, 0.975)
+const BG_PANEL_LIGHT := Color(0.133, 0.106, 0.078, 0.98)
+const BG_INPUT := Color(0.062, 0.050, 0.038, 0.96)
+const BORDER := Color(0.74, 0.58, 0.38, 0.42)
+const BORDER_LIGHT := Color(0.95, 0.86, 0.70, 0.55)
+const ACCENT := Color(1.0, 0.702, 0.278)        # amber primary accent
+const ACCENT_DARK := Color(0.38, 0.265, 0.105)
+const ACCENT_HOVER := Color(1.0, 0.82, 0.54)
+const TEXT := Color(0.949, 0.918, 0.847)
+const TEXT_DIM := Color(0.725, 0.671, 0.576)
+const TEXT_FAINT := Color(0.49, 0.443, 0.369)
+const AMBER := Color(1.0, 0.702, 0.278)
+const AMBER_DIM := Color(0.38, 0.265, 0.105)
+const RED := Color(1.0, 0.416, 0.361)
+const RED_DIM := Color(0.26, 0.09, 0.078)
+const GREEN := Color(0.50, 0.88, 0.63)
+const BLUE := Color(0.50, 0.73, 0.92)
 
 ## Must mirror Art.paint_color(i) (the baked hull paint palette used by the flying vessel).
 const PAINT_NAMES: Array[String] = ["Default", "Blue", "Red", "Green", "Violet", "Onyx", "Grey", "Gold"]
@@ -65,12 +66,12 @@ static func box(bg: Color, border: Color = Color(0, 0, 0, 0), border_w: int = 0,
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(radius)
+	sb.set_corner_radius_all(clampi(radius, 0, 2))
 	sb.content_margin_left = float(mx)
 	sb.content_margin_right = float(mx)
 	sb.content_margin_top = float(my)
 	sb.content_margin_bottom = float(my)
-	sb.anti_aliasing = true
+	sb.anti_aliasing = false
 	return sb
 
 static func panel_box(bg: Color = BG_PANEL, border: Color = BORDER, radius: int = 6, margin: int = 10) -> StyleBoxFlat:
@@ -94,6 +95,7 @@ static func _style_buttons(th: Theme, type_name: String) -> void:
 static func make_theme() -> Theme:
 	var th := Theme.new()
 	th.default_font_size = 15
+	th.default_font = UiTheme.font(false)
 	# Buttons & option buttons
 	_style_buttons(th, "Button")
 	_style_buttons(th, "OptionButton")
