@@ -251,7 +251,9 @@ func _wants_active() -> bool:
 	return enabled and quality > QUALITY_OFF
 
 
-func _sync_settings() -> void:
+## Connected to Ev "settings_changed" (which passes one Dictionary argument) and called with no
+## arguments from setup()/sync_settings(); the optional parameter makes both call shapes valid.
+func _sync_settings(_data: Dictionary = {}) -> void:
 	if not follow_settings or not is_inside_tree():
 		return
 	var settings: Node = get_node_or_null("/root/Settings")
@@ -596,6 +598,12 @@ func _make_vp(vp_name: String, size: Vector2i) -> SubViewport:
 	vp.transparent_bg = false
 	vp.handle_input_locally = false
 	vp.use_hdr_2d = true
+	# Helper passes are data viewports (occluders, distance field, radiance data textures). Give
+	# each its own World3D so the game's WorldEnvironment glow (Fx, which lives on the shared
+	# World3D) is not post-processed onto them in the GL Compatibility renderer: with glow on,
+	# the shared environment turned every HDR helper buffer into a bloomed image and GI output
+	# zero light in the real game. Disabling 3D makes the empty private world cost nothing.
+	vp.own_world_3d = true
 	vp.msaa_2d = Viewport.MSAA_DISABLED
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS

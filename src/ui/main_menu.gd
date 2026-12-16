@@ -158,7 +158,11 @@ func _build() -> void:
 	var latest := _latest_slot()
 	_continue_btn.disabled = latest == ""
 	if latest != "":
-		_continue_btn.text = "Continue  (%s)" % _slot_summary(latest)
+		var summary := _slot_summary(latest)
+		if summary != "" and summary != latest:
+			_continue_btn.text = "Continue  (%s)" % summary
+		else:
+			_continue_btn.text = "Continue"
 	_main_panel.add_child(_continue_btn)
 
 	var new_btn := UiTheme.make_button("New Game")

@@ -368,13 +368,13 @@ func explosion(pos: Vector2, size: float, base_vel: Vector2 = Vector2.ZERO) -> v
 		return
 	var u: float = clampf(size, 0.12, 6.0)
 	var r: float = 70.0 * u
-	# --- white-hot core flash + soft halo ---
+	# --- hot core flash + soft halo (tuned so big fights stay orange instead of white-out) ---
 	_add(FxPool.LAYER_ADD, T_GLOW_HARD, pos.x, pos.y, base_vel.x, base_vel.y,
-		_rnd(0.08, 0.12) + 0.025 * u, r * 1.05, r * 2.3,
-		Color(3.0, 2.7, 2.2, 1.0), Color(1.5, 0.55, 0.15, 0.0), 0.0, 0.0, 0.0, 1.25)
+		_rnd(0.08, 0.12) + 0.025 * u, r * 0.82, r * 1.75,
+		Color(1.62, 1.36, 0.98, 0.92), Color(1.05, 0.42, 0.12, 0.0), 0.0, 0.0, 0.0, 1.25)
 	_add(FxPool.LAYER_ADD, T_GLOW, pos.x, pos.y, base_vel.x * 0.9, base_vel.y * 0.9,
-		0.18 + 0.08 * u, r * 1.3, r * 3.1,
-		Color(1.45, 0.70, 0.26, 0.7), Color(0.65, 0.14, 0.03, 0.0), 0.0, 0.0, 0.0, 1.35)
+		0.18 + 0.08 * u, r * 1.10, r * 2.60,
+		Color(1.02, 0.50, 0.19, 0.56), Color(0.55, 0.12, 0.03, 0.0), 0.0, 0.0, 0.0, 1.35)
 	# --- fireball puffs ---
 	var puffs: int = maxi(3, roundi((8.0 + 4.0 * u) * _density))
 	for i in puffs:
@@ -386,14 +386,14 @@ func explosion(pos: Vector2, size: float, base_vel: Vector2 = Vector2.ZERO) -> v
 		var sz1: float = sz0 * _rnd(1.7, 2.3)
 		var life_s: float = _rnd(0.36, 0.74) + 0.10 * u
 		var hot: float = _rng.randf()
-		var c0 := Color(1.55 + 0.75 * hot, 0.72 + 0.72 * hot, 0.18 + 0.45 * hot, 0.9)
-		var c1 := Color(0.55, 0.09, 0.02, 0.0)
+		var c0 := Color(0.98 + 0.44 * hot, 0.46 + 0.40 * hot, 0.11 + 0.22 * hot, 0.80)
+		var c1 := Color(0.42, 0.07, 0.02, 0.0)
 		var tid: int = T_GLOW_HARD if hot > 0.72 else T_GLOW
 		_add(FxPool.LAYER_ADD, tid, pos.x + dir.x * start_r, pos.y + dir.y * start_r,
 			base_vel.x + dir.x * spd, base_vel.y + dir.y * spd, life_s, sz0, sz1, c0, c1,
 			_rng.randf() * TAU, _rnd(-0.8, 0.8), 2.8, 1.25)
 	# --- shockwave ring ---
-	ring(pos, r * 2.6, Color(1.6, 1.3, 0.95, 0.7), 0.30 + 0.06 * u)
+	ring(pos, r * 2.4, Color(1.12, 0.86, 0.58, 0.52), 0.30 + 0.06 * u)
 	# --- outward sparks ---
 	var n_sp: int = maxi(4, roundi((10.0 + 7.0 * u) * _density))
 	for i in n_sp:
@@ -404,7 +404,7 @@ func explosion(pos: Vector2, size: float, base_vel: Vector2 = Vector2.ZERO) -> v
 		var s2: float = _rnd(11.0, 19.0) * (0.75 + 0.35 * u)
 		_add(FxPool.LAYER_ADD, T_SPARK, pos.x + d2.x * r * 0.15, pos.y + d2.y * r * 0.15,
 			base_vel.x + d2.x * spd2, base_vel.y + d2.y * spd2, l2, s2, s2 * 0.25,
-			Color(2.2, 1.55, 0.75, 1.0), Color(1.0, 0.25, 0.05, 0.0), ang2, 0.0, 1.8, 0.8)
+			Color(1.55, 1.05, 0.50, 1.0), Color(0.74, 0.20, 0.04, 0.0), ang2, 0.0, 1.8, 0.8)
 	# --- lingering smoke (normal blend, behind the fire) ---
 	var n_sm: int = maxi(2, roundi((4.0 + 3.0 * u) * _density))
 	for i in n_sm:
@@ -436,8 +436,8 @@ func explosion(pos: Vector2, size: float, base_vel: Vector2 = Vector2.ZERO) -> v
 				_rng.randf() * TAU, _rnd(-8.0, 8.0), 0.55, 1.9)
 	# --- big blasts flash a light and shake the camera ---
 	if u >= 1.0:
-		var energy: float = clampf(0.38 + 0.5 * u, 0.0, 1.7)
-		flash(pos, r * 4.2, Color(1.0, 0.72, 0.42), energy, 0.28 + 0.09 * u)
+		var energy: float = clampf(0.30 + 0.38 * u, 0.0, 1.25)
+		flash(pos, r * 3.6, Color(1.0, 0.70, 0.40), energy, 0.28 + 0.09 * u)
 	_shake(pos, u)
 	# --- sound ---
 	var sname: String = "explode_s"
