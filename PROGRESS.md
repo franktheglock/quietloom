@@ -7,13 +7,13 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 |---|---|---|
 | 0. Foundation | Done | Godot 4.8 project, core singletons, core data tables, headless test runner, screenshot tool, DESIGN.md, DECISIONS.md. |
 | 1. Flight and builder | Done | Flight, builder, ship core, art, audio. Physics breaker: 13 findings fixed or accepted (BUGS.md). Builder-abuse breaker (15 findings: 2 crash, 1 save-corrupt, 12 minor): all fixed, all 10 breaker suites green. |
-| 2. Combat, weapon mods, part damage | Feature-complete | FX, combat core, enemy AI, HUD targeting all merged. Breaker passes (physics/combat) still to run. |
-| 3. Docking and boarding | Feature-complete | Interiors, character, crew AI, on-foot play merged and wired. Boarding/transitions breaker (5 major, 2 minor): all 7 fixed; all 8 suites green. Combat breaker running. |
-| 4. Procedural galaxy and planets | In progress | Terrain, galaxy/systems/warp/landing and galaxy map merged. Discovery/logbook/logbook worker running. |
-| 5. Mining, crafting, bases | Not started | |
-| 6. Drones, mothership, fleet commands | Not started | |
-| 7. Economy, factions, missions, discoveries, story | Not started | |
-| 8. Lighting, settings, menus, audio, polish | Not started | |
+| 2. Combat, weapon mods, part damage | Done | FX, combat core, enemy AI, HUD targeting merged. Combat breaker: 17 findings (2 crash, 5 major, 10 minor) all fixed; all combat breaker suites green. |
+| 3. Docking and boarding | Done | Interiors, character, crew AI, on-foot play merged and wired. Boarding/transitions breaker (5 major, 2 minor): all 7 fixed; all 8 suites green. |
+| 4. Procedural galaxy and planets | Done | Terrain, galaxy/systems/warp/landing and galaxy map, discovery/logbook/logbook, naming and signal trail merged and wired. Generation breaker: 10 findings all fixed; all generation breaker suites green; full project suite 29 suites ~14,757 checks green. |
+| 5. Mining, crafting, bases | In progress | Survival worker (inventory, crafting, planet surface walking/mining/harvest, inventory screen) running. Bases brief ready to launch after survival merges. |
+| 6. Drones, mothership, fleet commands | Brief ready | `briefs/fleet.md` written; launch after survival merges. |
+| 7. Economy, factions, missions, discoveries, story | Brief ready | `briefs/economy.md` written; launch after survival merges (bases parallel if file ownership kept disjoint). |
+| 8. Lighting, settings, menus, audio, polish | Not started | GI wiring, settings screen, main menu, polish, README, breakers. |
 
 ## Lead integration queue (wiring to do in `src/main.gd` / merged files)
 
