@@ -1,0 +1,22 @@
+# Progress
+
+Status of each milestone. "Done" means: the game runs, the headless suite passes, a windowed
+screenshot was inspected, and the breaker pass has no open crash or save-corrupting bugs.
+
+| Milestone | Status | Notes |
+|---|---|---|
+| 0. Foundation | Done | Godot 4.8 project, core singletons, core data tables, headless test runner, screenshot tool, DESIGN.md, DECISIONS.md. |
+| 1. Flight and builder | In progress | |
+| 2. Combat, weapon mods, part damage | Not started | |
+| 3. Docking and boarding | Not started | |
+| 4. Procedural galaxy and planets | Not started | |
+| 5. Mining, crafting, bases | Not started | |
+| 6. Drones, mothership, fleet commands | Not started | |
+| 7. Economy, factions, missions, discoveries, story | Not started | |
+| 8. Lighting, settings, menus, audio, polish | Not started | |
+
+## Log
+
+- **Foundation.** Godot 4.8 stable (portable) chosen and verified: Compatibility renderer supports HDR 2D glow, normal-mapped 2D lights and 2D shadows (checked by screenshot). Wrote DESIGN.md, DECISIONS.md, core autoloads (Ev, DB, Game, Settings, Keys, Art, Sfx, Save), core data (parts, weapons, mods, resources, tiles), `tests/run.tscn` headless runner, `tests/shot.tscn` screenshot tool, `tools/godot.cmd`, `tools/test.ps1`. Core suite: 1050 checks, 0 failed.
+- **Audio (merged).** 63 synthesised sound effects and 4 layered music loops baked to WAV by `tools/bake_audio.gd`; full `Sfx` autoload (voice pool, positional audio, loops, adaptive music). Suite: 1151 checks.
+- **2D global illumination (merged).** Radiance cascades in `src/gfx/gi.gd`: jump-flood distance field, 4 to 6 cascade levels traced coarse-to-fine, multiply overlay over the world. Verified by screenshot (colour bleed, walls block light, no ghosting) and measured at +0.34 to +0.76 ms per frame at 1600x900. Suite: 68 checks. Not yet wired into the game world (Milestone 8).
