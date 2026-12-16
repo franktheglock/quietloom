@@ -25,6 +25,7 @@ const DEFAULTS := {
 	"pilot_turrets_follow_mouse": true,  # player-piloted ship weapons track the mouse cursor
 	"view_25d": true,           # 2.5D depth pass: extruded ship hulls, drop shadows, layered lighting
 	"auto_perf": true,          # adaptive performance safety net (drops optional effects under load)
+	"show_perf_overlay": false, # live FPS / frame-time monitor overlay (F3 toggles)
 	"keybinds": {},             # action -> {key: int} or {mouse: int}; see Keys
 }
 

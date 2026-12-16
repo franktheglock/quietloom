@@ -11,11 +11,13 @@ uniform vec2 irr_size;       // irradiance texture size (probe grid)
 uniform float strength = 0.38;
 uniform float max_boost = 1.9;
 uniform float occ_mask = 0.9;
+uniform vec2 uv_offset = vec2(0.0);
 
 void fragment() {
-	vec2 grid = UV * view_size / probe;
+	vec2 u = clamp(UV + uv_offset, vec2(0.0), vec2(1.0));
+	vec2 grid = u * view_size / probe;
 	vec3 e = texture(irr_tex, grid / irr_size).rgb;
-	float occ = texture(occ_tex, UV).r;
+	float occ = texture(occ_tex, u).r;
 	e *= 1.0 - occ_mask * smoothstep(0.15, 0.85, occ);
 	vec3 boost = vec3(1.0) + e * strength;
 	boost = clamp(boost, vec3(1.0), vec3(max_boost));

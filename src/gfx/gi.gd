@@ -36,6 +36,9 @@ const QUALITY_CFG := {
 const N0 := 8                 # angular bins at level 0 (doubles every level)
 const OCCL_SCALE := 0.25      # occluder / emitter map resolution relative to the world viewport
 const OCCL_GROW_VIEW_PX := 2.0  # grow occluders by half an occluder-map texel so thin walls survive
+## Cap GI's 19-pass radiance cascade updates to 60 Hz in windowed mode; intermediate high-FPS
+## frames reuse the latest irradiance buffer with camera-delta UV reprojection (zero lag).
+const GI_MAX_HZ := 60.0
 
 ## Master switch. false = fully off, zero per-frame cost (all passes disabled, overlay hidden).
 var enabled: bool = true:
@@ -115,6 +118,12 @@ var _base: float = 4.0
 var _levels: int = 6
 var _em_update_on: bool = false
 var _cur_zoom: Vector2 = Vector2.ONE
+var _gi_accum: float = 0.0
+var _gi_dirty: bool = true
+var _step_frame: bool = true
+var _last_gi_origin: Vector2 = Vector2.ZERO
+var _has_gi_origin: bool = false
+var _last_uv_offset: Vector2 = Vector2.ZERO
 
 
 # =========================================================================================
@@ -249,7 +258,13 @@ func _on_perf_tier_changed(_data: Dictionary = {}) -> void:
 		_sync_settings()
 
 
-func _process(_delta: float) -> void:
+## True when GI will re-render its cascade passes on this frame (used by GIBridge to skip
+## redundant per-frame GDScript submission scans between 60 Hz GI ticks at high FPS).
+func wants_feed() -> bool:
+	return _active and _step_frame
+
+
+func _process(delta: float) -> void:
 	if _world_vp == null or not is_instance_valid(_world_vp):
 		return
 	if _camera == null or not is_instance_valid(_camera):
@@ -265,10 +280,22 @@ func _process(_delta: float) -> void:
 		if not _built:
 			return
 	if _active:
-		# Redraw requests are flushed before rendering; the proxies' _draw() reads the
-		# submissions during draw, after every node's _process has run.
-		_occ_proxy.queue_redraw()
-		_em_proxy.queue_redraw()
+		if DisplayServer.get_name() == "headless":
+			_step_frame = true
+			_occ_proxy.queue_redraw()
+			_em_proxy.queue_redraw()
+			return
+		var interval: float = 1.0 / GI_MAX_HZ
+		_gi_accum += delta
+		if _gi_dirty or _gi_accum >= interval:
+			_gi_dirty = false
+			if _gi_accum >= interval:
+				_gi_accum = fmod(_gi_accum, interval)
+			_step_frame = true
+			_occ_proxy.queue_redraw()
+			_em_proxy.queue_redraw()
+		else:
+			_step_frame = false
 
 
 # =========================================================================================
@@ -329,6 +356,10 @@ func _on_props_changed() -> void:
 
 func _set_active(on: bool) -> void:
 	_active = on and _built
+	_gi_dirty = true
+	_gi_accum = 0.0
+	_step_frame = _active
+	_has_gi_origin = false
 	if _built:
 		var mode: int = SubViewport.UPDATE_ALWAYS if _active else SubViewport.UPDATE_DISABLED
 		_set_all_vp_modes(mode)
@@ -377,6 +408,27 @@ func _on_frame_pre_draw() -> void:
 	# world is being rendered with this frame (it already includes camera smoothing,
 	# limits, offset, physics interpolation and zoom). Map it to occluder-map pixels.
 	var world_ct: Transform2D = _world_vp.canvas_transform
+	if DisplayServer.get_name() != "headless":
+		if not _step_frame:
+			# Intermediate high-FPS frame: skip all 19 GI SubViewport passes and reproject UV.
+			if _overlay_mat != null and _has_gi_origin:
+				var delta_px: Vector2 = _last_gi_origin - world_ct.origin
+				var uv_off := Vector2(delta_px.x / w, delta_px.y / h)
+				if uv_off != _last_uv_offset:
+					_overlay_mat.set_shader_parameter("uv_offset", uv_off)
+					_last_uv_offset = uv_off
+			return
+		# Active 60 Hz GI tick: schedule a single render pass on each helper viewport.
+		_last_gi_origin = world_ct.origin
+		_has_gi_origin = true
+		if _overlay_mat != null and _last_uv_offset != Vector2.ZERO:
+			_overlay_mat.set_shader_parameter("uv_offset", Vector2.ZERO)
+			_last_uv_offset = Vector2.ZERO
+		_set_all_vp_modes(SubViewport.UPDATE_ONCE)
+		var has_em_now: bool = _em_pos.size() > 0
+		if not has_em_now and _em_vp != null and is_instance_valid(_em_vp):
+			_em_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
 	var zoom: Vector2 = world_ct.get_scale()
 	_cur_zoom = Vector2(maxf(absf(zoom.x), 0.0001), maxf(absf(zoom.y), 0.0001))
 	var qx: float = float(_occ_size.x) / w
@@ -406,10 +458,11 @@ func _on_frame_pre_draw() -> void:
 		_last_strength = strength
 		_last_max_boost = max_boost
 
-	var want_em_update: bool = has_em
-	if want_em_update != _em_update_on:
-		_em_update_on = want_em_update
-		_em_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if want_em_update else SubViewport.UPDATE_DISABLED
+	if DisplayServer.get_name() == "headless":
+		var want_em_update: bool = has_em
+		if want_em_update != _em_update_on:
+			_em_update_on = want_em_update
+			_em_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if want_em_update else SubViewport.UPDATE_DISABLED
 
 
 # =========================================================================================

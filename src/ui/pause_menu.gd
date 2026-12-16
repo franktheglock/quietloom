@@ -134,6 +134,11 @@ func _build() -> void:
 	settings_btn.pressed.connect(_on_settings_pressed)
 	_main_col.add_child(settings_btn)
 
+	var bench_btn := UiTheme.make_button("Benchmark")
+	bench_btn.name = "BenchmarkButton"
+	bench_btn.pressed.connect(_on_benchmark_pressed)
+	_main_col.add_child(bench_btn)
+
 	var menu_btn := UiTheme.make_button("Main Menu")
 	menu_btn.name = "MainMenuButton"
 	menu_btn.pressed.connect(_on_main_menu_pressed)
@@ -229,6 +234,12 @@ func _resume() -> void:
 func _on_settings_pressed() -> void:
 	if Game.ui != null and is_instance_valid(Game.ui) and Game.ui.has_method("open"):
 		Game.ui.open("settings")
+
+func _on_benchmark_pressed() -> void:
+	var ui: Variant = Game.ui
+	if ui != null and is_instance_valid(ui) and (ui as Object).has_method("open"):
+		(ui as Object).call_deferred("open", "benchmark", {"return_to": "pause"})
+	closed.emit({"action": "benchmark"})
 
 func _on_main_menu_pressed() -> void:
 	var ui: Variant = Game.ui
