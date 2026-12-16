@@ -618,6 +618,48 @@ func rebuild() -> void:
 
 	# --- Grids are built lazily by path(); a structural change invalidates them already --------
 	_notify_full_dirty()
+	# --- Bodies standing where the hull no longer is get moved back inside (or are lost) ------
+	_reconcile_occupants()
+
+## After the hull changed (destroyed part, split, rebuild): any occupant whose position is no
+## longer on a walkable tile is moved to the nearest walkable tile centre of the new interior; if
+## the hull has nothing walkable left the occupant dies with the section.
+func _reconcile_occupants() -> void:
+	if occupants.is_empty():
+		return
+	_prune_occupants()
+	for o_v: Variant in occupants.duplicate():
+		if not is_instance_valid(o_v):
+			continue
+		var obj: Object = o_v as Object
+		if obj == null:
+			continue
+		var p := _occupant_pos(obj)
+		if is_walkable(_tile_of(p)):
+			continue
+		var dest := _nearest_walkable_centre(p)
+		if dest != Vector2.INF:
+			obj.set("interior_pos", dest)
+			if obj is Node2D:
+				(obj as Node2D).position = dest
+			obj.set("vel", Vector2.ZERO)
+			if obj.has_method("queue_redraw"):
+				obj.call("queue_redraw")
+		elif obj.has_method("die"):
+			obj.call("die", "crushed")
+
+## Closest walkable tile centre to `p`, searching outward in square rings up to 64 tiles.
+func _nearest_walkable_centre(p: Vector2) -> Vector2:
+	var start := _tile_of(p)
+	for r in range(0, 65):
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if maxi(absi(dx), absi(dy)) != r:
+					continue
+				var t := start + Vector2i(dx, dy)
+				if is_walkable(t):
+					return _tile_centre(t)
+	return Vector2.INF
 
 func _set_ring_wall(tx: int, ty: int, uid: int) -> void:
 	var idx := (ty - origin.y) * size.x + (tx - origin.x)
@@ -1887,6 +1929,49 @@ func _sync_room_effects_flag() -> void:
 			break
 	_room_effects_active = active
 
+func _evacuate_door(dr: Door, room_id: int) -> bool:
+	## Moves living occupants standing inside this door's tiles to the nearest walkable tile of
+	## `room_id`, so the door can close without sealing anyone inside a solid tile. Returns false
+	## when someone could not be moved (the caller then leaves the door open).
+	if occupants.is_empty():
+		return true
+	_prune_occupants()
+	var door_tiles: Dictionary = {}
+	for t: Vector2i in dr.tiles:
+		door_tiles[t] = true
+	var room_tiles: Array = rooms[room_id]["tiles"] if rooms.has(room_id) else []
+	var clear := true
+	for o_v: Variant in occupants:
+		if not is_instance_valid(o_v):
+			continue
+		var obj: Object = o_v as Object
+		if obj == null:
+			continue
+		var p := _occupant_pos(obj)
+		if not door_tiles.has(_tile_of(p)):
+			continue
+		var best := Vector2.INF
+		var best_d := INF
+		for tv: Variant in room_tiles:
+			var ct: Vector2i = tv
+			if door_tiles.has(ct) or _props_by_tile.has(ct) or not is_walkable(ct):
+				continue
+			var c := _tile_centre(ct)
+			var d := c.distance_squared_to(p)
+			if d < best_d:
+				best_d = d
+				best = c
+		if best == Vector2.INF:
+			clear = false
+			continue
+		obj.set("interior_pos", best)
+		if obj is Node2D:
+			(obj as Node2D).position = best
+		obj.set("vel", Vector2.ZERO)
+		if obj.has_method("queue_redraw"):
+			obj.call("queue_redraw")
+	return clear
+
 func breach_room(room_id: int, local_pos: Vector2) -> void:
 	_ensure_fresh()
 	if not rooms.has(room_id):
@@ -1901,10 +1986,17 @@ func breach_room(room_id: int, local_pos: Vector2) -> void:
 		if dr.broken:
 			continue
 		_auto_timers.erase(dr.id)
+		# Never slam a blast door on somebody standing in the doorway: move them into the room
+		# first, and if that is impossible (no room floor at all) leave the door open.
+		if not _evacuate_door(dr, room_id):
+			continue
 		if dr.open:
 			_force_close_door(dr)
+		# Only doors the breach itself locks are remembered as breach locks; a door that was
+		# already locked before the breach stays locked when the breach is sealed.
 		if not dr.locked:
 			dr.locked = true
+			dr.breach_locked = true
 			_update_grid_tiles_for_door(dr)
 		_notify_door_dirty(dr)
 	_room_effects_active = true
@@ -1919,8 +2011,9 @@ func seal_breach(room_id: int) -> void:
 	for dr: Door in doors:
 		if dr.room_a != room_id and dr.room_b != room_id:
 			continue
-		if dr.locked and not dr.broken:
+		if dr.locked and not dr.broken and dr.breach_locked:
 			dr.locked = false
+			dr.breach_locked = false
 			_update_grid_tiles_for_door(dr)
 			_notify_door_dirty(dr)
 	var p := float(room["pressure"])

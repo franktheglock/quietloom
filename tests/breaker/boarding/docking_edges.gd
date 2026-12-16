@@ -325,7 +325,7 @@ func _case_target_splits_while_docked() -> void:
 	await h.t.step(6)
 	var b_has_docked_cell: bool = b.design != null and b.design.part_at(Vector2i(6, 2)) != 0
 	h.t.eq(b_has_docked_cell, false, "%s: the docked clamp cell left B in a fragment" % label_a)
-	h.t.eq(b.docked_to, a, "%s: (info) B is still linked to A" % label_a)
+	h.t.eq(b.docked_to, null, "%s: B is released when its docked hull cell splits off" % label_a)
 	var linked_without_hull: bool = b.docked_to == a
 	h.t.eq(linked_without_hull, false, "BUG %s: B stays docked to A even though B no longer has the docked cell (A._docked_targets=%d, B.freeze=%s)" % [label_a, (a.get("_docked_targets") as Array).size(), str(b.freeze)])
 	# whatever the link state, undock must not crash and must leave everything clean.

@@ -333,6 +333,9 @@ func enter_on_foot() -> bool:
 	if inter == null or inter.rooms.is_empty():
 		Ev.toast("This ship has no interior to walk in.", "warn")
 		return false
+	# Never step out of a helmless ship: with no helm prop there would be no way to sit back down.
+	if OnFootPlayer.find_helm_prop(inter).is_empty():
+		return false
 	var spot: Vector2 = OnFootPlayer.helm_stand_spot(inter)
 	pause_aim.cancel_all()
 	_write_neutral_to(v)
@@ -373,6 +376,12 @@ func sit_at_helm() -> bool:
 		return false
 	var cv: Vessel = character.vessel
 	if cv == null or not is_instance_valid(cv) or cv.design == null or cv.is_queued_for_deletion():
+		return false
+	# You can only sit at an actual helm, standing next to it (no remote sitting from mid-air).
+	var cinter: ShipInterior = cv.get_interior()
+	if cinter == null or OnFootPlayer.find_helm_prop(cinter).is_empty():
+		return false
+	if character.interior_pos.distance_to(OnFootPlayer.helm_stand_spot(cinter)) > 26.0:
 		return false
 	pause_aim.cancel_all()
 	onfoot.on_seat()
@@ -605,9 +614,8 @@ func prompt_text() -> String:
 			return "Docking…"
 		if boarding.has_candidate():
 			return "%s: Dock" % key
-		if _vessel_valid():
-			if boarding.is_docked(vessel) or can_leave_cockpit():
-				return "%s: Leave cockpit" % key
+		if _vessel_valid() and can_leave_cockpit():
+			return "%s: Leave cockpit" % key
 		return ""
 	return ""
 

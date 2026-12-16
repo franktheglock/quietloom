@@ -36,6 +36,9 @@ var candidate: Dictionary = {}
 var _vessel: Vessel = null
 var _from_xf: Transform2D = Transform2D.IDENTITY
 var _to_xf: Transform2D = Transform2D.IDENTITY
+var _to_rel: Transform2D = Transform2D.IDENTITY   # dock pose in the target's own frame
+var _exc_a: Vessel = null                          # pair kept collision-free during the ease
+var _exc_b: Vessel = null
 var _prev_freeze: bool = false
 var _prev_freeze_mode: int = RigidBody2D.FREEZE_MODE_STATIC
 var _frozen_by_us: bool = false
@@ -221,6 +224,31 @@ func _cell_centre(cell: Vector2i) -> Vector2:
 
 # --- per-tick candidate refresh / docking ease -------------------------------------------------
 
+func _ready() -> void:
+	# Links can also break at vessel level (clamp or docked hull cell destroyed, split, leader
+	# freed). Those releases bypass undock_now, so clean up their dock doors and flags here.
+	Ev.on("vessel_undocked", _on_vessel_link_broken)
+
+func _exit_tree() -> void:
+	Ev.off("vessel_undocked", _on_vessel_link_broken)
+
+func _on_vessel_link_broken(d: Dictionary) -> void:
+	for key: String in ["leader", "vessel"]:
+		var vv: Variant = d.get(key, null)
+		if vv is Vessel and is_instance_valid(vv):
+			_cleanup_if_unlinked(vv as Vessel)
+
+func _cleanup_if_unlinked(v: Vessel) -> void:
+	if v == null or not is_instance_valid(v) or v.is_queued_for_deletion():
+		return
+	if is_docked(v):
+		return
+	var inter: ShipInterior = v.get_interior()
+	if inter != null:
+		inter.close_dock_doors()
+		inter.hatches_enabled = false
+	v.interior_visible = false
+
 func _physics_process(delta: float) -> void:
 	if docking:
 		_tick_dock(delta)
@@ -266,10 +294,20 @@ func begin_dock(target: Vessel, cand: Dictionary) -> bool:
 	target_vessel = target
 	dock_cand = cand.duplicate()
 	_from_xf = pv.global_transform
+	# The dock pose is stored in the target's own frame and re-evaluated every tick, so a
+	# rotating or drifting target is still met flush at the end of the ease.
 	_to_xf = pose_v as Transform2D
+	_to_rel = target.global_transform.affine_inverse() * _to_xf
 	_prev_freeze = pv.freeze
 	_prev_freeze_mode = pv.freeze_mode
 	_frozen_by_us = true
+	# The two hulls sweep past each other during the guided ease (especially a rotating target):
+	# keep the pair collision-free until the dock links or the attempt is abandoned.
+	if pv.is_inside_tree() and target.is_inside_tree():
+		pv.add_collision_exception_with(target)
+		target.add_collision_exception_with(pv)
+		_exc_a = pv
+		_exc_b = target
 	pv.linear_velocity = Vector2.ZERO
 	pv.angular_velocity = 0.0
 	pv.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
@@ -295,6 +333,7 @@ func _tick_dock(delta: float) -> void:
 	dock_elapsed += delta
 	var t: float = clampf(dock_elapsed / EASE_TIME, 0.0, 1.0)
 	var e: float = t * t * (3.0 - 2.0 * t)
+	_to_xf = target_vessel.global_transform * _to_rel
 	var xf: Transform2D = _from_xf.interpolate_with(_to_xf, e)
 	pv.global_transform = xf
 	if pv.is_inside_tree():
@@ -302,9 +341,21 @@ func _tick_dock(delta: float) -> void:
 	if t >= 0.9999:
 		_complete_dock(pv, target_vessel)
 
+func _drop_pair_exception() -> void:
+	if _exc_a != null and is_instance_valid(_exc_a) and _exc_b != null and is_instance_valid(_exc_b):
+		if _exc_a.is_inside_tree() and _exc_b.is_inside_tree():
+			_exc_a.remove_collision_exception_with(_exc_b)
+			_exc_b.remove_collision_exception_with(_exc_a)
+	_exc_a = null
+	_exc_b = null
+
 func _complete_dock(pv: Vessel, target: Vessel) -> void:
 	docking = false
 	dock_elapsed = 0.0
+	_drop_pair_exception()
+	# Final pose from the target's live transform (it may still be moving/rotating).
+	if target != null and is_instance_valid(target):
+		_to_xf = target.global_transform * _to_rel
 	pv.global_transform = _to_xf
 	if pv.is_inside_tree():
 		PhysicsServer2D.body_set_state(pv.get_rid(), PhysicsServer2D.BODY_STATE_TRANSFORM, _to_xf)
@@ -394,6 +445,7 @@ func abort_dock() -> void:
 		dock_aborted.emit(pv)
 
 func _abort_internal() -> void:
+	_drop_pair_exception()
 	docking = false
 	dock_elapsed = 0.0
 	dock_cand = {}

@@ -179,8 +179,10 @@ func _exit_tree() -> void:
 			if t != null and is_instance_valid(t) and t.docked_to == self:
 				t.docked_to = null
 				t._restore_freeze()
+				Ev.emit("vessel_undocked", {"leader": null, "vessel": t, "reason": "leader_freed"})
 	if docked_to != null and is_instance_valid(docked_to):
 		docked_to._docked_targets.erase(self)
+		Ev.emit("vessel_undocked", {"leader": null, "vessel": self, "reason": "leader_freed"})
 	docked_to = null
 
 func _ensure_nodes() -> void:
@@ -630,13 +632,19 @@ func _physics_process(delta: float) -> void:
 	if docked_to != null and (not is_instance_valid(docked_to)):
 		docked_to = null
 		_restore_freeze()
-	# Release followers whose clamp stopped working (destroyed, EMP-disabled or gated off by a channel).
+		Ev.emit("vessel_undocked", {"leader": null, "vessel": self, "reason": "leader_destroyed"})
+	# Release followers whose clamp stopped working (destroyed, EMP-disabled or gated off by a
+	# channel) or whose side of the link no longer exists (docked hull cell destroyed or split off).
 	if not _docked_targets.is_empty():
 		for t_v: Vessel in _docked_targets.duplicate():
-			if t_v == null or not is_instance_valid(t_v) or t_v.docked_to != self:
+			if t_v == null or not is_instance_valid(t_v):
+				_docked_targets.erase(t_v)
+				Ev.emit("vessel_undocked", {"leader": self, "vessel": null, "reason": "follower_destroyed"})
+				continue
+			if t_v.docked_to != self:
 				_docked_targets.erase(t_v)
 				continue
-			if not _clamp_working(t_v._dock_clamp_uid):
+			if not _clamp_working(t_v._dock_clamp_uid) or not _dock_follower_valid(t_v):
 				t_v._detach_from_leader()
 	_update_flashes(delta)
 	_update_disabled(delta)
@@ -1955,6 +1963,27 @@ func _detach_from_leader() -> void:
 	linear_velocity = Vector2.ZERO
 	angular_velocity = 0.0
 	reset_physics_interpolation()
+	# Lets boarding clean up dock doors and hatch flags for links broken at vessel level (clamp
+	# or hull cell destroyed, ship split, leader freed) instead of a player-driven undock.
+	Ev.emit("vessel_undocked", {
+		"leader": leader if (leader != null and is_instance_valid(leader)) else null,
+		"vessel": self,
+		"reason": "detached",
+	})
+
+## True while the follower's own side of a dock link still exists: the target cell still holds an
+## alive hull part and its facing side is still an open exterior edge.
+func _dock_follower_valid(t: Vessel) -> bool:
+	if t == null or not is_instance_valid(t) or t.design == null:
+		return false
+	var tc: Vector2i = t._dock_target_cell
+	var tuid: int = t.design.part_at(tc)
+	if tuid == 0 or float(t.hp.get(tuid, 0.0)) <= 0.0:
+		return false
+	var sd := _dir_of_rot(t._dock_side & 3)
+	if t.design.part_at(tc + sd) != 0:
+		return false
+	return true
 
 func _restore_freeze() -> void:
 	if _dock_prev_freeze:

@@ -1,4 +1,4 @@
-# Progress
+﻿# Progress
 
 Status of each milestone. "Done" means: the game runs, the headless suite passes, a windowed
 screenshot was inspected, and the breaker pass has no open crash or save-corrupting bugs.
@@ -8,7 +8,7 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 | 0. Foundation | Done | Godot 4.8 project, core singletons, core data tables, headless test runner, screenshot tool, DESIGN.md, DECISIONS.md. |
 | 1. Flight and builder | Done | Flight, builder, ship core, art, audio. Physics breaker: 13 findings fixed or accepted (BUGS.md). Builder-abuse breaker (15 findings: 2 crash, 1 save-corrupt, 12 minor): all fixed, all 10 breaker suites green. |
 | 2. Combat, weapon mods, part damage | Feature-complete | FX, combat core, enemy AI, HUD targeting all merged. Breaker passes (physics/combat) still to run. |
-| 3. Docking and boarding | In progress | Interiors, character, art merged. On-foot play and crew AI workers running. |
+| 3. Docking and boarding | Feature-complete | Interiors, character, crew AI, on-foot play merged and wired. Boarding/transitions breaker (5 major, 2 minor): all 7 fixed; all 8 suites green. Combat breaker running. |
 | 4. Procedural galaxy and planets | In progress | Terrain/planet worker launched; galaxy/warp and discovery to follow Milestone 3. |
 | 5. Mining, crafting, bases | Not started | |
 | 6. Drones, mothership, fleet commands | Not started | |

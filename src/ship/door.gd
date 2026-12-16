@@ -16,3 +16,4 @@ var room_a: int = -1
 var room_b: int = -1                      # -1 = outside
 ## True for a dock door cut at runtime by ShipInterior.open_dock_door (managed by close_dock_doors).
 var dynamic: bool = false
+var breach_locked: bool = false           # locked by a hull breach (released when the breach is sealed)

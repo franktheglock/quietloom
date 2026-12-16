@@ -95,24 +95,15 @@ func _case_every_ship_kind() -> void:
 				h.t.eq(h.t.tree.paused, false, "%s: tree unpaused after the round trip" % label)
 				await h.check_invariants(label + " seated")
 		else:
-			# No helm prop: tapping F still runs enter_on_foot() even though can_leave_cockpit() is
-			# false and no prompt was shown.
-			h.t.eq(p.state, Player.State.PILOT, "BUG %s: tapping F in PILOT leaves the cockpit on foot although can_leave_cockpit() is false and no prompt was shown (state=%d, helm_prop=%s)" % [label, p.state, str(not helm.is_empty())])
-			var ch2: Character = p.character
-			h.t.ok(ch2 != null and is_instance_valid(ch2), "%s: character exists on foot after the silent leave" % label)
-			if ch2 != null and is_instance_valid(ch2):
-				h.check_char_walkable(label + " enter_on_foot", ch2, inter)
-				h.t.ok(h.cam().get_target() == ch2, "%s: camera follows the character" % label)
-				var spot2: Vector2 = ch2.interior_pos
-				h.t.ok(p.prompt_text().find("Sit at helm") < 0, "%s: no Sit prompt without a helm prop (got '%s')" % [label, p.prompt_text()])
-				for k in 3:
-					await h.tap("interact")
-				h.t.eq(p.state, Player.State.PILOT, "BUG %s: soft-locked ON_FOOT in a ship without a helm prop: no Sit prompt and F never returns to PILOT (state=%d, spot=%s)" % [label, p.state, str(spot2)])
-				h.t.eq(h.t.tree.paused, false, "%s: tree unpaused" % label)
-				# recover for the next ship kind
-				p.set_vessel(a)
-				await h.t.step(3)
-				h.t.eq(p.state, Player.State.PILOT, "%s: recovered PILOT through set_vessel()" % label)
+			# No helm prop: tapping F must leave the player in the pilot seat (there would be no
+			# helm prop to sit back down at, which used to soft-lock the game on foot).
+			h.t.eq(p.state, Player.State.PILOT, "%s: tapping F in PILOT does not leave a helmless cockpit (state=%d, helm_prop=%s)" % [label, p.state, str(not helm.is_empty())])
+			h.t.eq(p.enter_on_foot(), false, "%s: enter_on_foot() refuses a ship without a helm prop" % label)
+			await h.tap("interact")
+			h.t.eq(p.state, Player.State.PILOT, "%s: another F tap keeps the player in PILOT" % label)
+			h.t.eq(p.prompt_text(), "", "%s: no leave-cockpit prompt without a helm prop (got '%s')" % [label, p.prompt_text()])
+			h.t.eq(h.t.tree.paused, false, "%s: tree unpaused" % label)
+			h.t.ok(not p.sit_at_helm(), "%s: sit_at_helm() is inert while still in PILOT" % label)
 		await h.check_invariants(label + " after case")
 		await h.cleanup_extras()
 
@@ -315,9 +306,9 @@ func _case_helmless_ship() -> void:
 		p.boarding.begin_dock(b, p.boarding.candidate)
 		await h.t.step(72)
 		h.t.eq(b.docked_to, a, "%s: helmless ship docked to the target" % label)
-		h.t.eq(p.prompt_text(), "F: Leave cockpit", "%s: docked, the prompt offers 'F: Leave cockpit' even without a helm prop (got '%s')" % [label, p.prompt_text()])
+		h.t.eq(p.prompt_text(), "", "%s: docked helmless ship offers no leave-cockpit prompt (got '%s')" % [label, p.prompt_text()])
 		await h.tap("interact")
-		h.t.eq(p.state, Player.State.ON_FOOT, "%s: tapping F while docked leaves the helmless ship on foot" % label)
+		h.t.eq(p.state, Player.State.PILOT, "%s: tapping F while docked does not leave a helmless ship on foot" % label)
 		if p.state == Player.State.ON_FOOT:
 			var ch: Character = p.character
 			h.t.ok(ch != null and is_instance_valid(ch), "%s: character created on foot" % label)
