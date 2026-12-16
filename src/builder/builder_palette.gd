@@ -173,7 +173,7 @@ func refresh_locks() -> void:
 		var reason := ""
 		if economy != null and economy.has_method("available"):
 			var av: Variant = economy.call("available", def_id)
-			locked = not bool(av)
+			locked = not BuilderModel.as_bool(av)
 			if locked:
 				reason = "Locked — not unlocked yet"
 				if economy.has_method("unavailable_reason"):

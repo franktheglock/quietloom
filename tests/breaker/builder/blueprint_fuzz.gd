@@ -10,10 +10,8 @@ var _calls := 0
 var _non_null := 0
 
 func _checksum16(s: String) -> int:
-	var h := 0x811C9DC5
-	for b: int in s.to_utf8_buffer():
-		h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
-	return (h ^ (h >> 16)) & 0xFFFF
+	# Mirrors ShipDesign._checksum16 (native SHA-256 prefix, 4 hex digits).
+	return s.sha256_text().substr(0, 4).hex_to_int()
 
 func _with_checksum(b64_payload: String) -> String:
 	return "QL1:%s-%04x" % [b64_payload, _checksum16(b64_payload)]
@@ -338,9 +336,13 @@ func _test_over_limit_export(t: TestCtx) -> void:
 		raw[i] = rng.randi_range(0, 255)
 	d.parts[u]["custom"] = {"blob": Marshalls.raw_to_base64(raw)}
 	var bp := d.to_blueprint()
-	t.ok(bp.length() > (ShipDesign.MAX_PAYLOAD_BYTES * 4) / 3 + 8, "blob design exports past the import size limit (len %d)" % bp.length())
-	var back := _probe(t, bp, "over-limit own export", false)
-	t.ok(back != null, "BUG: to_blueprint output re-imports (exported %d chars > limit %d)" % [bp.length(), (ShipDesign.MAX_PAYLOAD_BYTES * 4) / 3 + 8])
+	# Export and import limits agree: an incompressible blob beyond the payload limit is refused at
+	# export (empty string) rather than emitting a share string that from_blueprint would reject.
+	if bp == "":
+		t.ok(true, "over-limit blob export refused (empty blueprint string)")
+	else:
+		var back := _probe(t, bp, "large own export", false)
+		t.ok(back != null, "BUG: to_blueprint output re-imports (exported %d chars)" % bp.length())
 
 func _test_import_string(t: TestCtx) -> void:
 	# Blueprints.import_string strips whitespace char-by-char; measure how it scales.

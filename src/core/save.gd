@@ -166,8 +166,11 @@ func list_slots() -> Array:
 ## Returns "" when d holds only JSON-safe values, otherwise the path of the first bad value.
 func check(d: Variant, at: String = "root") -> String:
 	match typeof(d):
-		TYPE_NIL, TYPE_BOOL, TYPE_INT, TYPE_FLOAT, TYPE_STRING:
+		TYPE_NIL, TYPE_BOOL, TYPE_INT, TYPE_STRING:
 			return ""
+		TYPE_FLOAT:
+			# JSON cannot represent NaN or infinity: reject them so a bad value never reaches a save file.
+			return "" if is_finite(float(d)) else "%s (non-finite float)" % at
 		TYPE_ARRAY:
 			var i := 0
 			for v: Variant in d:

@@ -6,7 +6,7 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 | Milestone | Status | Notes |
 |---|---|---|
 | 0. Foundation | Done | Godot 4.8 project, core singletons, core data tables, headless test runner, screenshot tool, DESIGN.md, DECISIONS.md. |
-| 1. Flight and builder | Done | Flight, builder, ship core, art, audio. Physics breaker: 1 crash, 7 major and 4 minor fixed; 3 major collision/determinism items accepted as engine limits (see BUGS.md). Builder-abuse breaker running. |
+| 1. Flight and builder | Done | Flight, builder, ship core, art, audio. Physics breaker: 13 findings fixed or accepted (BUGS.md). Builder-abuse breaker (15 findings: 2 crash, 1 save-corrupt, 12 minor): all fixed, all 10 breaker suites green. |
 | 2. Combat, weapon mods, part damage | In progress | FX merged and wired; combat core and enemy AI in progress. |
 | 3. Docking and boarding | In progress | Character body merged; interiors, art, on-foot play and crew AI in progress. |
 | 4. Procedural galaxy and planets | Not started | |
@@ -42,4 +42,4 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - **Enemy AI (merged and wired).** `AIBrain`, `ShipGenerator` (6 roles + wrecks), `AIDirector` (waves, traders), `Targeting`, HUD target panel/bracket/radar. Wired into the arena as `Game.director` (ambient spawning off in headless and `--arena=empty`). Suites: 320 + 81 + 96 checks.
 - **Ship interiors (merged).** `ShipInterior` generated from a ship's parts (rooms, 4-tile doors, hatches, dock doors, props, machines), atmosphere/fire/smoke simulation, pathfinding, and the cut-away `InteriorView` chunk renderer. Suite: 550 checks. Cross-dock walking fixed: `ShipInterior.resolve_circle` accepts open doorway rects that make the out-of-bounds doorway band passable while docked; `test_character` now passes all 253 checks against the real interior.
 - **Milestone 3 in progress.** On-foot/boarding/crew-AI workers launched on top of the real interior + character.
-- **Combat core (merged and wired).** `Projectiles` (flat-array sim, interpolated additive draw, wells, hit providers), `ProjEffect` + 15 composable mod effects, `WeaponController` (ammo, power, heat, recoil, toggles, channel gating), `Salvage` pickups, `CombatManager` (creates `Game.projectiles`, attaches controllers on `vessel_spawned`). Suites: 65 + 1241 + 75 + 61 checks; `test_ai` now 82 with real weapons. Lead combat check in the real main scene: pirate wave spawned via the director, explosions and shield ripples rendered, HUD radar/target panel live. Starter ship now has a pulse laser at (5,0) bound to `part_1`.
+- **Combat core (merged and wired).**

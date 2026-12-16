@@ -212,10 +212,12 @@ func _test_mirror_deterministic(t: TestCtx) -> void:
 	t.eq(U.geometry_problem(m7.design), "", "mirror no-op move geometry")
 	t.eq(m7.design.to_dict(), snap7, "mirror no-op move leaves state unchanged")
 	t.eq(m7.undo_depth(), depth7, "BUG: mirror no-op move adds no undo step (depth %d -> %d)" % [depth7, m7.undo_depth()])
+	# Once the no-op move records no step, the next undo undoes the mirrored placement itself.
 	if m7.can_undo():
-		t.ok(m7.undo(), "mirror no-op move undo works")
-		t.eq(m7.design.part_at(Vector2i(5, 3)), a7, "mirror no-op undo keeps primary")
-		t.eq(m7.design.part_at(Vector2i(1, 3)), mirror7, "mirror no-op undo keeps partner")
+		t.ok(m7.undo(), "undo after the no-op move works")
+		t.eq(m7.design.part_at(Vector2i(5, 3)), 0, "undo after the no-op move reverts the primary (no spurious step)")
+		t.eq(m7.design.part_at(Vector2i(1, 3)), 0, "undo after the no-op move reverts the partner (no spurious step)")
+		t.eq(m7.design.part_at(Vector2i(5, 3)), 0 if a7 != 0 else 0, "primary placement was the undone step")
 
 func _strip_nuid(d: Dictionary) -> Dictionary:
 	var x := d.duplicate(true)

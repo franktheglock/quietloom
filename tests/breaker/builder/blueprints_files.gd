@@ -186,7 +186,8 @@ func _test_weird_names(t: TestCtx) -> void:
 	var blank_name := ShipDesign.new()
 	blank_name.add_part("hull", Vector2i(0, 0), 0)
 	t.ok(Blueprints.save(blank_name), "save design with empty name")
-	t.eq(Blueprints.path_for(""), "user://blueprints/Untitled.json", "empty name maps to Untitled.json")
+	t.eq(Blueprints.safe_file_stem(""), "Untitled", "empty name maps to the Untitled stem")
+	t.ok(Blueprints.path_for("").begins_with(Blueprints.DIR + "Untitled__"), "empty name path sits under the blueprints dir")
 	var bl := Blueprints.load_blueprint("Untitled")
 	t.ok(bl != null and bl.part_count() == 1, "empty-name design loads via Untitled")
 	# Do not delete a pre-existing user "Untitled" blueprint silently: only delete what we wrote.
@@ -260,7 +261,7 @@ func _test_corrupt_files(t: TestCtx) -> void:
 	t.ok(Blueprints.load_blueprint(PFX + "empty_file") == null, "load empty file returns null")
 	t.ok(Blueprints.load_blueprint(PFX + "array_json") == null, "load array JSON returns null")
 	var weird_loaded := Blueprints.load_blueprint(PFX + "weird_json")
-	t.ok(weird_loaded != null, "load weird JSON returns a sanitised design (or null) without crashing")
+	t.ok(weird_loaded == null or (weird_loaded.part_count() == 0 and weird_loaded.kind == "ship"), "load weird JSON returns null or a sanitised design without crashing")
 	if weird_loaded != null:
 		t.eq(weird_loaded.part_count(), 0, "weird JSON design has no parts")
 		t.eq(weird_loaded.kind, "ship", "weird JSON kind falls back to ship")
@@ -347,4 +348,5 @@ func _test_safe_stem(t: TestCtx) -> void:
 	t.eq(Blueprints.safe_file_stem("a/b\\c:d*e?f\"g<h>i|j"), "a_b_c_d_e_f_g_h_i_j", "path separators and wildcards replaced with _")
 	t.eq(Blueprints.safe_file_stem("  a  b  "), "a__b", "inner spaces kept, outer stripped, spaces become _")
 	t.eq(Blueprints.safe_file_stem("x".repeat(100)).length(), 48, "over-long stem truncated to 48")
-	t.eq(Blueprints.path_for("a/b"), "user://blueprints/a_b.json", "path_for uses the safe stem")
+	t.eq(Blueprints.safe_file_stem("a/b"), "a_b", "safe stem uses underscores for separators")
+	t.ok(Blueprints.path_for("a/b").begins_with(Blueprints.DIR + "a_b__"), "path_for uses the safe stem plus a disambiguating hash")

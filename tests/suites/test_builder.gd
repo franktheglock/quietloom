@@ -667,8 +667,12 @@ func _test_blueprints(t: TestCtx) -> void:
 	t.ok(Blueprints.save(inv), "invalid draft can still be saved")
 	t.ok(Blueprints.load_blueprint(inv.name) != null, "invalid draft loads back")
 	Blueprints.delete(inv.name)
-	# path safety: every character outside [A-Za-z0-9 _-] becomes '_', so no dots or separators
-	t.eq(Blueprints.path_for("../../evil"), Blueprints.DIR + "______evil.json", "path traversal name sanitised")
+	# path safety: every character outside [A-Za-z0-9 _-] becomes '_', so no dots or separators;
+	# a short hash suffix keeps distinct names on distinct files even when their stems collide.
+	t.eq(Blueprints.safe_file_stem("../../evil"), "______evil", "path traversal name sanitised (stem)")
+	var p_evil := Blueprints.path_for("../../evil")
+	t.ok(p_evil.begins_with(Blueprints.DIR + "______evil__") and p_evil.ends_with(".json") and not p_evil.contains("..") and not p_evil.substr(Blueprints.DIR.length()).contains("/") and not p_evil.substr(Blueprints.DIR.length()).contains("\\"), "path traversal name sanitised (path: %s)" % p_evil)
+	t.ne(Blueprints.path_for("a/b"), Blueprints.path_for("a_b"), "colliding stems get distinct files")
 	for evil: String in ["../../evil", "..\\..\\evil", "a/b", "..", ".", "CON", "  "]:
 		var stem := Blueprints.safe_file_stem(evil)
 		t.ok(not stem.contains("..") and not stem.contains("/") and not stem.contains("\\") and not stem.contains("."), "sanitised stem is path-safe: %s -> %s" % [evil, stem])

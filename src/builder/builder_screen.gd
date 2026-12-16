@@ -99,8 +99,10 @@ func setup(args: Dictionary) -> void:
 	_original = src
 	var eco_v: Variant = args.get("economy", null)
 	_economy = eco_v if (eco_v != null and eco_v is Object) else null
-	_allow_apply = bool(args.get("allow_apply", true))
-	_live = bool(args.get("live", false))
+	var aa_v: Variant = args.get("allow_apply", true)
+	_allow_apply = aa_v is bool and bool(aa_v)
+	var lv_v: Variant = args.get("live", false)
+	_live = lv_v is bool and bool(lv_v)
 	_title = str(args.get("title", ""))
 	model = BuilderModel.new(_original)
 	_build_ui()
@@ -517,7 +519,7 @@ func _validation_full() -> Dictionary:
 			if was_same or checked.has(def_id):
 				continue
 			checked[def_id] = true
-			var ok_av := bool(_economy.call("available", def_id))
+			var ok_av := BuilderModel.as_bool(_economy.call("available", def_id))
 			if ok_av:
 				continue
 			var pname := str(DB.parts.get(def_id, {}).get("name", def_id))
@@ -546,7 +548,7 @@ func _afford_state(diff: Dictionary) -> Array:
 		return [1, "No charge for these changes"]
 	var can := true
 	if _economy.has_method("can_afford"):
-		can = bool(_economy.call("can_afford", pos))
+		can = BuilderModel.as_bool(_economy.call("can_afford", pos))
 	if can:
 		return [1, "You can afford these changes"]
 	return [0, "Cannot afford: need %s" % BuilderTheme.format_cost(pos)]
@@ -578,7 +580,7 @@ func apply(test_fly: bool = false) -> bool:
 		if not pos.is_empty():
 			var can := true
 			if _economy.has_method("can_afford"):
-				can = bool(_economy.call("can_afford", pos))
+				can = BuilderModel.as_bool(_economy.call("can_afford", pos))
 			if not can:
 				_toast("Cannot afford: %s" % BuilderTheme.format_cost(pos), "error")
 				return false

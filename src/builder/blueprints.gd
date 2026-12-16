@@ -49,8 +49,13 @@ static func _is_reserved_stem(upper: String) -> bool:
 		return true
 	return false
 
+## Suffix that keeps distinct names on distinct files even when their safe stems collide
+## (names that differ only in characters replaced by `_`, in case, or after the length cut).
+static func _name_hash(blueprint_name: String) -> String:
+	return blueprint_name.sha256_text().substr(0, 10)
+
 static func path_for(blueprint_name: String) -> String:
-	return DIR + safe_file_stem(blueprint_name) + ".json"
+	return DIR + safe_file_stem(blueprint_name) + "__" + _name_hash(blueprint_name) + ".json"
 
 static func _read_file(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
@@ -58,7 +63,11 @@ static func _read_file(path: String) -> Dictionary:
 	var text := FileAccess.get_file_as_string(path)
 	if text.is_empty():
 		return {}
-	var parsed: Variant = JSON.parse_string(text)
+	# JSON.new().parse() returns an error code instead of logging engine errors for corrupt files.
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		return {}
+	var parsed: Variant = json.data
 	if parsed is Dictionary:
 		return parsed as Dictionary
 	return {}
@@ -153,7 +162,8 @@ static func _find_path(blueprint_name: String) -> String:
 		var d := _read_file(path)
 		if str(d.get("name", "")) == blueprint_name:
 			return path
-	return direct if FileAccess.file_exists(direct) else ""
+	# Never alias a file whose stored name differs from the requested one.
+	return ""
 
 static func exists(blueprint_name: String) -> bool:
 	return _find_path(blueprint_name) != ""
@@ -211,12 +221,12 @@ static func export_string(design: ShipDesign) -> String:
 ## and sets last_error to a human-readable reason. Never throws or crashes on garbage.
 static func import_string(text: String) -> ShipDesign:
 	last_error = ""
-	var cleaned := ""
-	for i in text.length():
-		var c := text.unicode_at(i)
-		if c == 32 or c == 9 or c == 10 or c == 13:
-			continue
-		cleaned += text.substr(i, 1)
+	# Reject oversized pastes before doing any work on them (linear-time, never hangs).
+	if text.length() > (ShipDesign.MAX_PAYLOAD_BYTES * 2) + 4096:
+		last_error = "Blueprint string is too large (%d characters)." % text.length()
+		return null
+	# Strip ASCII whitespace in linear time (C++ replace calls, not a per-character += loop).
+	var cleaned := text.replace("\r", "").replace("\n", "").replace("\t", "").replace(" ", "")
 	if cleaned.is_empty():
 		last_error = "Nothing to import: paste a blueprint string starting with QL1:"
 		return null

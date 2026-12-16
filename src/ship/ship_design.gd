@@ -6,9 +6,12 @@ const BLUEPRINT_PREFIX := "QL1:"
 const KINDS: Array[String] = ["ship", "mothership", "drone", "station"]
 const MAX_PARTS := 6000
 const WARN_PARTS := 5000
-const MAX_PAYLOAD_BYTES := 400 * 1024
+const MAX_PAYLOAD_BYTES := 1024 * 1024
 const MAX_RAW_BYTES := 16 * 1024 * 1024
 const MAX_CELL_COORD := 10000
+const MAX_PAINT := 15
+const MAX_JSON_DEPTH := 256           # deeper custom/meta structures are flattened to a marker string
+const BIG_INT_LIMIT := 9007199254740991   # 2^53 - 1: larger ints are stored as strings (JSON-safe)
 const DIRS4: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 const MOBILE_KINDS: Array[String] = ["ship", "mothership", "drone"]
 const REQUIRED_CORE := {
@@ -535,7 +538,7 @@ static func from_dict(d: Dictionary) -> ShipDesign:
 		ds.kind = kv
 	else:
 		ds.kind = "ship"
-	ds.paint = maxi(0, _to_int(d.get("paint", 0), 0))
+	ds.paint = clampi(maxi(0, _to_int(d.get("paint", 0), 0)), 0, MAX_PAINT)
 	ds.next_uid = maxi(1, _to_int(d.get("next_uid", 1), 1))
 	var mv: Variant = d.get("meta", {})
 	ds.meta = _sanitize_json(mv) if mv is Dictionary else {}
@@ -591,10 +594,9 @@ static func from_dict(d: Dictionary) -> ShipDesign:
 		var key := _clean_key(ed.get("key", ""))
 		var tog_v: Variant = ed.get("toggle", false)
 		var toggle: bool = tog_v if tog_v is bool else false
-		var ch_v: Variant = ed.get("channel", "")
-		var channel: String = str(ch_v) if (ch_v is String or ch_v is StringName) else ""
+		var channel: String = _clean_channel(ed.get("channel", ""))
 		var mods := _clean_mods(ed.get("mods", []))
-		var paint_i := maxi(0, _to_int(ed.get("paint", 0), 0))
+		var paint_i := clampi(maxi(0, _to_int(ed.get("paint", 0), 0)), 0, MAX_PAINT)
 		var cu_v: Variant = ed.get("custom", {})
 		var custom: Dictionary = _sanitize_json(cu_v) if cu_v is Dictionary else {}
 		ds.parts[uid] = {
@@ -620,6 +622,9 @@ func to_blueprint() -> String:
 	var text := JSON.stringify(to_dict())
 	# Godot 4.8 exposes deflate through PackedByteArray.compress() (zlib-wrapped deflate).
 	var packed: PackedByteArray = text.to_utf8_buffer().compress(FileAccess.COMPRESSION_DEFLATE)
+	# Never emit a string that from_blueprint() would refuse to import.
+	if packed.size() > MAX_PAYLOAD_BYTES:
+		return ""
 	var payload := Marshalls.raw_to_base64(packed)
 	var sum := _checksum16(payload)
 	return "%s%s-%04x" % [BLUEPRINT_PREFIX, payload, sum]
@@ -635,23 +640,34 @@ static func from_blueprint(s: String) -> ShipDesign:
 	var hex := s.substr(dash + 1)
 	if b64.is_empty() or not _is_hex4(hex):
 		return null
-	var max_b64 := (MAX_PAYLOAD_BYTES * 4) / 3 + 8
+	# Reject oversized payloads by length before doing any per-character work on them.
+	var max_b64 := (MAX_PAYLOAD_BYTES * 4) / 3 + 4
 	if b64.length() > max_b64:
 		return null
-	if not _valid_base64(b64):
-		return null
 	if _checksum16(b64) != hex.to_lower().hex_to_int():
+		return null
+	# The checksum has already authenticated the payload, and every decoded payload must still pass
+	# the zlib header check, decompression and JSON parsing below, so the native decoder is used
+	# directly (no per-character GDScript validation loop on large share strings).
+	if b64.length() % 4 != 0:
 		return null
 	var payload: PackedByteArray = Marshalls.base64_to_raw(b64)
 	if payload.size() < 2 or payload.size() > MAX_PAYLOAD_BYTES:
 		return null
-	# Sanity-check the zlib header before handing garbage to the decompressor.
+	# Sanity-check the zlib header before handing data to the decompressor: deflate method, window
+	# size <= 32K, no preset dictionary, valid header checksum.
 	var cmf: int = payload[0]
 	var flg: int = payload[1]
-	if (cmf & 0x0F) != 8 or ((cmf * 256 + flg) % 31) != 0:
+	if (cmf & 0x0F) != 8 or (cmf >> 4) > 7 or (flg & 0x20) != 0 or ((cmf * 256 + flg) % 31) != 0:
 		return null
 	var raw: PackedByteArray = payload.decompress_dynamic(MAX_RAW_BYTES, FileAccess.COMPRESSION_DEFLATE)
 	if raw.is_empty() or raw.size() > MAX_RAW_BYTES:
+		return null
+	# A design payload is always a JSON object: reject other JSON shapes before parsing them.
+	var first := 0
+	while first < raw.size() and (raw[first] == 32 or raw[first] == 9 or raw[first] == 10 or raw[first] == 13):
+		first += 1
+	if first >= raw.size() or raw[first] != 123:   # '{'
 		return null
 	var text := raw.get_string_from_utf8()
 	if text.is_empty():
@@ -814,34 +830,101 @@ static func _clean_mods(v: Variant) -> Array:
 			out.append({"id": id, "n": n})
 	return out
 
-## JSON round-trips numbers as floats; turn integral floats back into ints so custom/meta data
-## compares equal after a blueprint round-trip and re-encodes deterministically.
-static func _sanitize_json(v: Variant) -> Variant:
-	if v is Dictionary:
-		var out: Dictionary = {}
-		for k_v: Variant in (v as Dictionary):
-			var key: String = str(k_v)
-			out[key] = _sanitize_json((v as Dictionary)[k_v])
-		return out
-	if v is Array:
-		var arr: Array = []
-		for item_v: Variant in (v as Array):
-			arr.append(_sanitize_json(item_v))
-		return arr
+static func _sanitize_scalar(v: Variant) -> Variant:
 	if v is float:
 		var fv: float = v
-		if is_finite(fv) and fv == floor(fv) and absf(fv) < 1.0e15:
+		if not is_finite(fv):
+			if is_nan(fv):
+				return "nan"
+			return "inf" if fv > 0.0 else "-inf"
+		if fv == floor(fv) and absf(fv) < 1.0e15:
 			return int(fv)
 		return fv
-	if v is int or v is String or v is bool:
+	if v is int:
+		var iv: int = v
+		if iv > BIG_INT_LIMIT or iv < -BIG_INT_LIMIT:
+			return str(iv)
+		return iv
+	if v is String or v is bool:
 		return v
 	if v == null:
 		return null
 	return str(v)
 
+static func _is_ancestor(ancestors: Array, cand: Variant) -> bool:
+	for i in range(ancestors.size() - 1, -1, -1):
+		if is_same(ancestors[i], cand):
+			return true
+	return false
+
+## Iterative deep copy: an explicit work stack means even adversarial nesting thousands of levels
+## deep cannot overflow the script call stack. `ancestors` holds the containers on the current
+## path; meeting one of them again is a cycle and the back-edge becomes "<cycle>".
+static func _sanitize_child(child: Variant, stack: Array, ancestors: Array) -> Variant:
+	if not (child is Dictionary or child is Array):
+		return _sanitize_scalar(child)
+	if _is_ancestor(ancestors, child):
+		return "<cycle>"
+	ancestors.append(child)
+	if child is Dictionary:
+		var ok: Dictionary = {}
+		stack.append({"src": child, "out": ok, "dict": true, "keys": (child as Dictionary).keys(), "i": 0})
+		return ok
+	var oa: Array = []
+	stack.append({"src": child, "out": oa, "dict": false, "i": 0})
+	return oa
+
+## Makes custom/meta data JSON-safe and round-trip stable: integral floats become ints, non-finite
+## floats become strings ("nan", "inf"), ints beyond 2^53-1 become decimal strings (JSON numbers
+## cannot carry them losslessly), and cyclic containers are cut with "<cycle>".
+static func _sanitize_json(v: Variant, _depth: int = 0) -> Variant:
+	if not (v is Dictionary or v is Array):
+		return _sanitize_scalar(v)
+	var src0: Variant = v
+	var root_out: Variant
+	var ancestors: Array = [src0]
+	var stack: Array = []
+	if src0 is Dictionary:
+		root_out = {}
+		stack.append({"src": src0, "out": root_out, "dict": true, "keys": (src0 as Dictionary).keys(), "i": 0})
+	else:
+		root_out = []
+		stack.append({"src": src0, "out": root_out, "dict": false, "i": 0})
+	while not stack.is_empty():
+		var fr: Dictionary = stack[stack.size() - 1]
+		var src: Variant = fr["src"]
+		if bool(fr["dict"]):
+			var keys: Array = fr["keys"]
+			var i: int = int(fr["i"])
+			if i >= keys.size():
+				stack.pop_back()
+				ancestors.pop_back()
+				continue
+			fr["i"] = i + 1
+			var child: Variant = (src as Dictionary)[keys[i]]
+			var out_d: Dictionary = fr["out"]
+			out_d[str(keys[i])] = _sanitize_child(child, stack, ancestors)
+		else:
+			var idx: int = int(fr["i"])
+			var arr_src: Array = src
+			if idx >= arr_src.size():
+				stack.pop_back()
+				ancestors.pop_back()
+				continue
+			fr["i"] = idx + 1
+			var out_a: Array = fr["out"]
+			out_a.append(_sanitize_child(arr_src[idx], stack, ancestors))
+	return root_out
+
 static func _to_int(v: Variant, fallback: int) -> int:
 	if v is int:
-		return v
+		# Clamp before any int32 narrowing so huge ints can never wrap into valid coordinates.
+		var iv: int = v
+		if iv > 2147483000:
+			return 2147483000
+		if iv < -2147483000:
+			return -2147483000
+		return iv
 	if v is float:
 		if is_finite(v):
 			return int(clampf(v, -2147483000.0, 2147483000.0))
@@ -855,8 +938,9 @@ static func _parse_cell(v: Variant) -> Variant:
 		return v
 	if v is Vector2:
 		var vv: Vector2 = v
-		if is_finite(vv.x) and is_finite(vv.y):
-			return Vector2i(roundi(vv.x), roundi(vv.y))
+		# Range-check before narrowing to int32 so huge coordinates can never wrap into valid cells.
+		if is_finite(vv.x) and is_finite(vv.y) and absf(vv.x) <= 2147483000.0 and absf(vv.y) <= 2147483000.0:
+			return Vector2i(int(roundf(vv.x)), int(roundf(vv.y)))
 		return null
 	if v is Array:
 		var arr: Array = v
@@ -869,12 +953,10 @@ static func _parse_cell(v: Variant) -> Variant:
 				return Vector2i(_to_int(xv, 0), _to_int(yv, 0))
 	return null
 
+## 16-bit checksum of the base64 payload, as 4 lower-case hex digits. Uses a native SHA-256
+## prefix so validating multi-hundred-kilobyte share strings stays linear-time and fast.
 static func _checksum16(s: String) -> int:
-	var h := 0x811C9DC5
-	var bytes: PackedByteArray = s.to_utf8_buffer()
-	for b: int in bytes:
-		h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
-	return (h ^ (h >> 16)) & 0xFFFF
+	return s.sha256_text().substr(0, 4).hex_to_int()
 
 static func _is_hex4(s: String) -> bool:
 	if s.length() != 4:

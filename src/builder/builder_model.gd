@@ -27,6 +27,13 @@ var _undo_stack: Array[Dictionary] = []
 var _redo_stack: Array[Dictionary] = []
 var _group_depth: int = 0
 var _group_actions: Array = []
+var _group_prev_uid: int = -1     # design.next_uid before the first action of the open group
+var _group_next_uid: int = -1     # design.next_uid after the last action of the open group
+
+## Strict boolean coercion for untrusted arguments and economy callbacks: only a real `true`
+## counts as true; null, numbers, strings, arrays and dictionaries are false.
+static func as_bool(v: Variant) -> bool:
+	return v is bool and bool(v)
 
 var _stats_cache: Dictionary = {}
 var _stats_dirty: bool = true
@@ -326,8 +333,13 @@ func _replace_internal(d: Dictionary) -> void:
 	_stats_dirty = true
 	_stats_frame = 0
 
-func _push_history(actions: Array) -> void:
-	_undo_stack.append({"actions": actions})
+func _push_history(actions: Array, prev_uid: int = -1, next_uid: int = -1) -> void:
+	var entry := {"actions": actions}
+	if prev_uid >= 0:
+		entry["prev_uid"] = prev_uid
+	if next_uid >= 0:
+		entry["next_uid"] = next_uid
+	_undo_stack.append(entry)
 	while _undo_stack.size() > MAX_UNDO:
 		_undo_stack.pop_front()
 	_redo_stack.clear()
@@ -335,11 +347,15 @@ func _push_history(actions: Array) -> void:
 func _commit(actions: Array) -> bool:
 	if actions.is_empty():
 		return false
+	var prev_uid := design.next_uid
 	_apply_actions(actions, true)
 	if _group_depth > 0:
+		if _group_actions.is_empty():
+			_group_prev_uid = prev_uid
 		_group_actions.append_array(actions)
+		_group_next_uid = design.next_uid
 	else:
-		_push_history(actions)
+		_push_history(actions, prev_uid, design.next_uid)
 	_stats_dirty = true
 	changed.emit()
 	return true
@@ -359,17 +375,17 @@ func end_group() -> void:
 		return
 	_group_depth -= 1
 	if _group_depth == 0 and not _group_actions.is_empty():
-		_push_history(_group_actions)
+		_push_history(_group_actions, _group_prev_uid, _group_next_uid)
 		_group_actions = []
 
 func is_grouping() -> bool:
 	return _group_depth > 0
 
 func can_undo() -> bool:
-	return not _undo_stack.is_empty()
+	return _group_depth == 0 and not _undo_stack.is_empty()
 
 func can_redo() -> bool:
-	return not _redo_stack.is_empty()
+	return _group_depth == 0 and not _redo_stack.is_empty()
 
 func undo_depth() -> int:
 	return _undo_stack.size()
@@ -382,6 +398,9 @@ func undo() -> bool:
 		return false
 	var entry: Dictionary = _undo_stack.pop_back()
 	_apply_actions(entry.get("actions", []), false)
+	# Undoing an add (or redoing a remove) must also restore the uid counter it consumed.
+	if entry.has("prev_uid"):
+		design.next_uid = maxi(1, int(entry["prev_uid"]))
 	_redo_stack.append(entry)
 	_stats_dirty = true
 	changed.emit()
@@ -392,6 +411,8 @@ func redo() -> bool:
 		return false
 	var entry: Dictionary = _redo_stack.pop_back()
 	_apply_actions(entry.get("actions", []), true)
+	if entry.has("next_uid"):
+		design.next_uid = maxi(1, int(entry["next_uid"]))
 	_undo_stack.append(entry)
 	_stats_dirty = true
 	changed.emit()
@@ -539,11 +560,17 @@ func move(part_uid: int, cell: Vector2i, rot: int) -> bool:
 	var acts: Array = []
 	if not _plan_move(part_uid, cell, rot, acts):
 		return false
-	if acts.size() == 1:
-		var a: Dictionary = acts[0]
+	# Drop actions that would not move anything, so a no-op (even a mirrored one) never
+	# records an empty undo step.
+	var effective: Array = []
+	for a_v: Variant in acts:
+		var a: Dictionary = a_v
 		if a.get("old_cell") == a.get("new_cell") and int(a.get("old_rot", 0)) == int(a.get("new_rot", 0)):
-			return true
-	return _commit(acts)
+			continue
+		effective.append(a)
+	if effective.is_empty():
+		return true
+	return _commit(effective)
 
 func rotate_at(cell: Vector2i) -> bool:
 	var uid := design.part_at(cell)
@@ -581,11 +608,15 @@ func replace_design(new_design: ShipDesign) -> bool:
 		return false
 	var action := {"op": "replace", "old": old_dict, "new": new_dict}
 	var actions: Array = [action]
+	var prev_uid := design.next_uid
 	_apply_actions(actions, true)
 	if _group_depth > 0:
+		if _group_actions.is_empty():
+			_group_prev_uid = prev_uid
 		_group_actions.append_array(actions)
+		_group_next_uid = design.next_uid
 	else:
-		_push_history(actions)
+		_push_history(actions, prev_uid, design.next_uid)
 	_stats_dirty = true
 	changed.emit()
 	return true

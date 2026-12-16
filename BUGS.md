@@ -31,3 +31,18 @@ either fixed in a later pass or consciously accepted; they stay listed so nobody
 | Bphysics-11 | minor | `draw_power` rejects non-finite amounts (returns 0, energy untouched). | `_test_b11_draw_power_nan` + `breaker/physics/systems` |
 | Bphysics-12 | minor | `ShipDesign._copy_part` ignores non-string channel values instead of stringifying them. | `_test_b12_channel_types` + `breaker/physics/systems` |
 | Bphysics-13 | minor | Thruster hot loop uses packed arrays and one net force + torque per tick; hull/glow draws use a cached display list and plumes read packed arrays; overheat tint refresh throttled to ~7 Hz. 2000-thruster ship: 43.7 -> 6.1 ms/tick. | `breaker/physics/performance` (scene C passes) |
+| Bbuilder-01 | crash | `Blueprints.import_string` strips whitespace with native replaces and rejects oversized input by length first (linear time). | `breaker/builder/blueprint_fuzz` |
+| Bbuilder-02 | save-corrupt | Blueprint files are named `stem__<10-hex sha256 of exact name>.json`, so colliding stems never share a file; `_find_path` never falls back to a file whose stored name differs. | `breaker/builder/blueprints_files` |
+| Bbuilder-03 | minor | Undo/redo history entries record `prev_uid`/`next_uid`; `undo()`/`redo()` restore `next_uid` (including groups and whole-design replace). | `breaker/builder/model_soak` |
+| Bbuilder-04 | minor | `can_undo()`/`can_redo()` are false while a group is open (matching `undo()`/`redo()`). | `breaker/builder/model_soak` |
+| Bbuilder-05 | minor | `move()` drops no-op move actions before committing, so mirrored no-op moves add no history step. | `breaker/builder/model_soak` |
+| Bbuilder-06 | minor | `from_dict` sanitises channel names through `_clean_channel` (valid 1..16 `[A-Za-z0-9_]` or empty). | `breaker/builder/dict_hostile`, `blueprint_fuzz` |
+| Bbuilder-07 | minor | `_to_int` clamps to +-2147483000 and `_parse_cell` range-checks Vector2 before narrowing, so huge cells are dropped, never wrapped. | `breaker/builder/absurd_ships` |
+| Bbuilder-08 | crash | `_sanitize_json` is now iterative (explicit stack) with ancestor-based cycle cutting (`<cycle>`): 2000-deep nesting is preserved with no stack use, cyclic custom/meta is cut safely. | `breaker/builder/hostile_deep` |
+| Bbuilder-09 | minor | `from_blueprint` validates the full zlib header (method, window <= 32K, no FDICT, header checksum) before decompressing; remaining Godot zlib warnings on crafted corrupt streams are harmless log noise. | `breaker/builder/blueprint_fuzz` |
+| Bbuilder-10 | minor | Payload limit raised to 1 MiB; `to_blueprint()` returns `""` instead of emitting a share string longer than `from_blueprint()` accepts. | `breaker/builder/blueprint_fuzz` (premise updated) |
+| Bbuilder-11 | minor | Payloads whose first non-whitespace byte is not `{` are rejected before JSON parsing; JSON parsed with `JSON.new().parse()`. | `breaker/builder/blueprint_fuzz` |
+| Bbuilder-12 | minor | `_sanitize_scalar` turns NaN/INF into `"nan"`/`"inf"`/`"-inf"` and ints beyond 2^53-1 into decimal strings; `Save.check` rejects non-finite floats. | `breaker/builder/serial_roundtrip`, `test_core` |
+| Bbuilder-13 | minor | `from_dict` clamps design and part `paint` to 0..`ShipDesign.MAX_PAINT` (15). | `breaker/builder/dict_hostile` |
+| Bbuilder-14 | minor | `BuilderModel.as_bool()` strict coercion for `allow_apply`/`live` args and economy callbacks (`available`, `can_afford`): only a real `true` is true. | `breaker/builder/screen_headless` |
+| Bbuilder-15 | cosmetic | `_read_file` parses with `JSON.new().parse()` so corrupt blueprint files produce no engine error spam. | `breaker/builder/blueprints_files` |
