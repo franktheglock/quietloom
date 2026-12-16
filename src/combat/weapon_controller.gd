@@ -34,10 +34,11 @@ func _on_structure_changed() -> void:
 	_dirty = true
 
 func _get_projectiles() -> Projectiles:
-	if projectiles != null and is_instance_valid(projectiles):
+	if is_instance_valid(projectiles):
 		return projectiles
+	projectiles = null
 	var gv: Variant = Game.get("projectiles")
-	if gv is Projectiles:
+	if is_instance_valid(gv) and gv is Projectiles:
 		projectiles = gv as Projectiles
 		return projectiles
 	return null

@@ -546,7 +546,7 @@ func _test_long_random_run(t: TestCtx) -> void:
 			if not is_finite(v.linear_velocity.x) or not is_finite(v.linear_velocity.y) or not is_finite(v.angular_velocity):
 				bad_finite += 1
 		for j in brains.size():
-			if not valid_states.has(brains[j].state):
+			if is_instance_valid(brains[j]) and not valid_states.has(brains[j].state):
 				bad_state += 1
 	t.eq(bad_control, 0, "no NaN or malformed control values over %d frames with asteroids" % frames)
 	t.eq(bad_finite, 0, "vessel transforms and velocities stay finite")
