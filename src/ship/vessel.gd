@@ -234,6 +234,34 @@ func setup(d: ShipDesign, opts: Dictionary = {}) -> void:
 		_needs_ready_rebuild = false
 	else:
 		_needs_ready_rebuild = true
+	Ev.emit("vessel_spawned", {"vessel": self})
+
+## Heat added from outside (weapons, fires). Clamped to the heat capacity by the simulation.
+func add_heat(amount: float) -> void:
+	if amount > 0.0:
+		heat += amount
+
+## External power multiplier (cryo, ion storms). 1 = normal. Multiplies power_ratio every tick.
+var power_mult: float = 1.0
+var _chill: float = 0.0
+var _chill_left: float = 0.0
+var _shred: Dictionary = {}            # uid -> {amount, left}
+
+## Chills the whole vessel: power_ratio is multiplied by (1 - slow) for `seconds`.
+func apply_chill(slow: float, seconds: float) -> void:
+	if slow <= 0.0 or seconds <= 0.0:
+		return
+	_chill = maxf(_chill, clampf(slow, 0.0, 0.95))
+	_chill_left = maxf(_chill_left, seconds)
+
+## Strips armor from one part for a while, so it takes more damage.
+func apply_shred(uid: int, amount: float, seconds: float) -> void:
+	if design == null or not design.parts.has(uid) or amount <= 0.0 or seconds <= 0.0:
+		return
+	var cur: Dictionary = _shred.get(uid, {"amount": 0.0, "left": 0.0})
+	cur["amount"] = maxf(float(cur["amount"]), clampf(amount, 0.0, 0.9))
+	cur["left"] = maxf(float(cur["left"]), seconds)
+	_shred[uid] = cur
 
 ## Recompute shapes, mass, centre of mass, inertia, stats and redraw. Immediate unless called
 ## from inside the physics integration step, where it is batched to the next tick.
@@ -490,6 +518,7 @@ func _physics_process(delta: float) -> void:
 	_update_flashes(delta)
 	_update_disabled(delta)
 	_update_burns(delta)
+	_update_status(delta)
 	if design == null:
 		return
 	_update_overheat(delta)
@@ -596,6 +625,9 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 			ratio = clampf(avail / need, 0.0, 1.0)
 	if over:
 		ratio *= 0.5
+	if _chill > 0.0:
+		ratio *= (1.0 - _chill)
+	ratio = clampf(ratio * power_mult, 0.0, 1.0)
 	power_ratio = ratio
 	var draw_actual := passive + thruster_raw_power * ratio
 	energy = clampf(energy + (gen - draw_actual) * dt, 0.0, battery_cap)
@@ -782,6 +814,18 @@ func _update_disabled(delta: float) -> void:
 			_disabled.erase(uid)
 		else:
 			_disabled[uid] = t
+
+func _update_status(delta: float) -> void:
+	if _chill_left > 0.0:
+		_chill_left -= delta
+		if _chill_left <= 0.0:
+			_chill_left = 0.0
+			_chill = 0.0
+	for uid_v: Variant in _shred.keys():
+		var e: Dictionary = _shred[uid_v]
+		e["left"] = float(e["left"]) - delta
+		if float(e["left"]) <= 0.0:
+			_shred.erase(uid_v)
 
 func _update_burns(delta: float) -> void:
 	if _burns.is_empty():
@@ -1177,6 +1221,8 @@ func damage_part(uid: int, amount: float, dmg_type: String, hit_pos: Vector2, im
 	var hp_dmg := 0.0
 	if remaining > 0.0:
 		var armor := clampf(float(def.get("armor", 0.0)), 0.0, 0.95)
+		if _shred.has(uid):
+			armor = clampf(armor - float((_shred[uid] as Dictionary)["amount"]), -1.0, 0.95)
 		hp_dmg = remaining * (1.0 - armor)
 	var dealt := absorbed + hp_dmg
 	if hp_dmg > 0.0:
@@ -1185,7 +1231,7 @@ func damage_part(uid: int, amount: float, dmg_type: String, hit_pos: Vector2, im
 		_had_flash = true
 		_queue_visuals()
 	if hit_shield or hp_dmg > 0.0:
-		Ev.emit("part_damaged", {"vessel": self, "uid": uid, "pos": hit_pos, "amount": dealt, "type": dmg_type})
+		Ev.emit("part_damaged", {"vessel": self, "uid": uid, "pos": hit_pos, "amount": dealt, "type": dmg_type, "shield": hit_shield})
 		if impulse != Vector2.ZERO and is_inside_tree():
 			apply_impulse(impulse, hit_pos - global_position)
 	res["shield"] = hit_shield
@@ -1407,8 +1453,6 @@ func _spawn_fragment(pdata: Dictionary) -> Vessel:
 	frag.setup(pdata.get("design", ShipDesign.new()), opts)
 	frag.angular_velocity = float(pdata.get("ang_vel", 0.0))
 	frag.is_derelict = not has_drone
-	if has_drone:
-		Ev.emit("vessel_spawned", {"vessel": frag})
 	vessel_split.emit(self, frag)
 	return frag
 
@@ -1509,6 +1553,106 @@ func can_dock(target: Vessel) -> Dictionary:
 		res["reason"] = "no docking clamp"
 	elif str(res["reason"]) == "":
 		res["reason"] = "no exterior edge in front of clamp"
+	return res
+
+## Exact world transform this vessel must have so that `clamp_uid` sits flush against `target_cell`
+## on the target's `side` (0..3, the face of the target cell that points at the clamp).
+func dock_transform(target: Vessel, clamp_uid: int, target_cell: Vector2i, side: int) -> Transform2D:
+	if target == null or not is_instance_valid(target) or design == null or not design.parts.has(clamp_uid):
+		return global_transform
+	var cp: Dictionary = design.parts[clamp_uid]
+	var d := _dir_of_rot(int(cp.get("rot", 0)) & 3)
+	var own: Dictionary = {}
+	var ccells: Array[Vector2i] = design.part_cells(clamp_uid)
+	for c: Vector2i in ccells:
+		own[c] = true
+	var mouth := Vector2i.ZERO
+	var found := false
+	for c: Vector2i in ccells:
+		if not own.has(c + d):
+			mouth = c + d
+			found = true
+			break
+	if not found:
+		return global_transform
+	var xf_b: Transform2D = target._world_xform()
+	var outward: Vector2 = xf_b.basis_xform(Vector2(_dir_of_rot(side))).normalized()
+	var rot := outward.angle() - Vector2(d).angle()
+	var origin: Vector2 = xf_b * target._cell_centre(target_cell) - Transform2D(rot, Vector2.ZERO).basis_xform(_cell_centre(mouth))
+	return Transform2D(rot, origin)
+
+## Loose check for the HUD prompt and guided docking: finds the clamp / target-edge pair closest to a
+## valid dock pose within `tol_px` and `tol_deg`. Returns
+## {ok, clamp_uid, cell, side, dist, angle, pose: Transform2D, reason}. Move this vessel to `pose`
+## and call dock_to(); can_dock() then agrees.
+func dock_candidate(target: Vessel, tol_px: float = 64.0, tol_deg: float = 35.0) -> Dictionary:
+	var res := {"ok": false, "clamp_uid": 0, "cell": Vector2i.ZERO, "side": 0, "dist": INF, "angle": INF, "pose": Transform2D.IDENTITY, "reason": ""}
+	if target == null or not is_instance_valid(target) or target == self or target.design == null or design == null:
+		res["reason"] = "invalid target"
+		return res
+	if target.docked_to != null:
+		res["reason"] = "target already docked"
+		return res
+	if _clamps.is_empty():
+		res["reason"] = "no docking clamp"
+		return res
+	var xf_a: Transform2D = _world_xform()
+	var xf_b: Transform2D = target._world_xform()
+	var inv_b: Transform2D = xf_b.affine_inverse()
+	var part_px := float(C.PART)
+	var best := INF
+	for ce: Dictionary in _clamps:
+		var cuid: int = int(ce["uid"])
+		if not _entry_active(cuid, str(ce["ch"])):
+			continue
+		var d := _dir_of_rot(int(ce["rot"]) & 3)
+		var own: Dictionary = {}
+		var ccells: Array[Vector2i] = design.part_cells(cuid)
+		for c: Vector2i in ccells:
+			own[c] = true
+		for c: Vector2i in ccells:
+			var cf := c + d
+			if own.has(cf):
+				continue
+			var pl: Vector2 = inv_b * (xf_a * _cell_centre(cf))
+			var tc := Vector2i(floori(pl.x / part_px), floori(pl.y / part_px))
+			for oy in range(-1, 2):
+				for ox in range(-1, 2):
+					var cell := tc + Vector2i(ox, oy)
+					if target.design.part_at(cell) == 0:
+						continue
+					var to_mouth: Vector2 = pl - target._cell_centre(cell)
+					var dist := to_mouth.length()
+					if dist > tol_px or dist >= best:
+						continue
+					var best_s := -1
+					var best_dot := 0.0
+					for s in 4:
+						var sd := _dir_of_rot(s)
+						if target.design.part_at(cell + sd) != 0:
+							continue
+						var dt := Vector2(sd).dot(to_mouth / maxf(dist, 0.001))
+						if dt > best_dot:
+							best_dot = dt
+							best_s = s
+					if best_s < 0:
+						continue
+					var ang := rad_to_deg(acos(clampf(best_dot, -1.0, 1.0)))
+					if ang > tol_deg:
+						continue
+					var clamp_pl: Vector2 = inv_b * (xf_a * _cell_centre(c))
+					if target.design.part_at(Vector2i(floori(clamp_pl.x / part_px), floori(clamp_pl.y / part_px))) != 0:
+						continue
+					best = dist
+					res["ok"] = true
+					res["clamp_uid"] = cuid
+					res["cell"] = cell
+					res["side"] = best_s
+					res["dist"] = dist
+					res["angle"] = ang
+					res["pose"] = dock_transform(target, cuid, cell, best_s)
+	if not bool(res["ok"]):
+		res["reason"] = "no hull edge within reach of a clamp"
 	return res
 
 func dock_to(target: Vessel, clamp_uid: int, target_cell: Vector2i, side: int) -> void:

@@ -505,7 +505,7 @@ func _test_split_two_lobes(t: TestCtx) -> void:
 	if drops.size() == 1:
 		t.eq(str(drops[0].get("part_def", "")), "hull", "salvage_drop carries part def")
 		t.eq(int(drops[0].get("team", -1)), C.TEAM_PIRATE, "salvage_drop carries team")
-	t.eq(spawned.size(), 0, "derelict fragment does not emit vessel_spawned")
+	t.eq(spawned.size(), 1, "derelict fragment emits vessel_spawned once (managers attach to every vessel)")
 
 	# Batching: the survivor rebuilds at the start of the next physics tick, then works.
 	var rebuilds: Array = []

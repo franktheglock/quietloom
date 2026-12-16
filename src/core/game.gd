@@ -45,3 +45,13 @@ func world_mouse() -> Vector2:
 	var px: Vector2 = world_viewport.get_visible_rect().size
 	var uv := Vector2(win_pos.x / maxf(vis.x, 1.0), win_pos.y / maxf(vis.y, 1.0))
 	return camera.get_screen_center_position() + (uv - Vector2(0.5, 0.5)) * px / camera.zoom
+
+## World position to root-viewport canvas coordinates (for HUD overlays such as target brackets).
+func world_to_screen(p: Vector2) -> Vector2:
+	if camera == null or world_viewport == null:
+		return Vector2.ZERO
+	var root := get_tree().root
+	var vis: Vector2 = root.get_visible_rect().size
+	var px: Vector2 = world_viewport.get_visible_rect().size
+	var d := (p - camera.get_screen_center_position()) * camera.zoom
+	return vis * 0.5 + Vector2(d.x * vis.x / maxf(px.x, 1.0), d.y * vis.y / maxf(px.y, 1.0))
