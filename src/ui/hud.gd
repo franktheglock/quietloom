@@ -89,6 +89,10 @@ func _ready() -> void:
 		_target_state = Targeting.TargetState.new()
 		_target_state.name = "TargetState"
 		add_child(_target_state)
+	var trail := SignalTrail.new()
+	trail.name = "SignalTrail"
+	add_child(trail)
+	trail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 ## The player's targeting state node (Tab cycles hostile vessels in sensor range).
 func target_state() -> Targeting.TargetState:
@@ -333,6 +337,7 @@ func _draw() -> void:
 		_draw_cursor()
 		_draw_target_panel(v, tgt)
 		_draw_radar(v, tgt)
+	_draw_scan()
 
 func _draw_status(v: Vessel) -> void:
 	var rect := Rect2(MARGIN, size.y - MARGIN - STATUS_H, STATUS_W, STATUS_H)
@@ -1227,6 +1232,111 @@ func _draw_prompt() -> void:
 		var ar := Rect2((size.x - apw) * 0.5, top, apw, alt_h)
 		draw_style_box(_prompt_alt_style, ar)
 		_text_left(Vector2(ar.position.x + 14.0, top + 19.0), alt, 14, UiTheme.TEXT_DIM)
+
+# --- discovery scanner ----------------------------------------------------------------------
+
+func _scanner() -> Scanner:
+	if Game.main == null or not is_instance_valid(Game.main):
+		return null
+	var sv: Variant = (Game.main as Object).get("scanner")
+	if sv is Scanner and is_instance_valid(sv):
+		return sv as Scanner
+	return null
+
+## Scan prompt + progress: a marker on the target with its label and the "R: Scan" hint (or the
+## scanned tick), a channel progress ring, and an unobtrusive "R: scan — <name>" line above the
+## bottom-left status panel when the target is off-screen.
+func _draw_scan() -> void:
+	var sc := _scanner()
+	if sc == null:
+		return
+	var cur: Dictionary = sc.current
+	if cur.is_empty():
+		return
+	var label := str(cur.get("label", ""))
+	var scanned := bool(cur.get("scanned", false))
+	var scanning_now := sc.scanning and sc.scan_id == str(cur.get("id", ""))
+	var prog := clampf(sc.scan_progress, 0.0, 1.0) if scanning_now else 0.0
+	var pos_v: Variant = cur.get("pos", Vector2.ZERO)
+	var pos_w: Vector2 = pos_v if pos_v is Vector2 else Vector2.ZERO
+	var sp := _world_to_screen(pos_w)
+	var mx := 54.0
+	var my := 54.0
+	var on_screen := sp.x >= mx and sp.y >= my and sp.x <= size.x - mx and sp.y <= size.y - my
+	var accent := UiTheme.TEAL if scanned and not scanning_now else UiTheme.AMBER
+	if scanning_now:
+		accent = UiTheme.AMBER
+	if on_screen:
+		_draw_scan_marker(sp, cur, label, scanned, scanning_now, prog, accent)
+	else:
+		_draw_scan_offscreen(label, scanned, scanning_now, prog, accent)
+
+func _draw_scan_marker(sp: Vector2, cur: Dictionary, label: String, scanned: bool, scanning_now: bool, prog: float, accent: Color) -> void:
+	# Marker: diamond + corner ticks around the target point.
+	var pulse := 0.80 + 0.20 * sin(_time * 5.0)
+	var c := Color(accent.r, accent.g, accent.b, pulse)
+	var shadow := Color(0.0, 0.02, 0.03, 0.55 * pulse)
+	var r := 15.0
+	var pts := PackedVector2Array([sp + Vector2(0.0, -r), sp + Vector2(r, 0.0), sp + Vector2(0.0, r), sp + Vector2(-r, 0.0), sp + Vector2(0.0, -r)])
+	draw_polyline(pts, shadow, 4.6, true)
+	draw_polyline(pts, c, 1.8, true)
+	draw_circle(sp, 2.2, c)
+	if scanning_now:
+		draw_arc(sp, 23.0, 0.0, TAU, 40, Color(1.0, 1.0, 1.0, 0.12), 3.4, true)
+		draw_arc(sp, 23.0, -PI * 0.5, -PI * 0.5 + TAU * prog, 40, UiTheme.AMBER, 3.4, true)
+	# Label pill below the marker.
+	var show_key := not scanned and not scanning_now
+	var text := label
+	if scanning_now:
+		text = "Scanning…  %d%%" % roundi(prog * 100.0)
+	elif scanned:
+		text = label
+	else:
+		text = label
+	var fs := 14
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+	var key_w := 26.0 if show_key else 0.0
+	var pw := tw + key_w + 22.0
+	var ph := 28.0
+	var px := clampf(sp.x - pw * 0.5, 8.0, maxf(size.x - pw - 8.0, 8.0))
+	var py := clampf(sp.y + 26.0, 8.0, maxf(size.y - ph - 8.0, 8.0))
+	if py < sp.y + 20.0:
+		py = clampf(sp.y - 26.0 - ph, 8.0, maxf(size.y - ph - 8.0, 8.0))
+	var prect := Rect2(px, py, pw, ph)
+	draw_style_box(_prompt_alt_style, prect)
+	var tx := px + 11.0
+	if show_key:
+		var kr := Rect2(tx, py + 5.0, 18.0, 18.0)
+		draw_style_box(UiTheme.panel_style(Color(0.10, 0.16, 0.18, 0.95), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.85), 4, 1), kr)
+		_text_center(kr.position.x + 9.0, py + 18.0, Keys.label("scan"), 12, UiTheme.AMBER)
+		tx += key_w
+	var tcol := Color(0.94, 1.0, 0.99, 1.0) if not scanned else UiTheme.TEAL
+	if scanning_now:
+		tcol = UiTheme.AMBER
+	_text_left(Vector2(tx, py + 19.0), text, fs, tcol)
+	if scanning_now:
+		draw_rect(Rect2(px + 8.0, py + ph - 4.0, (pw - 16.0) * prog, 2.5), UiTheme.AMBER, true)
+
+func _draw_scan_offscreen(label: String, scanned: bool, scanning_now: bool, prog: float, accent: Color) -> void:
+	var on_foot: bool = Game.player_mode == C.PM_ON_FOOT
+	var y := size.y - MARGIN - OF_STATUS_H - 38.0 if on_foot else size.y - MARGIN - STATUS_H - 38.0
+	var text := ""
+	var key: String = Keys.label("scan")
+	if scanning_now:
+		text = "Scanning…  %d%%" % roundi(prog * 100.0)
+	elif scanned:
+		text = label
+	else:
+		text = "%s: scan — %s" % [key, label.trim_prefix("Scan ")]
+	var fs := 13
+	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+	var pw := tw + 26.0
+	var ph := 26.0
+	var prect := Rect2(MARGIN, y, pw, ph)
+	draw_style_box(_hint_style, prect)
+	_text_left(Vector2(prect.position.x + 13.0, prect.position.y + 18.0), text, fs, accent if (scanned or scanning_now) else UiTheme.TEXT_DIM)
+	if scanning_now:
+		draw_rect(Rect2(prect.position.x + 8.0, prect.position.y + ph - 3.0, (pw - 16.0) * prog, 2.0), UiTheme.AMBER, true)
 
 # --- text helpers ---------------------------------------------------------------------------
 

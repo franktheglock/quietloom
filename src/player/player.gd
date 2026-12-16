@@ -179,6 +179,8 @@ func _on_screen_opened(d: Dictionary) -> void:
 			_set_state(State.MENU)
 			Game.set_player_mode(C.PM_GALAXY_MAP)
 		_map_block_frame = Engine.get_physics_frames() + 2
+	elif nm == "logbook":
+		_map_block_frame = Engine.get_physics_frames() + 2
 
 func _on_screen_closed(d: Dictionary) -> void:
 	var nm := str(d.get("name", ""))
@@ -213,6 +215,36 @@ func _on_screen_closed(d: Dictionary) -> void:
 				restore = State.PILOT
 			_pre_menu_state = State.PILOT
 			_set_state(restore)
+	elif nm == "logbook":
+		_map_block_frame = Engine.get_physics_frames() + 2
+
+## The discovery scanner created by main.gd (null in stripped-down test scenes).
+func _scanner() -> Scanner:
+	if Game.main == null or not is_instance_valid(Game.main):
+		return null
+	var sv: Variant = (Game.main as Object).get("scanner")
+	if sv is Scanner and is_instance_valid(sv):
+		return sv as Scanner
+	return null
+
+## Scan action (R): starts the scanner channel on its current target. Nothing else.
+func _call_scanner_scan() -> void:
+	var sc := _scanner()
+	if sc != null:
+		sc.request_scan()
+
+## Logbook action (J): opens the "logbook" screen through the ScreenManager.
+func _open_logbook() -> bool:
+	if Game.ui == null or not is_instance_valid(Game.ui):
+		return false
+	if not (Game.ui is ScreenManager):
+		return false
+	var ui := Game.ui as ScreenManager
+	if not ui.has_screen("logbook"):
+		return false
+	if ui.is_open("logbook"):
+		return true
+	return ui.open("logbook") != null
 
 # --- vessel management ----------------------------------------------------------------------
 
@@ -766,9 +798,20 @@ func _physics_process(delta: float) -> void:
 			return
 		if Input.is_action_just_pressed("pause"):
 			open_pause()
+			return
+		if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
+			if _open_logbook():
+				return
+		if Input.is_action_just_pressed("scan"):
+			_call_scanner_scan()
 		return
 	if state == State.LANDED:
 		_write_neutral()
+		if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
+			if _open_logbook():
+				return
+		if Input.is_action_just_pressed("scan"):
+			_call_scanner_scan()
 		_update_landed(delta)
 		return
 	if state != State.PILOT:
@@ -786,6 +829,12 @@ func _physics_process(delta: float) -> void:
 		_write_neutral()
 		if open_galaxy_map() != null:
 			return
+	if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
+		_write_neutral()
+		if _open_logbook():
+			return
+	if Input.is_action_just_pressed("scan"):
+		_call_scanner_scan()
 	if _vessel_valid():
 		_write_pilot_controls(vessel)
 		_handle_pilot_interact(delta)

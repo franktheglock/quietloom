@@ -1,0 +1,438 @@
+{
+	"syllables": {
+		"onsets": ["b", "d", "f", "g", "k", "l", "m", "n", "p", "r", "s", "t", "v", "th", "sh", "br", "kr", "tr", "vr", "z"],
+		"vowels": ["a", "e", "i", "o", "u", "ae", "ia", "io", "ea", "ou", "ai"],
+		"codas": ["", "", "n", "r", "l", "s", "th", "m", "x", "k"]
+	},
+	"species_prefixes": ["Vesper", "Thal", "Oren", "Kesta", "Luma", "Mira", "Sable", "Ixi", "Quel", "Bram", "Ythra", "Corv", "Tela", "Rho", "Vaelor", "Nim", "Ael", "Thorne", "Cinder", "Gloam", "Solis", "Rime", "Dusk", "Ember", "Marrow", "Fen", "Halo", "Orrin", "Pyre", "Wren"],
+	"flora_kind_words": {
+		"fern": ["Thornlily", "Fernfrond", "Brackenveil"],
+		"bloom": ["Thornlily", "Dewbloom", "Starflower"],
+		"caps": ["Capsbell", "Russetcap", "Sporecup"],
+		"tallgrass": ["Ribbonreed", "Whispergrass", "Windquill"],
+		"bulb": ["Gloambulb", "Waterpearl", "Dewsac"],
+		"liana": ["Canopyrope", "Hangroot", "Stranglevine"],
+		"bracket": ["Shelfear", "Barkfan", "Shelfcap"],
+		"pitcher": ["Rainpitcher", "Jugbloom", "Nectarwell"],
+		"cactus": ["Thirstcrown", "Spineflask", "Duneguard"],
+		"tuft": ["Frostmane", "Dunewisp", "Ashplume"],
+		"berry": ["Emberberry", "Nightpearl", "Tartdrupe"],
+		"frost_lichen": ["Rimebeard", "Palecrust", "Frostlace"],
+		"ember_cap": ["Cindercap", "Embercrown", "Ashbell"],
+		"cinder_thorn": ["Cinderthorn", "Sootbriar", "Pyrethorn"],
+		"glow_cap": ["Lumenbell", "Glowcap", "Moonlamp"],
+		"puffball": ["Sporepuff", "Smokeball", "Dustsac"],
+		"crystal_bloom": ["Shardlily", "Prismbloom", "Glintpetal"],
+		"shard_lily": ["Shardlily", "Rimepetal", "Glasslily"],
+		"kelp": ["Tidebraid", "Kelpribbon", "Deepanchor"],
+		"circuit_vine": ["Wirevine", "Logicbriar", "Relaytendril"]
+	},
+	"creature_kind_words": {
+		"grazer": ["Duskmane", "Meadowback", "Softgrazer"],
+		"flitter": ["Glimmerwing", "Skitterfin", "Dartling"],
+		"stalker": ["Gloamstep", "Thornhide", "Nightstalker"],
+		"borer": ["Tunneltusk", "Mireborer", "Earthback"],
+		"mimic": ["Falsebriar", "Leafcoat", "Shapeshrub"],
+		"prowler": ["Rimeprowler", "Frostclaw", "Snowstalker"],
+		"brute": ["Stonehide", "Mossbrute", "Boulderbrow"],
+		"leviathan": ["Tidedrifter", "Cloudwhale", "Slowmountain"],
+		"sentinel": ["Ironwatch", "Cogwarden", "Rustsentry"],
+		"drone_hound": ["Sparkhound", "Wirehound", "Coilfang"],
+		"skitter": ["Dustskitter", "Quickmite", "Sandspeck"],
+		"shellback": ["Tideback", "Pearlback", "Reefshell"],
+		"wisp": ["Lumenwisp", "Sporelight", "Gloamwisp"],
+		"ram": ["Hornbreaker", "Basaltram", "Cragcharge"]
+	},
+	"biome_words": {
+		"verdant": "moss-green grasslands and shallow river valleys",
+		"jungle": "steaming canopies and giant mossy trunks",
+		"desert": "dune seas and wind-cut sandstone mesas",
+		"tundra": "pale steppe and frozen ridges",
+		"frozen": "blue glaciers and cracking ice sheets",
+		"volcanic": "basalt plains and slow rivers of fire",
+		"toxic": "acid pools and yellow spore fogs",
+		"fungal": "towering fungal spires and glowing silt",
+		"crystal": "geodes the size of hills and singing glass",
+		"barren": "grey regolith and ancient craters",
+		"ocean": "endless green water and drifting reed islands",
+		"stormlocked": "perpetual lightning and black cloud walls",
+		"machine": "rusted gantries and half-buried machinery"
+	},
+	"star_classes": {
+		"O": "O-type blue giant",
+		"B": "B-type blue-white giant",
+		"A": "A-type white star",
+		"F": "F-type yellow-white dwarf",
+		"G": "G-type yellow dwarf",
+		"K": "K-type orange dwarf",
+		"M": "M-type red dwarf",
+		"neutron": "neutron star",
+		"pulsar": "pulsar",
+		"red_giant": "red giant"
+	},
+	"star_colours": {
+		"O": "searing blue-white",
+		"B": "pale blue",
+		"A": "cold white",
+		"F": "warm ivory",
+		"G": "warm yellow",
+		"K": "soft orange",
+		"M": "dull red",
+		"neutron": "ghost-blue",
+		"pulsar": "cyan-white",
+		"red_giant": "ember red"
+	},
+	"star_temperatures": {
+		"O": 36000, "B": 21000, "A": 9200, "F": 6800, "G": 5800, "K": 4300, "M": 3100,
+		"neutron": 600000, "pulsar": 900000, "red_giant": 3400
+	},
+	"anomaly_class": {
+		"lens": "gravitational lens",
+		"quiet_pocket": "quiet pocket",
+		"cradle": "Lanternkeeper cradle",
+		"signal": "repeating beacon signal"
+	},
+	"anomaly_fragments": {
+		"lens": [
+			"light bends into slow rings around a hole that is not quite black",
+			"instruments disagree with each other the closer you get to its rim",
+			"a patient gravity well that tugs at hulls as if remembering them",
+			"stars behind it smear into perfect arcs",
+			"dust and debris circle it in an orbit too tidy to be natural"
+		],
+		"quiet_pocket": [
+			"a bubble where radio falls dead and the stars look dimmer",
+			"a region that swallows whispers, static and almost every signal",
+			"an absence shaped like a sphere, cold and utterly still",
+			"a pocket of silence where even the ship's own hum seems muted",
+			"a dark veil that no survey has ever crossed without losing contact"
+		],
+		"cradle": [
+			"golden rings turn around a dormant core that still remembers being lit",
+			"glyph stones hang in a slow orbit, warm to the scanner",
+			"a ring of Lanternkeeper making, waiting for someone to bring it a light",
+			"concentric golden bands around a sleeping engine older than the Compact",
+			"a cradle-shaped lattice of light that hums the same three notes"
+		],
+		"signal": [
+			"a beacon that repeats the same pattern every few seconds",
+			"a dish-like pulse turning in the dark, counting something unseen",
+			"a steady rhythm of light that does not belong to any known fleet",
+			"a looping transmission in a tongue older than every living species",
+			"a bright rotating spoke of energy that answers when questioned"
+		]
+	},
+	"poi_hides": {
+		"ruins": "Lanternkeeper inscriptions and a sliver of relic alloy",
+		"monolith": "a single standing glyph tuned to the local star",
+		"wreck": "salvage and a flight recorder with a final entry",
+		"ore_deposit": "a rich seam of ore worth a careful mining run",
+		"drone_nest": "dormant machines that wake when disturbed",
+		"pirate_base": "a cache of stolen cargo and a working transmitter",
+		"crystal_grove": "resonant crystals that store faint voices",
+		"geyser": "mineral-rich steam and steady geothermal heat"
+	},
+	"wreck_cargo": [
+		"sealed fuel cells and a crate of copper wire",
+		"a hull locker of ferrite plate and ration tins",
+		"a cargo hold half full of lumen crystal dust",
+		"survey instruments and a cracked flight recorder",
+		"medical stores, mostly intact",
+		"a locked strongbox giving off a faint warp-fuel glow",
+		"a cache of ammunition and one very old bottle"
+	],
+	"ruin_inscriptions": [
+		"WE KEPT THE LIGHTS SO NONE WOULD FLY BLIND",
+		"THE THREAD HOLDS WHILE ONE OF US REMEMBERS",
+		"WHEN THE QUIET CAME WE LIT THE LAST LANTERNS",
+		"MANY LIGHTS, ONE LOOM, NO STAR ALONE",
+		"DO NOT WAKE WHAT SLEEPS BETWEEN THE STARS",
+		"HERE A KEEPER WAITED AND THE WAITING WAS LONG",
+		"WHAT THE DARK PUT OUT, A HAND MAY LIGHT AGAIN"
+	],
+	"behaviour": {
+		"passive": ["placid, grazing", "calm, herd-minded", "gentle, slow to startle"],
+		"skittish": ["skittish, quick to flee", "nervous, nocturnal", "flighty, easily startled"],
+		"defensive": ["territorial, slow to anger", "defensive, warns before it charges", "guarded, stands its ground"],
+		"predator": ["stalk-and-ambush hunter", "territorial, hunts in pairs", "patient, hunts by sound and warmth"]
+	},
+	"hints": [
+		"Follow the signal",
+		"Follow the signal"
+	],
+	"kinds": {
+		"planet": {
+			"fragments": [
+				"broad plains of {biome_word}",
+				"shallow seas that shine like hammered tin",
+				"a single continent wrapped around its equator",
+				"long canyons that whistle when the wind turns",
+				"mountain ranges capped with glassy frost",
+				"migrating cloud bands that never quite break",
+				"a chain of pale salt flats cracking in the sun",
+				"an ocean of slow, luminous plankton",
+				"rolling highlands stitched with river deltas",
+				"crusted lava basins gone quiet with age"
+			],
+			"openers": [
+				"{name} is a {biome} world shaped by {frag}.",
+				"From orbit, {name} shows {frag}.",
+				"{name} turns slowly beneath a {biome} sky, all {frag}.",
+				"Survey records list {name} as a {biome} world, marked by {frag}.",
+				"{name} rolls on with {frag}, indifferent to visitors."
+			],
+			"closers": [
+				"Old charts mark it as a waypoint for Lanternkeeper lantern-ships.",
+				"Between storms the horizon is said to ring like a struck bell.",
+				"Nothing on its surface suggests anyone ever stayed long.",
+				"Pilots who land here speak of a stillness that listens back.",
+				"Its nights are bright enough to read by."
+			]
+		},
+		"moon": {
+			"fragments": [
+				"a scarred companion of its parent world",
+				"a pale disc pitted with ancient impacts",
+				"a frozen sliver locked in a slow orbit",
+				"a dusty pearl swinging around its giant"
+			],
+			"openers": [
+				"{name} is {frag}, a small body bound to {planet}.",
+				"{name} keeps its orbit around {planet}, {frag}.",
+				"Little more than {frag}, {name} circles {planet} in silence.",
+				"{name} hangs beside {planet} as {frag}."
+			],
+			"closers": [
+				"Landing lights from the parent world reflect faintly off its dust.",
+				"Its far side hides a crater no survey has named.",
+				"The small gravity makes every footstep feel like a beginning.",
+				"Tidal kneading keeps a thin warmth beneath its crust."
+			]
+		},
+		"star": {
+			"fragments": [
+				"a steady furnace of hydrogen",
+				"a restless sphere of burning plasma",
+				"an old light with a slow heartbeat",
+				"a fierce point of gravity held in equilibrium",
+				"a star that has outlived most of its neighbours"
+			],
+			"openers": [
+				"Deep scan of {name} star: {star_class}, {star_frag}, burning at roughly {temp} K.",
+				"Deep scan of {name} star: {star_class}, {star_frag}.",
+				"{name} burns as {star_class}, {star_frag}.",
+				"At the heart of {name} turns {star_class}, {star_frag}."
+			],
+			"closers": [
+				"Its corona is hot enough to cook a careless hull.",
+				"The Lanternkeepers once hung a lattice of mirrors above it.",
+				"Flares strip the outer planets of their atmospheres every few years.",
+				"Every route through this system is measured from its light."
+			]
+		},
+		"station": {
+			"fragments": [
+				"a busy ring of welded habitat decks",
+				"a lattice of docking arms and lit windows",
+				"a drifting market hub with a spinning hab ring",
+				"a fortified anchorage bristling with antennae",
+				"a quiet waystation with a single long approach lane"
+			],
+			"openers": [
+				"{name} is {frag}, held by the {faction}.",
+				"{name} hangs in the dark as {frag}, flying {faction} colours.",
+				"Traffic logs describe {name} as {frag} run by the {faction}.",
+				"{name} stands watch over the lanes, {frag}."
+			],
+			"closers": [
+				"Its docking clamps have not been repainted since the Loom failed.",
+				"Somewhere inside, a bar serves drinks to pilots who will not say where they are going.",
+				"Dock hands say the station is older than the flag flying over it.",
+				"Its beacon spells out the same greeting on every frequency."
+			]
+		},
+		"wreck": {
+			"fragments": [
+				"split cleanly along its spine",
+				"gutted by fire and left tumbling",
+				"folded around a missing thruster mount",
+				"stripped down to its ribs",
+				"frozen with its hatches still sealed"
+			],
+			"openers": [
+				"{name} drifts here, {frag}, a hulk that once carried a crew.",
+				"The derelict logged as {name} turns slowly, {frag}.",
+				"{name} lies derelict, {frag}, its transponder long silent.",
+				"Salvagers know {name} as a {class} wreck, {frag}."
+			],
+			"closers": [
+				"Its black box may still hold a final entry.",
+				"Cargo scans pick up something sealed in the aft hold.",
+				"No distress call was ever recorded from this spot.",
+				"The hull bears scorch marks that match no known weapon."
+			]
+		},
+		"anomaly": {
+			"fragments": [
+				"it does not behave like anything in the survey catalogs",
+				"it predates every chart of this region",
+				"ships keep their distance and log it anyway",
+				"it answers a scan with a faint echo of its own",
+				"its origin remains stubbornly unexplained"
+			],
+			"openers": [
+				"{name} is a {anomaly} drifting in the dark: {frag}.",
+				"Scans classify {name} as a {anomaly}, though {frag}.",
+				"{name} registers as a {anomaly}; {anomaly_frag}.",
+				"{name}: a {anomaly} where {anomaly_frag}."
+			],
+			"closers": [
+				"The Lanternkeepers left their mark here, or something wearing it.",
+				"Instruments recover clean data only for a few seconds at a time.",
+				"Long-range arrays flagged it decades before anyone came close.",
+				"Whatever it is, the Quiet has not yet touched it."
+			]
+		},
+		"ship": {
+			"fragments": [
+				"a {class} hull with running lights still hot",
+				"a {class} on a patrol or errand of its own",
+				"a {class} with its transponder squawking a faction code",
+				"a {class} that holds its heading like it owns the lane"
+			],
+			"openers": [
+				"Scan resolves {frag}, flying {faction} colours.",
+				"Vessel profile: {frag}. Registry tags it as {faction}.",
+				"The contact resolves into {frag}, a {faction} craft.",
+				"{name} is {frag}, operating under the {faction} banner."
+			],
+			"closers": [
+				"Threat assessment: {threat}.",
+				"Hull integrity reads {hull}%. Weapons remain powered.",
+				"It has not noticed the scan yet.",
+				"Crew count unknown; the hull is warm."
+			]
+		},
+		"asteroid": {
+			"fragments": [
+				"a loose raft of ore-bearing rock",
+				"a tumbling cloud of iron and silicate shards",
+				"a slow collision of broken planet crust",
+				"a gritty field of rock and old ice"
+			],
+			"openers": [
+				"{name} spreads across the dark as {frag}.",
+				"Navigation charts mark {name}, {frag} of interest to miners.",
+				"{name} is {frag}, dense enough to trouble careless pilots.",
+				"{name} drifts as {frag} with rich veins showing."
+			],
+			"closers": [
+				"Prospectors have scratched claim markers into the largest rocks.",
+				"The field shifts slightly with every passing gravity well.",
+				"Old drill scars suggest someone mined here and left in a hurry.",
+				"Dust around the field glitters with metal flakes."
+			]
+		},
+		"flora": {
+			"fragments": [
+				"a hardy growth that follows the light across the ground",
+				"a soft-stemmed species that stores water against long dry spells",
+				"a strange bloom whose colour deepens at dusk",
+				"a creeping specimen that roots wherever it touches",
+				"a patient organism that closes itself against the wind"
+			],
+			"openers": [
+				"{name} is {frag}, native to the {biome} biome of {planet}.",
+				"On {planet}, {name} grows as {frag}.",
+				"The {biome} world {planet} hosts {name}, {frag}.",
+				"{name} spreads across {planet} as {frag}."
+			],
+			"closers": [
+				"Scavengers prize it for its chemistry.",
+				"Its spores are said to taste faintly of copper.",
+				"It is among the few things that thrive during the local storms.",
+				"Try not to touch it without gloves."
+			]
+		},
+		"creature": {
+			"fragments": [
+				"a {behaviour} creature of the {biome} lowlands",
+				"a {behaviour} animal with a distinctive silhouette",
+				"a {behaviour} native that keeps to the quieter ground",
+				"a {behaviour} species with a low, whistling call"
+			],
+			"openers": [
+				"{name} is {frag}, found on {planet}.",
+				"Survey notes describe {name} as {frag} on {planet}.",
+				"{name} roams the {biome} of {planet}, {frag}.",
+				"On {planet}, {name} is {frag}."
+			],
+			"closers": [
+				"Its hide is prized for its toughness.",
+				"It is most active when the local star is low.",
+				"Crews on the ground are advised to keep their distance.",
+				"Something in its blood makes it taste foul to predators."
+			]
+		},
+		"mineral": {
+			"fragments": [
+				"a seam of crystal and metal threaded through the crust",
+				"a glinting vein exposed by erosion",
+				"a dense concentration of ore-bearing rock",
+				"a mineral pocket rich enough to justify a drill"
+			],
+			"openers": [
+				"{name} on {planet}: {frag}.",
+				"This {name} outcrop on {planet} is {frag}.",
+				"Scans identify {name}, {frag} in the {biome} crust of {planet}.",
+				"On {planet}, {name} forms as {frag}."
+			],
+			"closers": [
+				"Miners call this one easy to find and easier to spend.",
+				"It takes a sturdy drill to break out cleanly.",
+				"Refiners pay well for a clean sample.",
+				"The surrounding rock is softer than the vein itself."
+			]
+		},
+		"poi": {
+			"fragments": [
+				"half-buried under drifting soil",
+				"worn smooth by centuries of weather",
+				"still humming with a faint, patient resonance",
+				"marked by glyphs no living species claims"
+			],
+			"openers": [
+				"{name}, {frag}, stands on {planet}.",
+				"This site on {planet} is recorded as {name}: {frag}.",
+				"{name} on {planet} lies {frag}.",
+				"Scans resolve {name} on {planet}, {frag}."
+			],
+			"closers": [
+				"The Lanternkeepers were here; their marks remain sharp.",
+				"Something buried beneath it still glows when scanned.",
+				"Local legends warn against digging after dark.",
+				"It has the shape of a place that was important once."
+			]
+		},
+		"generic": {
+			"fragments": [
+				"an unusual reading with no ready explanation",
+				"a thing worth a second look",
+				"a curiosity logged for later study",
+				"a small mystery in a galaxy full of them"
+			],
+			"openers": [
+				"{name} is {frag}.",
+				"Survey log: {name}, {frag}.",
+				"{name} records as {frag}.",
+				"{name} appears to be {frag}."
+			],
+			"closers": [
+				"Further study is recommended.",
+				"Archivists will want a copy of this entry.",
+				"It is not on any chart you have seen.",
+				"Someone, somewhere, kept a record of it."
+			]
+		}
+	}
+}
