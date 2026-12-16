@@ -159,9 +159,9 @@ class WarpFxView extends Control:
 			_len.append(rng.randf_range(18.0, 120.0))
 			_wid.append(rng.randf_range(1.2, 3.4))
 			var tint := rng.randf()
-			var r := 0.72 + 0.28 * tint
-			var g := 0.84 + 0.14 * tint
-			var b := 1.0
+			var r := 1.0
+			var g := 0.68 + 0.26 * tint
+			var b := 0.34 + 0.46 * tint
 			_cr.append(r)
 			_cg.append(g)
 			_cb.append(b)
@@ -201,31 +201,31 @@ class WarpFxView extends Control:
 		var hs := sz.y
 		var ctr := Vector2(ws * 0.5, hs * 0.5)
 		var t := clampf(_elapsed / _duration, 0.0, 1.0)
-		var font := ThemeDB.fallback_font
+		var font := UiTheme.font(false)
 
 		# --- entry: darkening, accelerating radial streaks, bright core -------------------------
 		if t < 0.60:
 			var pre := clampf(t / 0.46, 0.0, 1.0)
 			var dim := smoothstep(0.0, 0.42, pre) * 0.84
-			draw_rect(Rect2(0.0, 0.0, ws, hs), Color(0.007, 0.011, 0.038, dim))
+			draw_rect(Rect2(0.0, 0.0, ws, hs), Color(0.045, 0.032, 0.020, dim))
 			# soft blue tunnel haze
 			for k in 4:
 				var rr := 110.0 + 160.0 * float(k) * (0.5 + pre)
-				draw_circle(ctr, rr, Color(0.30, 0.50, 1.0, 0.028 * pre))
+				draw_circle(ctr, rr, Color(1.0, 0.702, 0.278, 0.030 * pre))
 			_draw_streaks(ctr, ws, hs, pre * pre, 1.7, 0.34 + 0.66 * pre)
 			var core_r := 18.0 + 150.0 * pre * pre
-			draw_circle(ctr, core_r, Color(0.55, 0.75, 1.0, 0.10 + 0.22 * pre))
-			draw_circle(ctr, core_r * 0.36, Color(0.92, 0.97, 1.0, 0.35 + 0.45 * pre))
+			draw_circle(ctr, core_r, Color(1.0, 0.72, 0.34, 0.10 + 0.22 * pre))
+			draw_circle(ctr, core_r * 0.36, Color(1.0, 0.95, 0.84, 0.35 + 0.45 * pre))
 			if pre > 0.08 and pre < 0.96:
 				var ta := clampf((pre - 0.08) * 4.0, 0.0, 1.0) * (1.0 - smoothstep(0.82, 0.97, pre))
-				_draw_text_centered(font, "ENTERING WARP", hs * 0.86, 20, Color(0.62, 0.80, 1.0, 0.8 * ta), ws)
+				_draw_text_centered(font, "ENTERING WARP", hs * 0.86, 20, Color(1.0, 0.82, 0.54, 0.85 * ta), ws)
 
 		# --- midpoint white flash --------------------------------------------------------------
 		if t > 0.34 and t < 0.64:
 			var f := 1.0 - absf((t - 0.47) / 0.14)
 			if f > 0.0:
 				var a := clampf(f, 0.0, 1.0)
-				draw_rect(Rect2(0.0, 0.0, ws, hs), Color(0.84, 0.92, 1.0, a))
+				draw_rect(Rect2(0.0, 0.0, ws, hs), Color(1.0, 0.94, 0.82, a))
 				if a > 0.55:
 					draw_rect(Rect2(0.0, 0.0, ws, hs), Color(1.0, 1.0, 1.0, (a - 0.55) * 1.2))
 
@@ -234,11 +234,11 @@ class WarpFxView extends Control:
 			var post := clampf((t - 0.5) / 0.5, 0.0, 1.0)
 			var veil := 0.95 * (1.0 - smoothstep(0.74, 1.0, post))
 			if veil > 0.002:
-				draw_rect(Rect2(0.0, 0.0, ws, hs), Color(0.008, 0.013, 0.042, veil))
+				draw_rect(Rect2(0.0, 0.0, ws, hs), Color(0.045, 0.032, 0.020, veil))
 			var exit_fade := clampf(1.0 - post * 2.2, 0.0, 1.0)
 			if exit_fade > 0.01:
 				_draw_streaks(ctr, ws, hs, 0.35 + post * 0.55, 1.9, 0.65 * exit_fade)
-				draw_circle(ctr, 140.0 * exit_fade, Color(0.6, 0.8, 1.0, 0.35 * exit_fade))
+				draw_circle(ctr, 140.0 * exit_fade, Color(1.0, 0.72, 0.34, 0.30 * exit_fade))
 
 			var card_a := smoothstep(0.02, 0.15, post) * (1.0 - smoothstep(0.76, 0.96, post))
 			if card_a > 0.005:
@@ -247,10 +247,10 @@ class WarpFxView extends Control:
 				# accent rules either side of the title
 				var rule_y := ctr.y - 8.0
 				var half := line_w * 0.5
-				var rule_col := Color(0.24, 0.86, 0.80, 0.7 * card_a)
+				var rule_col := Color(1.0, 0.702, 0.278, 0.70 * card_a)
 				draw_line(Vector2(ctr.x - half, rule_y), Vector2(ctr.x - half + 120.0, rule_y), rule_col, 2.0, true)
 				draw_line(Vector2(ctr.x + half - 120.0, rule_y), Vector2(ctr.x + half, rule_y), rule_col, 2.0, true)
-				_draw_text_centered(font, "WARP COMPLETE", ctr.y - 58.0, 18, Color(0.52, 0.86, 0.84, 0.85 * card_a), ws)
-				_draw_text_centered(font, title, ctr.y + 30.0, FONT_FALLBACK_SIZE, Color(0.93, 0.98, 1.0, card_a), ws)
-				_draw_text_centered(font, _subtitle, ctr.y + 78.0, 24, Color(0.62, 0.84, 0.94, 0.9 * card_a), ws)
-				draw_line(Vector2(ctr.x - 90.0, ctr.y + 104.0), Vector2(ctr.x + 90.0, ctr.y + 104.0), Color(0.24, 0.86, 0.80, 0.55 * card_a), 2.0, true)
+				_draw_text_centered(font, "WARP COMPLETE", ctr.y - 58.0, 18, Color(1.0, 0.702, 0.278, 0.88 * card_a), ws)
+				_draw_text_centered(font, title, ctr.y + 30.0, FONT_FALLBACK_SIZE, Color(0.949, 0.918, 0.847, card_a), ws)
+				_draw_text_centered(font, _subtitle, ctr.y + 78.0, 24, Color(0.725, 0.671, 0.576, 0.92 * card_a), ws)
+				draw_line(Vector2(ctr.x - 90.0, ctr.y + 104.0), Vector2(ctr.x + 90.0, ctr.y + 104.0), Color(1.0, 0.702, 0.278, 0.55 * card_a), 2.0, true)

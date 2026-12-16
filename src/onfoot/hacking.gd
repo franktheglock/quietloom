@@ -141,8 +141,9 @@ static func classify_prop(prop: Dictionary, vessel: Vessel, own_vessel: Variant,
 			return {}
 
 ## Classifies an interior door as a hackable target, or {} when it is not one (exterior hatches,
-## dynamic dock tubes and broken doors are skipped).
-static func classify_door(door: Variant, key: String) -> Dictionary:
+## dynamic dock tubes, broken doors and doors on your own / friendly vessels are skipped).
+## Your own ship's doors simply auto-open as you walk up to them; hacking is only for other ships.
+static func classify_door(door: Variant, key: String, vessel: Vessel = null, own_vessel: Variant = null) -> Dictionary:
 	if door == null or not (door is Object) or not is_instance_valid(door):
 		return {}
 	var kind := str(door.get("kind"))
@@ -150,6 +151,11 @@ static func classify_door(door: Variant, key: String) -> Dictionary:
 		return {}
 	if bool(door.get("broken")):
 		return {}
+	if vessel != null:
+		if vessel.team == C.TEAM_PLAYER:
+			return {}
+		if own_vessel != null and is_instance_valid(own_vessel) and vessel == own_vessel:
+			return {}
 	return {"type": "door", "prompt": "Hold %s: Hack door" % key, "hold": true, "duration": TIME_DOOR, "door": door, "label": "Hacking door"}
 
 # --- applying a completed hack -----------------------------------------------------------------

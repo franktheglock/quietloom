@@ -796,11 +796,13 @@ func _test_emp_smoke(t: TestCtx) -> void:
 
 func _test_breach_charge(t: TestCtx) -> void:
 	var p := _player()
-	# --- breach charge destroys a door ---
-	var v := await _fresh_player_ship(t, _gallery_design())
+	# --- breach charge destroys a door (on a hostile ship: own-ship doors are friendly) ---
+	var v_own := await _fresh_player_ship(t, _gallery_design())
 	var ch := await _enter(t)
 	if ch == null:
 		return
+	var v := _spawn_vessel(_gallery_design(), Transform2D(0.0, Vector2(1500.0, 0.0)), C.TEAM_PIRATE)
+	await _clear_auto_crew(t, v)
 	var onfoot: OnFootPlayer = p.onfoot
 	var inter: ShipInterior = v.get_interior()
 	var door: Door = null
@@ -812,10 +814,10 @@ func _test_breach_charge(t: TestCtx) -> void:
 		return
 	await _place(t, ch, v, Vector2(170.0, 16.0))
 	onfoot.set_aim_override_world(v.to_global(Vector2(240.0, 16.0)))
-	# Let the door (which auto-opened when we stepped out of the cockpit) close again.
+	# Let the door settle closed (far enough from the door centre that auto-open does not hold it).
 	await t.step(60)
-	t.eq(door.open, false, "the door closes after the character walks away from it")
-	t.ok(p.prompt_text().find("Hack door") >= 0, "facing the door offers the hack prompt (got '%s')" % p.prompt_text())
+	t.eq(door.open, false, "the door stays closed while the character stands clear of it")
+	t.ok(p.prompt_text().find("Hack door") >= 0, "facing an enemy door offers the hack prompt (got '%s')" % p.prompt_text())
 	# A pirate a little behind us: 25 px from the door (inside the 30 px blast) but far enough not
 	# to keep the door open, and 6 px to the side of the player so the two bodies do not touch.
 	var pirate := _spawn_char(v, "pirate", Vector2(166.0, 22.0))
@@ -893,22 +895,39 @@ func _test_breach_charge(t: TestCtx) -> void:
 
 func _test_hacking(t: TestCtx) -> void:
 	var p := _player()
-	var v := await _fresh_player_ship(t, _gallery_design())
+	# Own-ship doors are never hacking targets: walking up to one simply opens it.
+	var own_v := await _fresh_player_ship(t, _gallery_design())
 	var ch := await _enter(t)
 	if ch == null:
 		return
-	var inter: ShipInterior = v.get_interior()
+	var own_inter: ShipInterior = own_v.get_interior()
+	var own_door: Door = null
+	for dr: Door in own_inter.doors:
+		if dr.kind == "door":
+			own_door = dr
+	if own_door == null:
+		t.ok(false, "gallery door missing")
+		return
+	await _place(t, ch, own_v, Vector2(184.0, 16.0))
+	ch.face_local(0.0)
+	await t.step(4)
+	t.ok(p.prompt_text().find("Hack door") < 0, "own-ship door never offers hacking (got '%s')" % p.prompt_text())
+	t.eq(bool(own_door.open), true, "own-ship unlocked door auto-opens for the player")
+	# Hacking doors is an enemy/other-ship interaction: board a hostile gallery and test there.
+	var ev := _spawn_vessel(_gallery_design(), Transform2D(0.0, Vector2(1500.0, 0.0)), C.TEAM_PIRATE)
+	await _clear_auto_crew(t, ev)
+	var inter: ShipInterior = ev.get_interior()
 	var door: Door = null
 	for dr: Door in inter.doors:
 		if dr.kind == "door":
 			door = dr
 	if door == null:
-		t.ok(false, "gallery door missing")
+		t.ok(false, "enemy gallery door missing")
 		return
-	await _place(t, ch, v, Vector2(172.0, 16.0))
+	await _place(t, ch, ev, Vector2(172.0, 16.0))
 	ch.face_local(0.0)
 	await t.step(2)
-	t.eq(p.prompt_text(), "Hold F: Hack door", "near a door the prompt is 'Hold F: Hack door'")
+	t.eq(p.prompt_text(), "Hold F: Hack door", "near an enemy door the prompt is 'Hold F: Hack door'")
 	t.eq(bool(door.locked), false, "door starts unlocked")
 	# Hold F for 1.2 s -> toggles the lock.
 	Input.action_press("interact")
@@ -941,7 +960,7 @@ func _test_hacking(t: TestCtx) -> void:
 	# Moving away cancels a hack in progress.
 	Input.action_press("interact")
 	await t.step(36)
-	ch.set_vessel(v, Vector2(120.0, 16.0))  # > 16 px from the door
+	ch.set_vessel(ev, Vector2(120.0, 16.0))  # > 16 px from the door
 	await t.step(30)
 	t.eq(p.hack_state().get("active", true), false, "moving away cancels the hack")
 	await t.step(50)

@@ -74,7 +74,7 @@ func _build_ui() -> void:
 	# Dim backdrop.
 	var dim := ColorRect.new()
 	dim.name = "Dim"
-	dim.color = Color(0.01, 0.018, 0.03, 0.72)
+	dim.color = UiTheme.DIM_OVERLAY
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
@@ -86,7 +86,7 @@ func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
 	_panel.custom_minimum_size = Vector2(PANEL_W, 0.0)
-	_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.030, 0.055, 0.080, 0.98), UiTheme.TEAL_SOFT, 12, 1))
+	_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
 	center.add_child(_panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 28)
@@ -106,7 +106,7 @@ func _build_ui() -> void:
 	gem.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	gem.color = UiTheme.AMBER
 	head_row.add_child(gem)
-	var head := UiTheme.make_label("NEW DISCOVERY LOGGED", 14, UiTheme.AMBER)
+	var head := UiTheme.make_section_label("NEW DISCOVERY LOGGED", 14, UiTheme.AMBER)
 	head_row.add_child(head)
 	var spacer_h := Control.new()
 	spacer_h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -114,7 +114,7 @@ func _build_ui() -> void:
 	var kind_l := UiTheme.make_label("SURVEY LOG", 12, UiTheme.TEXT_FAINT)
 	head_row.add_child(kind_l)
 	vbox.add_child(UiTheme.make_label("You discovered:", 17, UiTheme.TEXT_DIM))
-	var gen := UiTheme.make_label(generated_name, 30, UiTheme.TEAL)
+	var gen := UiTheme.make_label(generated_name, 30, UiTheme.AMBER)
 	gen.name = "GeneratedName"
 	gen.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gen.custom_minimum_size = Vector2(PANEL_W - 56.0, 0.0)
@@ -133,9 +133,9 @@ func _build_ui() -> void:
 	field.add_theme_font_size_override("font_size", 22)
 	field.add_theme_color_override("font_color", UiTheme.TEXT)
 	field.add_theme_color_override("font_placeholder_color", UiTheme.TEXT_FAINT)
-	field.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.02, 0.038, 0.058, 0.96), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.55), 1, 14.0, 8.0))
-	field.add_theme_stylebox_override("focus", UiTheme.button_style(Color(0.03, 0.055, 0.075, 0.98), UiTheme.TEAL, 2, 14.0, 8.0))
-	field.add_theme_stylebox_override("read_only", UiTheme.button_style(Color(0.02, 0.038, 0.058, 0.96), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.3), 1, 14.0, 8.0))
+	field.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.062, 0.050, 0.038, 0.96), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.55), 1, 14.0, 8.0))
+	field.add_theme_stylebox_override("focus", UiTheme.button_style(Color(0.085, 0.068, 0.050, 0.98), UiTheme.AMBER, 2, 14.0, 8.0))
+	field.add_theme_stylebox_override("read_only", UiTheme.button_style(Color(0.060, 0.048, 0.036, 0.92), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.3), 1, 14.0, 8.0))
 	field.text_changed.connect(_on_text_changed)
 	field.text_submitted.connect(_on_text_submitted)
 	field_row.add_child(field)

@@ -48,6 +48,10 @@ const UNKNOWN_TILE := "tile_unknown"
 const FALLBACK_INTERIOR_RECT := Rect2(0, 0, 8, 8)
 const FALLBACK_CHARACTER_RECT := Rect2(0, 0, 12, 12)
 
+## Large 4K painted backdrops are loaded lazily on first use so startup stays fast (the 4K PNGs
+## are several MB each; pixel-art atlases/icons are tiny and load immediately).
+const LAZY_TEXTURES: PackedStringArray = ["bg_nebula_a", "bg_nebula_b", "bg_nebula_c"]
+
 ## Regular textures baked into assets/generated/<name>.png.
 const TEXTURE_NAMES: PackedStringArray = [
 	"bg_stars_far", "bg_stars_near", "bg_nebula_a", "bg_nebula_b", "bg_nebula_c",
@@ -108,11 +112,20 @@ func register(tex_name: String, tex: Texture2D) -> void:
 	_tex[tex_name] = tex
 
 func has(tex_name: String) -> bool:
-	return _tex.has(tex_name)
+	if _tex.has(tex_name):
+		return true
+	if LAZY_TEXTURES.has(tex_name):
+		return ResourceLoader.exists(GEN_DIR + tex_name + ".png")
+	return false
 
 func tex(tex_name: String) -> Texture2D:
 	if _tex.has(tex_name):
 		return _tex[tex_name]
+	if LAZY_TEXTURES.has(tex_name):
+		var lazy: Texture2D = _load_tex(GEN_DIR + tex_name + ".png")
+		if lazy != null:
+			_tex[tex_name] = lazy
+			return lazy
 	return _fallback()
 
 func icon(icon_name: String) -> Texture2D:
@@ -212,6 +225,8 @@ func reload() -> void:
 func _load_all() -> void:
 	var t0: int = Time.get_ticks_usec()
 	for tex_name: String in TEXTURE_NAMES:
+		if LAZY_TEXTURES.has(tex_name):
+			continue
 		var t: Texture2D = _load_tex(GEN_DIR + tex_name + ".png")
 		if t != null:
 			_tex[tex_name] = t

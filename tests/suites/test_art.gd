@@ -226,7 +226,9 @@ func run(t: TestCtx) -> void:
 			t.ok(tx.get_width() > 0 and tx.get_height() > 0, "%s has a valid size" % tex_name)
 	var expect_sizes := {
 		"bg_stars_far": Vector2i(512, 512), "bg_stars_near": Vector2i(512, 512),
-		"bg_nebula_a": Vector2i(1024, 1024), "bg_nebula_b": Vector2i(1024, 1024), "bg_nebula_c": Vector2i(1024, 1024),
+		# Painted backdrop skies are baked at 4K (see tools/make_4k_textures.py); sprite/tile atlases
+		# intentionally stay at native pixel-art resolution for crisp nearest-neighbour rendering.
+		"bg_nebula_a": Vector2i(4096, 4096), "bg_nebula_b": Vector2i(4096, 4096), "bg_nebula_c": Vector2i(4096, 4096),
 		"fx_glow": Vector2i(64, 64), "fx_glow_hard": Vector2i(32, 32), "fx_ring": Vector2i(128, 128),
 		"fx_smoke": Vector2i(64, 64), "fx_spark": Vector2i(16, 16), "fx_plume": Vector2i(64, 32),
 		"fx_shield": Vector2i(128, 128), "fx_debris_0": Vector2i(16, 16), "fx_debris_1": Vector2i(16, 16),

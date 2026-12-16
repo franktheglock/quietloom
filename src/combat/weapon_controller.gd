@@ -279,7 +279,18 @@ func _physics_process(delta: float) -> void:
 		if aim_dir.length_squared() < 0.000001:
 			aim_dir = Vector2.RIGHT
 		aim_dir = aim_dir.normalized()
-		var muzzle: Vector2 = vessel.part_world_pos(uid)
+		var mount_pos: Vector2 = vessel.part_world_pos(uid)
+		# Player-piloted weapons track the mouse cursor like turrets (Settings: "Turrets follow
+		# cursor", on by default in play; headless/tests keep deterministic hull-facing fire).
+		var follow_v: Variant = Settings.get_value("pilot_turrets_follow_mouse") if Settings != null else null
+		var follow_mouse: bool = true if follow_v == null else bool(follow_v)
+		if follow_mouse and DisplayServer.get_name() != "headless" and Game.player != null and is_instance_valid(Game.player):
+			var pv: Variant = Game.player.get("vessel")
+			if pv == vessel and not bool(part.get("no_track", false)):
+				var to_mouse: Vector2 = Game.world_mouse() - mount_pos
+				if to_mouse.length_squared() > 25.0:
+					aim_dir = to_mouse.normalized()
+		var muzzle: Vector2 = mount_pos
 		var def_id: String = str(part.get("def", ""))
 		var psize: Vector2i = DB.part_size(def_id, part_rot)
 		var extent: float = float(psize.x) if (part_rot & 1) == 0 else float(psize.y)

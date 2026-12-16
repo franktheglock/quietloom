@@ -70,7 +70,7 @@ func _build() -> void:
 	panel.name = "Panel"
 	panel.custom_minimum_size = Vector2(580, 0)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 14, 1))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
 	center.add_child(panel)
 
 	var margin := MarginContainer.new()
@@ -86,10 +86,11 @@ func _build() -> void:
 	margin.add_child(_main_col)
 
 	# Header
-	var tag := UiTheme.make_label("QUIETLOOM  //  FLIGHT", 13, UiTheme.TEAL_SOFT)
+	var tag := UiTheme.make_label("■  QUIETLOOM  //  FLIGHT", 13, UiTheme.AMBER_DEEP)
 	_main_col.add_child(tag)
 
-	var title := UiTheme.make_label("PAUSED", 38, UiTheme.TEAL)
+	var title := UiTheme.make_label("PAUSED", 38, UiTheme.AMBER)
+	title.add_theme_font_override("font", UiTheme.font(true))
 	_main_col.add_child(title)
 
 	var ship_name := "No ship"
@@ -105,7 +106,7 @@ func _build() -> void:
 
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(0, 2)
-	rule.color = Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.28)
+	rule.color = Color(UiTheme.AMBER_DEEP.r, UiTheme.AMBER_DEEP.g, UiTheme.AMBER_DEEP.b, 0.45)
 	_main_col.add_child(rule)
 
 	var gap := Control.new()
@@ -140,9 +141,9 @@ func _build() -> void:
 
 	var quit_btn := UiTheme.make_button("Quit to Desktop")
 	quit_btn.name = "QuitButton"
-	quit_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.84, 1.0))
-	quit_btn.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.21, 0.075, 0.075, 0.96), Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.9), 1))
-	quit_btn.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.16, 0.05, 0.05, 0.98), UiTheme.RED, 2))
+	quit_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.82, 1.0))
+	quit_btn.add_theme_stylebox_override("hover", UiTheme.button_style(UiTheme.RED_DIM, Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.9), 1))
+	quit_btn.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.19, 0.06, 0.05, 0.98), UiTheme.RED, 2))
 	quit_btn.pressed.connect(_on_quit_pressed)
 	_main_col.add_child(quit_btn)
 
@@ -156,7 +157,7 @@ func _build() -> void:
 	_controls_panel = PanelContainer.new()
 	_controls_panel.name = "ControlsPanel"
 	_controls_panel.visible = false
-	_controls_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_DEEP, UiTheme.BORDER_SOFT, 8, 1))
+	_controls_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_DEEP, UiTheme.BORDER_SOFT, 1, 1))
 	_main_col.add_child(_controls_panel)
 
 	var cm := MarginContainer.new()
@@ -172,7 +173,7 @@ func _build() -> void:
 
 	var chead := HBoxContainer.new()
 	ccol.add_child(chead)
-	var clabel := UiTheme.make_label("CURRENT BINDINGS", 13, UiTheme.TEAL_SOFT)
+	var clabel := UiTheme.make_section_label("CURRENT BINDINGS", 13, UiTheme.AMBER)
 	clabel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	chead.add_child(clabel)
 	chead.add_child(UiTheme.make_label("rebindable in Settings", 12, UiTheme.TEXT_FAINT))
@@ -214,7 +215,7 @@ func _rebuild_bindings() -> void:
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		nm.clip_text = true
 		row.add_child(nm)
-		var key_lbl := UiTheme.make_label(Keys.label(action), 15, UiTheme.TEAL)
+		var key_lbl := UiTheme.make_label(Keys.label(action), 15, UiTheme.AMBER)
 		key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		key_lbl.custom_minimum_size = Vector2(110, 0)
 		row.add_child(key_lbl)

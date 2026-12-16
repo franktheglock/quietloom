@@ -302,6 +302,26 @@ func _open_logbook() -> bool:
 		return true
 	return ui.open("logbook") != null
 
+# --- progression feature gates ---------------------------------------------------------------
+
+## True when the tutorial/progression layer allows a feature. Without a tutorial manager
+## (arena sandbox, tests/tools) everything is allowed. Skipped/finished tutorials unlock all.
+func _feature_unlocked(feature: String) -> bool:
+	if not Game.has_meta("tutorial"):
+		return true
+	var t_v: Variant = Game.get_meta("tutorial")
+	if t_v == null or not is_instance_valid(t_v) or not (t_v as Object).has_method("feature_unlocked"):
+		return true
+	return bool((t_v as Object).call("feature_unlocked", feature))
+
+## Gate helper for input actions: returns true when allowed, otherwise explains why not.
+func _can_use(feature: String, label: String) -> bool:
+	if _feature_unlocked(feature):
+		return true
+	Ev.toast("%s unlocks later in the Guild onboarding." % label, "info")
+	Sfx.play("hack_fail", 0.35)
+	return false
+
 # --- vessel management ----------------------------------------------------------------------
 
 func _vessel_valid() -> bool:
@@ -909,6 +929,7 @@ func respawn() -> void:
 	if nv != null:
 		nv.pilot = self
 		_set_state(State.PILOT)
+		_clear_respawn_threats(nv)
 		var cam := Game.camera as CameraRig
 		if cam != null and is_instance_valid(cam):
 			cam.set_target(nv, _vessel_radius(nv))
@@ -918,11 +939,48 @@ func respawn() -> void:
 				var b_v: Variant = anchor.get("base", null)
 				if b_v is PlayerBase:
 					Ev.toast("Respawned at %s" % (b_v as PlayerBase).name, "good")
+		# A clear, calm respawn: tell the player what happened and where they are now.
+		var where := "the arena dock"
+		if anchor_ok:
+			where = str(anchor.get("name", "your outpost"))
+		elif galaxy_mode:
+			where = str(safe.get("name", "Meridian Station"))
+			if where == "":
+				where = "Meridian Station"
+		Ev.toast("Respawned at %s. Fresh ship, cargo lost; credits, blueprints and upgrades kept." % where, "good")
 	Ev.emit("player_respawned", {
 		"vessel": nv, "lost_ship_id": old_id, "lost_cargo": old_cargo,
 		"safe_station": safe, "galaxy_mode": galaxy_mode,
 		"base_id": str(anchor.get("base_id", "")) if anchor_ok else "",
 	})
+
+## Clears the battlefield around a respawned ship: every live hostile wave/fleet is removed,
+## active projectiles are wiped and the wave timers restart so the player wakes up safe.
+func _clear_respawn_threats(nv: Vessel) -> void:
+	if nv == null or not is_instance_valid(nv):
+		return
+	var dir_v: Variant = Game.director
+	if dir_v is AIDirector and is_instance_valid(dir_v):
+		(dir_v as AIDirector).clear_waves()
+	var fd_v: Variant = Game.get_meta("fleet_director") if Game.has_meta("fleet_director") else null
+	if fd_v != null and is_instance_valid(fd_v) and fd_v.has_method("reset"):
+		(fd_v as Object).call("reset")
+	if Game.projectiles != null and is_instance_valid(Game.projectiles) and Game.projectiles.has_method("clear"):
+		Game.projectiles.call("clear")
+	var tree := get_tree()
+	if tree == null:
+		return
+	var center := Targeting.center(nv)
+	for n_v: Node in tree.get_nodes_in_group("vessels"):
+		if not (n_v is Vessel) or not is_instance_valid(n_v) or n_v == nv:
+			continue
+		var ov: Vessel = n_v as Vessel
+		if ov.is_queued_for_deletion():
+			continue
+		if not C.hostile(ov.team, C.TEAM_PLAYER):
+			continue
+		if Targeting.center(ov).distance_to(center) <= 6000.0:
+			ov.queue_free()
 
 func _find_system_station(sys: StarSystem, station_id: int) -> Vessel:
 	if sys == null:
@@ -1208,7 +1266,7 @@ func _study_ruin_site(site: Dictionary) -> bool:
 func prompt_text() -> String:
 	if state == State.LANDED:
 		if _can_leave_landed_surface() or (_vessel_valid() and can_leave_cockpit()):
-			return "%s: Leave ship   ·   %s: Take off" % [Keys.label("interact"), Keys.label("land")]
+			return "%s: Leave ship   |   %s: Take off" % [Keys.label("interact"), Keys.label("land")]
 		return "%s: Take off" % Keys.label("land")
 	if state == State.ON_FOOT:
 		var term := _onfoot_station_terminal()
@@ -1225,13 +1283,13 @@ func prompt_text() -> String:
 			return ""
 		var key: String = Keys.label("interact")
 		if boarding.is_docking():
-			return "Docking…"
+			return "Docking..."
 		if boarding.has_candidate():
 			var cv: Vessel = boarding.candidate_vessel
 			if cv != null and _station_is_station(cv):
 				var ac := _station_access(cv)
 				if not bool(ac.get("dock_allowed", true)):
-					return "Docking refused — %s" % str(ac.get("reason", "hostile station"))
+					return "Docking refused - %s" % str(ac.get("reason", "hostile station"))
 			return "%s: Dock" % key
 		if _vessel_valid() and boarding.is_docked(vessel):
 			var st := _docked_station()
@@ -1239,21 +1297,25 @@ func prompt_text() -> String:
 				return "%s: Station services" % key
 			var wr := _docked_wreck()
 			if wr != null:
+				# Tapping F steps aboard your own ship so you can walk the dock tube into the
+				# derelict; scrapping it from the pilot seat is the explicit X action.
+				if can_leave_cockpit():
+					return "%s: Board wreck   |   %s: Scrap" % [key, Keys.label("cruise")]
 				return "%s: Scrap wreck" % key
+		# Claiming derelicts unlocks with the boarding chapter; before that F only scraps.
+		var can_claim := _feature_unlocked("board")
+		if _vessel_valid() and can_claim and not boarding.is_docked(vessel):
+			var claim := salvage_claim_candidate()
+			if claim != null:
+				var cname := str(claim.design.name) if claim.design != null else "derelict"
+				return "%s: Claim %s" % [key, cname]
 		if _vessel_valid():
 			var scrap := _scrap_target()
 			if scrap != null:
 				var wn := "wreck"
 				if scrap.design != null and scrap.design.name != "":
 					wn = scrap.design.name
-				if not boarding.is_docked(vessel) and salvage_claim_candidate() != null:
-					return "%s: Claim %s / Scrap" % [key, wn]
 				return "%s: Scrap %s" % [key, wn]
-		if _vessel_valid() and not boarding.is_docked(vessel):
-			var claim := salvage_claim_candidate()
-			if claim != null:
-				var cname := str(claim.design.name) if claim.design != null else "derelict"
-				return "%s: Claim %s" % [key, cname]
 		if _vessel_valid() and can_leave_cockpit():
 			return "%s: Leave cockpit" % key
 		return ""
@@ -1272,6 +1334,8 @@ func prompt_secondary_text() -> String:
 		if boarding.is_docking():
 			return ""
 		if not boarding.has_candidate() and boarding.is_docked(vessel):
+			if _docked_station() == null and _docked_wreck() != null:
+				return "Hold %s: Undock   |   %s: Scrap wreck" % [Keys.label("interact"), Keys.label("cruise")]
 			return "Hold %s: Undock" % Keys.label("interact")
 		if not boarding.has_candidate() and not boarding.is_docked(vessel) and _scrap_target() != null and can_leave_cockpit():
 			return "%s: Leave cockpit" % Keys.label("interact")
@@ -1306,7 +1370,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ke.pressed and not ke.echo:
 			if ke.keycode == KEY_K:
 				if is_inside_tree() and not get_tree().paused:
-					if open_decipher({}):
+					if _can_use("logbook", "Deciphering") and open_decipher({}):
 						if get_viewport() != null:
 							get_viewport().set_input_as_handled()
 						return
@@ -1361,13 +1425,14 @@ func _physics_process(delta: float) -> void:
 			if toggle_inventory():
 				return
 		if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
-			if _open_logbook():
+			if _can_use("logbook", "The logbook") and _open_logbook():
 				return
 		if Input.is_action_just_pressed("tactical") and Engine.get_physics_frames() > _map_block_frame:
-			if open_tactical_map() != null:
+			if _can_use("tactical", "The tactical map") and open_tactical_map() != null:
 				return
 		if Input.is_action_just_pressed("scan"):
-			_call_scanner_scan()
+			if _can_use("scan", "The scanner"):
+				_call_scanner_scan()
 		# Taking off with L while outside on the surface remote-seats the pilot and lifts off.
 		if Input.is_action_just_pressed("land") and onfoot != null and is_instance_valid(onfoot) and onfoot.is_surface_outside():
 			if board_surface_ship(true):
@@ -1380,13 +1445,14 @@ func _physics_process(delta: float) -> void:
 			if toggle_inventory():
 				return
 		if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
-			if _open_logbook():
+			if _can_use("logbook", "The logbook") and _open_logbook():
 				return
 		if Input.is_action_just_pressed("tactical") and Engine.get_physics_frames() > _map_block_frame:
-			if open_tactical_map() != null:
+			if _can_use("tactical", "The tactical map") and open_tactical_map() != null:
 				return
 		if Input.is_action_just_pressed("scan"):
-			_call_scanner_scan()
+			if _can_use("scan", "The scanner"):
+				_call_scanner_scan()
 		_update_landed(delta)
 		return
 	if state != State.PILOT:
@@ -1400,23 +1466,28 @@ func _physics_process(delta: float) -> void:
 		if toggle_inventory():
 			return
 	if Input.is_action_just_pressed("builder"):
-		_write_neutral()
-		open_builder()
+		if _can_use("builder", "The ship builder"):
+			_write_neutral()
+			open_builder()
 		return
 	if Input.is_action_just_pressed("map") and Engine.get_physics_frames() > _map_block_frame:
-		_write_neutral()
-		if open_galaxy_map() != null:
-			return
+		if _can_use("galaxy_map", "The galaxy map"):
+			_write_neutral()
+			if open_galaxy_map() != null:
+				return
 	if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
-		_write_neutral()
-		if _open_logbook():
-			return
+		if _can_use("logbook", "The logbook"):
+			_write_neutral()
+			if _open_logbook():
+				return
 	if Input.is_action_just_pressed("tactical") and Engine.get_physics_frames() > _map_block_frame:
-		_write_neutral()
-		if open_tactical_map() != null:
-			return
+		if _can_use("tactical", "The tactical map"):
+			_write_neutral()
+			if open_tactical_map() != null:
+				return
 	if Input.is_action_just_pressed("scan"):
-		_call_scanner_scan()
+		if _can_use("scan", "The scanner"):
+			_call_scanner_scan()
 	if _vessel_valid():
 		_write_pilot_controls(vessel)
 		_handle_pilot_interact(delta)
@@ -1452,6 +1523,14 @@ func _handle_pilot_interact(delta: float) -> void:
 			boarding.begin_dock(boarding.candidate_vessel, boarding.candidate)
 		return
 	if boarding.is_docked(vessel):
+		# X (cruise) scraps a docked wreck explicitly while F boards it.
+		if Input.is_action_just_pressed("cruise"):
+			var wr_x := _docked_wreck()
+			if wr_x != null:
+				_scrap_vessel(wr_x)
+				_f_hold_active = false
+				_f_consumed = true
+				return
 		if f_just and not _f_consumed:
 			_f_hold_active = true
 			_f_hold = 0.0
@@ -1470,12 +1549,10 @@ func _handle_pilot_interact(delta: float) -> void:
 					var st := _docked_station()
 					if st != null:
 						_open_station_services(st, "")
-					else:
+					elif not enter_on_foot():
 						var wr := _docked_wreck()
 						if wr != null:
 							_scrap_vessel(wr)
-						else:
-							enter_on_foot()
 				if f_up:
 					_f_consumed = false
 		elif f_up:

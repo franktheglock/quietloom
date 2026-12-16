@@ -64,6 +64,9 @@ var _cursor_hidden: bool = false
 var _slot_parts: Array = []        # slot index -> Array[Dictionary] {def, toggle}
 var _slot_scratch: Array = []      # reusable per-slot arrays
 var _target_state: Targeting.TargetState = null
+var _trail: SignalTrail = null
+var _redraw_t: float = 0.0
+const REDRAW_INTERVAL := 1.0 / 30.0   # immediate-mode HUD redraws at 30 Hz, not every render frame
 
 # On-foot detection indicator (fed by Ev "detection" {character, level, state[, by]}).
 var detection_level: float = 0.0
@@ -81,7 +84,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
-	_font = ThemeDB.fallback_font
+	_font = UiTheme.font(false)
 	_ensure_styles()
 	Ev.on(EV_TOAST, _on_toast)
 	Ev.on("detection", _on_detection)
@@ -89,10 +92,27 @@ func _ready() -> void:
 		_target_state = Targeting.TargetState.new()
 		_target_state.name = "TargetState"
 		add_child(_target_state)
-	var trail := SignalTrail.new()
-	trail.name = "SignalTrail"
-	add_child(trail)
-	trail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_trail = SignalTrail.new()
+	_trail.name = "SignalTrail"
+	add_child(_trail)
+	_trail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+## Progressive disclosure: widgets unlock with tutorial chapters. Without a tutorial manager
+## (arena sandbox, legacy tests/tools) everything is shown. Skipping/finishing the tutorial
+## unlocks all features too.
+func _feature(feature: String) -> bool:
+	if not Game.has_meta("tutorial"):
+		return true
+	var t_v: Variant = Game.get_meta("tutorial")
+	if t_v == null or not is_instance_valid(t_v) or not (t_v as Object).has_method("feature_unlocked"):
+		return true
+	return bool((t_v as Object).call("feature_unlocked", feature))
+
+func _tutorial_active() -> bool:
+	if not Game.has_meta("tutorial"):
+		return false
+	var t_v: Variant = Game.get_meta("tutorial")
+	return t_v != null and is_instance_valid(t_v)
 
 ## The player's targeting state node (Tab cycles hostile vessels in sensor range).
 func target_state() -> Targeting.TargetState:
@@ -119,14 +139,15 @@ func _ensure_styles() -> void:
 	if _styles_ready:
 		return
 	_styles_ready = true
-	_panel_style = UiTheme.panel_style(UiTheme.BG_PANEL, UiTheme.BORDER, 8, 1)
-	_hint_style = UiTheme.panel_style(Color(0.027, 0.047, 0.066, 0.66), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.22), 7, 1)
-	_slot_style = UiTheme.panel_style(UiTheme.BG_SLOT, Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.26), 6, 1)
-	_slot_active_style = UiTheme.panel_style(UiTheme.BG_SLOT_ACTIVE, UiTheme.BORDER_STRONG, 6, 2)
-	_slot_pressed_style = UiTheme.panel_style(Color(0.08, 0.26, 0.25, 0.95), UiTheme.TEAL, 6, 2)
-	_toast_style = UiTheme.panel_style(Color(0.03, 0.055, 0.075, 0.88), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.5), 6, 1)
-	_prompt_style = UiTheme.panel_style(Color(0.035, 0.075, 0.09, 0.92), UiTheme.TEAL, 8, 2)
-	_prompt_alt_style = UiTheme.panel_style(Color(0.027, 0.047, 0.066, 0.80), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.4), 6, 1)
+	# Warm stamped-instrument panels matching UiTheme's salvager datapad palette.
+	_panel_style = UiTheme.panel_style(UiTheme.BG_PANEL, UiTheme.BORDER, 1, 1)
+	_hint_style = UiTheme.panel_style(Color(UiTheme.BG_PANEL.r, UiTheme.BG_PANEL.g, UiTheme.BG_PANEL.b, 0.68), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.24), 1, 1)
+	_slot_style = UiTheme.panel_style(UiTheme.BG_SLOT, Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.28), 1, 1)
+	_slot_active_style = UiTheme.panel_style(UiTheme.BG_SLOT_ACTIVE, UiTheme.BORDER_STRONG, 1, 2)
+	_slot_pressed_style = UiTheme.panel_style(Color(0.36, 0.25, 0.10, 0.96), UiTheme.AMBER, 1, 2)
+	_toast_style = UiTheme.panel_style(Color(UiTheme.BG_DEEP.r, UiTheme.BG_DEEP.g, UiTheme.BG_DEEP.b, 0.90), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.45), 1, 1)
+	_prompt_style = UiTheme.panel_style(Color(0.105, 0.083, 0.055, 0.94), UiTheme.AMBER, 1, 2)
+	_prompt_alt_style = UiTheme.panel_style(Color(UiTheme.BG_PANEL.r, UiTheme.BG_PANEL.g, UiTheme.BG_PANEL.b, 0.82), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.42), 1, 1)
 
 # --- events / public helpers ----------------------------------------------------------------
 
@@ -151,6 +172,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo and ke.physical_keycode == KEY_H:
+			# While the guide layer is active it owns H (controls reference overlay).
+			if _tutorial_active():
+				return
 			if is_inside_tree() and not get_tree().paused:
 				toggle_hint()
 				if get_viewport() != null:
@@ -171,7 +195,12 @@ func _process(delta: float) -> void:
 		speed = 0.0
 	_tick_detection(delta)
 	_update_os_cursor(v)
-	queue_redraw()
+	if _trail != null and is_instance_valid(_trail):
+		_trail.visible = _feature("signal_trail")
+	_redraw_t -= delta
+	if _redraw_t <= 0.0:
+		_redraw_t = REDRAW_INTERVAL
+		queue_redraw()
 
 func _update_os_cursor(v: Vessel) -> void:
 	if DisplayServer.get_name() == "headless":
@@ -304,7 +333,7 @@ func _hull_fraction(v: Vessel) -> float:
 func _draw() -> void:
 	_ensure_styles()
 	if _font == null:
-		_font = ThemeDB.fallback_font
+		_font = UiTheme.font(false)
 	# The death screen covers the play area: keep only the toast stack behind it.
 	if Game.player != null and is_instance_valid(Game.player):
 		var st_v: Variant = Game.player.get("state")
@@ -328,7 +357,8 @@ func _draw() -> void:
 			_draw_speed(v)
 			_draw_bindings(v)
 	_draw_supplies(v)
-	_draw_economy()
+	if _feature("economy_hud"):
+		_draw_economy()
 	_draw_paim_banner()
 	_draw_prompt()
 	_draw_hint()
@@ -338,12 +368,17 @@ func _draw() -> void:
 		_draw_cursor()
 	elif v != null:
 		var tgt := current_target()
-		_draw_target_bracket(v, tgt)
+		if _feature("targeting"):
+			_draw_target_bracket(v, tgt)
 		_draw_cursor()
-		_draw_target_panel(v, tgt)
-		_draw_radar(v, tgt)
-	_draw_fleet_summary(on_foot)
-	_draw_scan()
+		if _feature("targeting"):
+			_draw_target_panel(v, tgt)
+		if _feature("radar"):
+			_draw_radar(v, tgt)
+	if _feature("fleet"):
+		_draw_fleet_summary(on_foot)
+	if _feature("scan"):
+		_draw_scan()
 
 func _draw_status(v: Vessel) -> void:
 	var rect := Rect2(MARGIN, size.y - MARGIN - STATUS_H, STATUS_W, STATUS_H)
@@ -480,7 +515,7 @@ func _draw_segmented_bar(rect: Rect2, frac: float, color: Color, segments: int) 
 			draw_rect(Rect2(sx, rect.position.y, sw * part, rect.size.y), color, true)
 
 func _draw_speed(v: Vessel) -> void:
-	var hint_h := _hint_height()
+	var hint_h := 0.0 if _tutorial_active() else _hint_height()
 	var panel_y := size.y - MARGIN - hint_h - 12.0 - SPEED_H
 	var rect := Rect2(size.x - MARGIN - SPEED_W, panel_y, SPEED_W, SPEED_H)
 	draw_style_box(_panel_style, rect)
@@ -578,15 +613,23 @@ func binding_icon(def_id: String) -> Dictionary:
 	return {"tex": tex, "src": src, "is_part_art": tex != null}
 
 func _draw_bindings(v: Vessel) -> void:
-	var n := C.BIND_SLOTS
 	_collect_binding_slots(v)
-
-	var total_w := float(n) * SLOT_W + float(n - 1) * SLOT_GAP
+	# Before the builder chapter only the keys that are actually bound are shown: a single pulse
+	# laser slot instead of twelve empty boxes cluttering the bottom of a new player's screen.
+	var compact := not _feature("builder")
+	var indices: Array[int] = []
+	for i in C.BIND_SLOTS:
+		if not compact or not (_slot_scratch[i] as Array).is_empty():
+			indices.append(i)
+	if indices.is_empty():
+		return
+	var total_w := float(indices.size()) * SLOT_W + float(indices.size() - 1) * SLOT_GAP
 	var x0 := (size.x - total_w) * 0.5
 	var y0 := size.y - MARGIN - SLOT_H
-	for i in n:
+	for order in indices.size():
+		var i: int = indices[order]
 		var action: String = str(Keys.SLOT_ACTIONS[i])
-		var sx := x0 + float(i) * (SLOT_W + SLOT_GAP)
+		var sx := x0 + float(order) * (SLOT_W + SLOT_GAP)
 		var r := Rect2(sx, y0, SLOT_W, SLOT_H)
 		var parts: Array = _slot_scratch[i]
 		var has_parts := not parts.is_empty()
@@ -604,27 +647,25 @@ func _draw_bindings(v: Vessel) -> void:
 		draw_style_box(sb, r)
 
 		var key_text := Keys.label(action)
-		var key_col := UiTheme.TEAL if has_parts else UiTheme.TEXT_FAINT
+		var key_col := UiTheme.AMBER if has_parts else UiTheme.TEXT_FAINT
 		if active or pressed:
-			key_col = Color(0.9, 1.0, 0.99, 1.0)
+			key_col = Color(1.0, 0.95, 0.84, 1.0)
 		_text_center(sx + SLOT_W * 0.5, y0 + 20.0, key_text, 15, key_col)
 
 		if has_parts:
 			var first: Dictionary = parts[0]
 			var def_id := str(first.get("def", ""))
-			# Bound slots show the part's own art crop from the baked part atlas (no per-part
-			# UI icons exist for most parts; the atlas crop matches the builder palette).
 			var icon: Dictionary = binding_icon(def_id)
 			var icon_tex: Texture2D = icon.get("tex", null)
 			var icon_src: Rect2 = icon.get("src", Rect2(0, 0, 32, 32))
 			if icon_tex != null:
 				var isz := Vector2(30.0, 30.0)
 				var icon_dst := Rect2(sx + (SLOT_W - isz.x) * 0.5, y0 + 25.0, isz.x, isz.y)
-				var tint := Color(1, 1, 1, 1) if (active or pressed) else Color(0.94, 0.97, 1.0, 0.96)
+				var tint := Color(1, 1, 1, 1) if (active or pressed) else Color(1.0, 0.96, 0.9, 0.96)
 				draw_texture_rect_region(icon_tex, icon_dst, icon_src, tint)
 			else:
 				var short := UiTheme.short_part_name(def_id)
-				var txt_col := Color(0.92, 1.0, 0.99, 1.0) if (active or pressed) else UiTheme.TEXT
+				var txt_col := Color(1.0, 0.97, 0.9, 1.0) if (active or pressed) else UiTheme.TEXT
 				_text_center(sx + SLOT_W * 0.5, y0 + 48.0, short, 12, txt_col)
 			if parts.size() > 1:
 				var extra := "+%d" % (parts.size() - 1)
@@ -636,6 +677,10 @@ func _hint_height() -> float:
 	return 4.0 * HINT_LINE_H + 18.0
 
 func _draw_hint() -> void:
+	# The NPC tutorial/guide layer provides one contextual hint line and a full Controls overlay
+	# on H, so the old 4-line static cheat sheet is hidden during guided play.
+	if _tutorial_active():
+		return
 	if not show_hint:
 		return
 	var h := _hint_height()
@@ -707,8 +752,8 @@ func _draw_toasts() -> void:
 		var h := text_h + 18.0
 		var slide := (1.0 - t.slide_in()) * 34.0
 		var r := Rect2(x + slide, y, TOAST_W, h)
-		_toast_style.bg_color = Color(0.03, 0.055, 0.075, 0.88 * a)
-		_toast_style.border_color = Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.5 * a)
+		_toast_style.bg_color = Color(UiTheme.BG_DEEP.r, UiTheme.BG_DEEP.g, UiTheme.BG_DEEP.b, 0.90 * a)
+		_toast_style.border_color = Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.42 * a)
 		draw_style_box(_toast_style, r)
 		draw_rect(Rect2(r.position.x + 3.0, r.position.y + 6.0, 4.0, h - 12.0), Color(col.r, col.g, col.b, a), true)
 		draw_multiline_string(_font, Vector2(r.position.x + 18.0, r.position.y + 9.0 + float(TOAST_FONT)), t.text, HORIZONTAL_ALIGNMENT_LEFT, text_w, TOAST_FONT, 3, Color(UiTheme.TEXT.r, UiTheme.TEXT.g, UiTheme.TEXT.b, a))
@@ -849,6 +894,8 @@ func _draw_target_bracket(v: Vessel, t: Vessel) -> void:
 			draw_colored_polygon(PackedVector2Array([tip, base + perp * 5.0, base - perp * 5.0]), c)
 
 func _draw_target_panel(v: Vessel, t: Vessel) -> void:
+	if not _feature("targeting"):
+		return
 	if t == null or not is_instance_valid(t) or t.design == null:
 		return
 	var rect := Rect2(MARGIN, MARGIN, TARGET_W, TARGET_H)
@@ -901,6 +948,8 @@ func _draw_target_panel(v: Vessel, t: Vessel) -> void:
 ## Compact fleet roster line (owned ships / drones) + tactical map key hint. Drawn above the
 ## bottom-left status panel so it never overlaps existing HUD elements.
 func _draw_fleet_summary(on_foot: bool) -> void:
+	if not _feature("fleet"):
+		return
 	var fleet_now: FleetManager = FleetManager.current()
 	if fleet_now == null:
 		return
@@ -916,7 +965,7 @@ func _draw_fleet_summary(on_foot: bool) -> void:
 	if ships + drones <= 0:
 		return
 	if _font == null:
-		_font = ThemeDB.fallback_font
+		_font = UiTheme.font(false)
 		if _hint_style == null:
 			_ensure_styles()
 	var text := "FLEET  %d %s · %d %s · %d crew    [%s] Tactical" % [ships, "ship" if ships == 1 else "ships", drones, "drone" if drones == 1 else "drones", crew_n, Keys.label("tactical")]
@@ -931,6 +980,8 @@ func _draw_fleet_summary(on_foot: bool) -> void:
 	_text_left(Vector2(rect.position.x + 12.0, rect.position.y + 18.0), text, 13, UiTheme.TEAL)
 
 func _draw_radar(v: Vessel, tgt: Vessel) -> void:
+	if not _feature("radar"):
+		return
 	var center := Vector2(MARGIN + RADAR_R + 4.0, MARGIN + TARGET_H + 14.0 + RADAR_R + 4.0)
 	var r := RADAR_R
 	draw_circle(center, r + 8.0, Color(UiTheme.BG_PANEL.r, UiTheme.BG_PANEL.g, UiTheme.BG_PANEL.b, 0.84))
@@ -1270,16 +1321,18 @@ func _draw_supplies(v: Vessel) -> void:
 	var parts: Array[String] = []
 	if v != null and is_instance_valid(v):
 		parts.append("CARGO %d/%d" % [v.cargo_used(), v.cargo_cap()])
-	parts.append("BANK %d cr" % inv.total_value())
-	parts.append("%s: Inventory" % Keys.label("inventory"))
-	var text := "   ·   ".join(parts)
-	var tw: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
-	var rect := Rect2(MARGIN, MARGIN, tw + 28.0, 30.0)
+	parts.append("%d cr" % inv.credits)
+	parts.append("[%s]" % Keys.label("inventory"))
+	var text := "  ·  ".join(parts)
+	var tw: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
+	var rect := Rect2(MARGIN, MARGIN, tw + 24.0, 26.0)
 	draw_style_box(_hint_style, rect)
-	_text_left(Vector2(rect.position.x + 14.0, rect.position.y + 20.0), text, 13, UiTheme.TEXT_DIM)
+	_text_left(Vector2(rect.position.x + 12.0, rect.position.y + 18.0), text, 12, UiTheme.TEXT_DIM)
 
 ## Mission tracker + credits + faction standing panel (bottom-left above the status panel).
 func _draw_economy() -> void:
+	if not _feature("economy_hud"):
+		return
 	if Game.player == null or not is_instance_valid(Game.player):
 		return
 	var main_n := Game.main
@@ -1379,6 +1432,17 @@ func _draw_mining(ofp: OnFootPlayer) -> void:
 		draw_rect(Rect2(rect.position.x + 14.0, rect.position.y + 26.0, (rw - 28.0) * prog, 8.0), UiTheme.AMBER, true)
 
 func _draw_detection(ofp: OnFootPlayer) -> void:
+	# Nobody is watching you aboard your own ship or out on a planet surface: only show the
+	# stealth eye when it actually matters (hostile ship / detection active).
+	if not _feature("combat_hud"):
+		return
+	if detection_level <= 0.01 and detection_state == "unaware":
+		var ch_d := ofp.character if (ofp.character != null and is_instance_valid(ofp.character)) else null
+		if ch_d == null or ch_d.vessel == null:
+			return
+		var own_v: Variant = Game.player.get("vessel") if (Game.player != null and is_instance_valid(Game.player)) else null
+		if own_v != null and ch_d.vessel == own_v:
+			return
 	var cx: float = size.x * 0.5
 	var cy: float = MARGIN + 34.0
 	var r := DETECT_R

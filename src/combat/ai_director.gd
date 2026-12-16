@@ -248,6 +248,16 @@ func active_wave_count() -> int:
 func next_wave_strength() -> int:
 	return clampi(base_strength + int(floor(float(waves_spawned) / float(maxi(growth_every, 1)))), 1, max_strength)
 
+## Removes every live hostile wave vessel and restarts the calm countdown (used on respawn so a
+## dead player never wakes up in the middle of the fight that killed them).
+func clear_waves() -> void:
+	for v: Vessel in _owned:
+		if is_instance_valid(v) and not v.is_queued_for_deletion():
+			v.queue_free()
+	_owned.clear()
+	_waves.clear()
+	wave_timer = first_wave_delay
+
 # --- tick -----------------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:

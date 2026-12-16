@@ -32,8 +32,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_font = ThemeDB.fallback_font
-	_panel_style = UiTheme.panel_style(Color(0.025, 0.045, 0.065, 0.74), Color(0.24, 0.86, 0.80, 0.24), 8, 1)
+	_font = UiTheme.font(false)
+	_panel_style = UiTheme.panel_style(Color(0.090, 0.075, 0.059, 0.80), Color(1.0, 0.702, 0.278, 0.32), 1, 1)
 	Ev.on("story", _on_story)
 	Ev.on("discoveries_loaded", _on_changed)
 	Ev.on("warp", _on_changed)
@@ -128,9 +128,9 @@ static func _galaxy_of() -> Galaxy:
 
 func _draw() -> void:
 	if _font == null:
-		_font = ThemeDB.fallback_font
+		_font = UiTheme.font(false)
 	if _panel_style == null:
-		_panel_style = UiTheme.panel_style(Color(0.025, 0.045, 0.065, 0.74), Color(0.24, 0.86, 0.80, 0.24), 8, 1)
+		_panel_style = UiTheme.panel_style(Color(0.090, 0.075, 0.059, 0.80), Color(1.0, 0.702, 0.278, 0.32), 1, 1)
 	if Game.player != null and is_instance_valid(Game.player) and Game.player is Player:
 		var st := (Game.player as Player).state
 		if st == Player.State.DEAD or st == Player.State.WARPING:
@@ -189,9 +189,9 @@ func _draw() -> void:
 	var head := "SIGNAL %d/%d" % [(done if completed else mini(done + 1, total)), total]
 	var head_w := _font.get_string_size(head, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
 	draw_string(_font, Vector2(tx, panel.position.y + 22.0), head, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.AMBER)
-	draw_string(_font, Vector2(tx + head_w + 10.0, panel.position.y + 22.0), "·  " + title, HORIZONTAL_ALIGNMENT_LEFT, tw - head_w - 14.0, 14, Color(0.90, 0.97, 0.98, 1.0))
+	draw_string(_font, Vector2(tx + head_w + 10.0, panel.position.y + 22.0), "·  " + title, HORIZONTAL_ALIGNMENT_LEFT, tw - head_w - 14.0, 14, UiTheme.TEXT)
 	var line2 := hint_line + "  ·  %.1f ly" % dist
-	draw_string(_font, Vector2(tx, panel.position.y + 42.0), line2, HORIZONTAL_ALIGNMENT_LEFT, tw, 13, Color(0.62, 0.73, 0.79, 1.0))
+	draw_string(_font, Vector2(tx, panel.position.y + 42.0), line2, HORIZONTAL_ALIGNMENT_LEFT, tw, 13, UiTheme.TEXT_DIM)
 
 func _diamond(c: Vector2, r: float, col: Color) -> void:
 	var pts := PackedVector2Array([c + Vector2(0.0, -r), c + Vector2(r, 0.0), c + Vector2(0.0, r), c + Vector2(-r, 0.0), c + Vector2(0.0, -r)])
@@ -229,6 +229,6 @@ static func draw_map_overlay(canvas: CanvasItem, to_screen: Callable, galaxy: Ga
 		var from_v: Variant = to_screen.call(galaxy.systems[current_sid].get("pos", Vector2.ZERO))
 		if from_v is Vector2:
 			canvas.draw_dashed_line(from_v as Vector2, sp, Color(col.r, col.g, col.b, 0.30), 1.4, 7.0)
-	var font := ThemeDB.fallback_font
+	var font := UiTheme.font(false)
 	if font != null:
 		canvas.draw_string(font, sp + Vector2(-48.0, -r - 18.0), "SIGNAL", HORIZONTAL_ALIGNMENT_CENTER, 96.0, 12, Color(col.r, col.g, col.b, 0.95))

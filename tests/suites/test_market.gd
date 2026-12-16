@@ -554,7 +554,9 @@ func _test_main_integration(t: TestCtx) -> void:
 			await t.step(1)
 			var target := player._scrap_target()
 			t.ok(target == wreck, "player finds the derelict wreck in scrap range")
-			t.ok(player.prompt_text().find("Scrap") >= 0, "pilot prompt offers to scrap the wreck ('%s')" % player.prompt_text())
+			# Near an unowned derelict F claims it (single clear action); scrapping is explicit
+			# via X while docked or the direct _scrap_vessel path tested below.
+			t.ok(player.prompt_text().find("Claim") >= 0 or player.prompt_text().find("Scrap") >= 0, "pilot prompt offers to claim/scrap the wreck ('%s')" % player.prompt_text())
 			var ok_scrap := player._scrap_vessel(wreck)
 			t.eq(ok_scrap, true, "player scraps the wreck")
 			t.eq(wsys.wrecks.has(wreck), false, "scrapped wreck is removed from the system")
@@ -619,7 +621,7 @@ func _test_main_integration(t: TestCtx) -> void:
 	t.eq(rep.rep("meridian"), 0, "new_game resets reputation")
 	t.eq(language.learned_count("lanternkeepers"), 0, "new_game resets learned words")
 	t.eq(missions.active_count(), 0, "new_game clears active missions")
-	t.eq(inv.credits, 0, "new_game resets the Inventory bank/credits")
+	t.eq(inv.credits, 150, "new_game resets the Inventory to the small starter purse (150 cr)")
 	t.ok(services.last_safe_station().is_empty(), "new_game clears the last safe station")
 	t.eq((Game.player as Player).system_id, 0, "new_game returns the player to the home system")
 	await _cleanup_main(t)

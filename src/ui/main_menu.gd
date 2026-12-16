@@ -77,14 +77,14 @@ func _draw() -> void:
 	var sz := size
 	if sz.x < 10.0 or sz.y < 10.0:
 		return
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.012, 0.020, 0.040, 1.0))
-	# soft vertical gradient bands
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.035, 0.026, 0.020, 1.0))
+	# soft vertical gradient bands (warm ink horizon)
 	for i in 12:
 		var t := float(i) / 11.0
-		draw_rect(Rect2(0.0, sz.y * t, sz.x, sz.y / 11.0 + 1.0), Color(0.02 + 0.025 * (1.0 - t), 0.035 + 0.02 * (1.0 - t), 0.075 + 0.03 * (1.0 - t), 0.5))
+		draw_rect(Rect2(0.0, sz.y * t, sz.x, sz.y / 11.0 + 1.0), Color(0.045 + 0.035 * (1.0 - t), 0.032 + 0.022 * (1.0 - t), 0.024 + 0.014 * (1.0 - t), 0.5))
 	var gs := Vector2(sz.x * 0.74, sz.y * 0.46)
 	for k in 7:
-		draw_circle(gs, 330.0 - float(k) * 42.0, Color(0.24, 0.82, 0.78, 0.012 + 0.006 * float(k)))
+		draw_circle(gs, 330.0 - float(k) * 42.0, Color(0.95, 0.62, 0.24, 0.012 + 0.006 * float(k)))
 	# the Quiet: violet vortex on the right horizon
 	var qp := Vector2(sz.x * 0.86, sz.y * 0.30)
 	for k2 in 9:
@@ -98,17 +98,17 @@ func _draw() -> void:
 		var p := Vector2(rng.randf() * sz.x, rng.randf() * sz.y)
 		var r := rng.randf_range(0.6, 1.8)
 		var a := rng.randf_range(0.18, 0.70)
-		var tint := [Color(0.8, 0.9, 1.0), Color(1.0, 0.9, 0.75), Color(0.7, 0.95, 0.95)][rng.randi_range(0, 2)] as Color
+		var tint := [Color(1.0, 0.93, 0.80), Color(1.0, 0.82, 0.62), Color(0.92, 0.86, 0.74)][rng.randi_range(0, 2)] as Color
 		draw_circle(p, r, Color(tint.r, tint.g, tint.b, a))
-	# dormant Loom thread lines: faint teal/gold arcs
+	# dormant Loom thread lines: faint amber/bone arcs
 	for i3 in 5:
 		var t3 := float(i3) / 4.0
 		var a0 := -0.55 + t3 * 0.85
 		var rad := sz.y * (0.9 + t3 * 0.55)
-		draw_arc(Vector2(-sz.x * 0.05, sz.y * 0.95), rad, a0, a0 + 0.55, 48, Color(0.24, 0.86, 0.80, 0.055), 1.2, true)
-		draw_arc(Vector2(-sz.x * 0.05, sz.y * 0.95), rad + 10.0, a0 + 0.05, a0 + 0.5, 48, Color(1.0, 0.78, 0.42, 0.04), 1.0, true)
+		draw_arc(Vector2(-sz.x * 0.05, sz.y * 0.95), rad, a0, a0 + 0.55, 48, Color(1.0, 0.702, 0.278, 0.055), 1.2, true)
+		draw_arc(Vector2(-sz.x * 0.05, sz.y * 0.95), rad + 10.0, a0 + 0.05, a0 + 0.5, 48, Color(0.949, 0.918, 0.847, 0.04), 1.0, true)
 	# bottom vignette
-	draw_rect(Rect2(0.0, sz.y * 0.86, sz.x, sz.y * 0.14), Color(0.005, 0.008, 0.016, 0.55))
+	draw_rect(Rect2(0.0, sz.y * 0.86, sz.x, sz.y * 0.14), Color(0.020, 0.014, 0.010, 0.62))
 
 func _build() -> void:
 	if _built:
@@ -126,14 +126,15 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 10)
 	center.add_child(col)
 
-	var tag := UiTheme.make_label("A QUIET GALAXY REMEMBERS", 15, UiTheme.TEAL_SOFT)
+	var tag := UiTheme.make_label("■  A QUIET GALAXY REMEMBERS  ■", 14, UiTheme.AMBER_DEEP)
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(tag)
 
-	var title := UiTheme.make_label("QUIETLOOM", 86, Color(0.88, 0.97, 1.0, 0.98))
+	var title := UiTheme.make_label("QUIETLOOM", 86, UiTheme.TEXT)
 	title.name = "Title"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_color_override("font_shadow_color", Color(0.24, 0.86, 0.80, 0.30))
+	title.add_theme_font_override("font", UiTheme.font(true))
+	title.add_theme_color_override("font_shadow_color", Color(0.91, 0.58, 0.18, 0.42))
 	title.add_theme_constant_override("shadow_offset_x", 0)
 	title.add_theme_constant_override("shadow_offset_y", 4)
 	col.add_child(title)
@@ -202,9 +203,9 @@ func _build() -> void:
 
 	var quit_btn := UiTheme.make_button("Quit to Desktop")
 	quit_btn.name = "QuitButton"
-	quit_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.84, 1.0))
-	quit_btn.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.21, 0.075, 0.075, 0.96), Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.9), 1))
-	quit_btn.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.16, 0.05, 0.05, 0.98), UiTheme.RED, 2))
+	quit_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.82, 1.0))
+	quit_btn.add_theme_stylebox_override("hover", UiTheme.button_style(UiTheme.RED_DIM, Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.9), 1))
+	quit_btn.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.19, 0.06, 0.05, 0.98), UiTheme.RED, 2))
 	quit_btn.pressed.connect(func() -> void: get_tree().quit())
 	_main_panel.add_child(quit_btn)
 
@@ -218,7 +219,7 @@ func _build() -> void:
 	_slots_panel = PanelContainer.new()
 	_slots_panel.name = "SlotsPanel"
 	_slots_panel.visible = false
-	_slots_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 10, 1))
+	_slots_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_DEEP, UiTheme.BORDER, 1, 1))
 	_main_panel.add_child(_slots_panel)
 	var sm := MarginContainer.new()
 	sm.add_theme_constant_override("margin_left", 16)

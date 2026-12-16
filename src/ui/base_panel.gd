@@ -238,7 +238,7 @@ func _mk_label(text: String, font_size: int = 14, color: Color = UiTheme.TEXT) -
 
 func _build_ui() -> void:
 	var backdrop := ColorRect.new()
-	backdrop.color = Color(0.008, 0.014, 0.026, 0.78)
+	backdrop.color = UiTheme.DIM_OVERLAY
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
@@ -250,7 +250,7 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override("margin_bottom", 26)
 	add_child(margin)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.024, 0.043, 0.062, 0.95), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.6), 12, 1))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
 	margin.add_child(panel)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)
@@ -259,7 +259,7 @@ func _build_ui() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	root.add_child(header)
-	_title_label = _mk_label("OUTPOST MANAGEMENT", 24, UiTheme.TEAL)
+	_title_label = _mk_label("OUTPOST MANAGEMENT", 24, UiTheme.AMBER)
 	header.add_child(_title_label)
 	_name_edit = LineEdit.new()
 	_name_edit.name = "NameEdit"
@@ -269,8 +269,8 @@ func _build_ui() -> void:
 	_name_edit.add_theme_font_size_override("font_size", 16)
 	_name_edit.add_theme_color_override("font_color", UiTheme.TEXT)
 	_name_edit.add_theme_color_override("font_placeholder_color", UiTheme.TEXT_FAINT)
-	_name_edit.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.018, 0.032, 0.050, 0.96), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.50), 1, 12.0, 6.0))
-	_name_edit.add_theme_stylebox_override("focus", UiTheme.button_style(Color(0.024, 0.045, 0.062, 0.98), UiTheme.TEAL, 2, 12.0, 6.0))
+	_name_edit.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.062, 0.050, 0.038, 0.96), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.50), 1, 12.0, 6.0))
+	_name_edit.add_theme_stylebox_override("focus", UiTheme.button_style(Color(0.085, 0.068, 0.050, 0.98), UiTheme.AMBER, 2, 12.0, 6.0))
 	header.add_child(_name_edit)
 	_rename_btn = _mk_button("Rename")
 	_rename_btn.pressed.connect(_on_rename_pressed)
@@ -289,7 +289,7 @@ func _build_ui() -> void:
 	_palette_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_palette_panel.add_theme_constant_override("separation", 8)
 	body.add_child(_palette_panel)
-	var pal_title := _mk_label("BUILD PALETTE", 16, UiTheme.TEAL)
+	var pal_title := _mk_label("BUILD PALETTE", 16, UiTheme.AMBER)
 	_palette_panel.add_child(pal_title)
 	var pal_hint := _mk_label("Pick a module, then click the ground to place it.  RMB picks a module up.  B / Esc leaves build mode.", 12, UiTheme.TEXT_DIM)
 	pal_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -310,7 +310,7 @@ func _build_ui() -> void:
 	mgmt.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mgmt.add_theme_constant_override("separation", 6)
 	body.add_child(mgmt)
-	mgmt.add_child(_mk_label("POWER", 16, UiTheme.TEAL))
+	mgmt.add_child(_mk_label("POWER", 16, UiTheme.AMBER))
 	_power_label = _mk_label("No outpost", 14, UiTheme.TEXT)
 	mgmt.add_child(_power_label)
 	_power_bar = ProgressBar.new()
@@ -318,14 +318,14 @@ func _build_ui() -> void:
 	_power_bar.show_percentage = false
 	_power_bar.max_value = 1.0
 	_power_bar.step = 0.001
-	_power_bar.add_theme_stylebox_override("background", UiTheme.panel_style(UiTheme.BG_TRACK, Color(1, 1, 1, 0.06), 3, 1))
-	_power_bar.add_theme_stylebox_override("fill", UiTheme.panel_style(UiTheme.TEAL, Color(0, 0, 0, 0), 3, 0))
+	_power_bar.add_theme_stylebox_override("background", UiTheme.panel_style(UiTheme.BG_TRACK, Color(0.95, 0.86, 0.70, 0.10), 0, 1))
+	_power_bar.add_theme_stylebox_override("fill", UiTheme.panel_style(UiTheme.TEAL, Color(0, 0, 0, 0), 0, 0))
 	mgmt.add_child(_power_bar)
 	_shield_label = _mk_label("Shield: none", 13, UiTheme.TEXT_DIM)
 	mgmt.add_child(_shield_label)
 	_storage_label = _mk_label("Storage: 0 / 0", 13, UiTheme.TEXT_DIM)
 	mgmt.add_child(_storage_label)
-	mgmt.add_child(_mk_label("MODULES", 16, UiTheme.TEAL))
+	mgmt.add_child(_mk_label("MODULES", 16, UiTheme.AMBER))
 	var mod_scroll := ScrollContainer.new()
 	mod_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mod_scroll.custom_minimum_size = Vector2(0, 170)
@@ -345,7 +345,7 @@ func _build_ui() -> void:
 	stor.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stor.add_theme_constant_override("separation", 6)
 	body.add_child(stor)
-	stor.add_child(_mk_label("STORAGE  ·  BANK ↔ BASE", 16, UiTheme.TEAL))
+	stor.add_child(_mk_label("STORAGE  ·  BANK ↔ BASE", 16, UiTheme.AMBER))
 	var stor_hint := _mk_label("Use + buttons to move resources from your Inventory bank into the base; - withdraws them.", 12, UiTheme.TEXT_DIM)
 	stor_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stor.add_child(stor_hint)
@@ -393,8 +393,8 @@ func _refresh_palette() -> void:
 		var prefix := "▶ " if pid2 == selected_part else "   "
 		btn.text = "%s%s   [%s]" % [prefix, name, cost_txt]
 		if pid2 == selected_part:
-			btn.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.065, 0.22, 0.215, 0.96), UiTheme.TEAL, 2, 12.0, 6.0))
-			btn.add_theme_color_override("font_color", Color(0.94, 1.0, 0.99, 1.0))
+			btn.add_theme_stylebox_override("normal", UiTheme.button_style(UiTheme.AMBER_DIM, UiTheme.AMBER, 2, 12.0, 6.0))
+			btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.84, 1.0))
 		else:
 			btn.remove_theme_stylebox_override("normal")
 			btn.add_theme_color_override("font_color", UiTheme.TEXT)
@@ -421,7 +421,7 @@ func _refresh_info(base: PlayerBase) -> void:
 		bar_frac = clampf(ratio, 0.0, 1.0)
 	_power_bar.value = bar_frac
 	var fill_col := UiTheme.TEAL if ratio >= 0.999 else UiTheme.AMBER
-	_power_bar.add_theme_stylebox_override("fill", UiTheme.panel_style(fill_col, Color(0, 0, 0, 0), 3, 0))
+	_power_bar.add_theme_stylebox_override("fill", UiTheme.panel_style(fill_col, Color(0, 0, 0, 0), 0, 0))
 	var has_proj := base.has_module_id("shield_projector")
 	if has_proj or base.shield > 0.0:
 		_shield_label.text = "SHIELD   %.0f / %.0f" % [base.shield, BaseDefense.SHIELD_CAP]
@@ -447,7 +447,7 @@ func _refresh_modules(base: PlayerBase) -> void:
 		var id := str(m.get("id", ""))
 		var d: Dictionary = BaseBuild.def(id)
 		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.035, 0.060, 0.080, 0.86), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.24), 7, 1))
+		row.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.114, 0.092, 0.067, 0.86), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.26), 1, 1))
 		_module_box.add_child(row)
 		var wrap := VBoxContainer.new()
 		wrap.add_theme_constant_override("separation", 4)
@@ -595,7 +595,7 @@ func _refresh_storage(base: PlayerBase) -> void:
 		parts.sort()
 		buffers.append("%s (%d/%d): %s" % [BaseBuild.part_name(str(m2.get("id", ""))), used, cap, ", ".join(parts)])
 	if not buffers.is_empty():
-		_storage_box.add_child(_mk_label("MODULE BUFFERS", 13, UiTheme.TEAL))
+		_storage_box.add_child(_mk_label("MODULE BUFFERS", 13, UiTheme.AMBER))
 		for line: String in buffers:
 			var bl := _mk_label(line, 12, UiTheme.TEXT_DIM)
 			bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

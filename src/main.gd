@@ -31,7 +31,12 @@ const SCREENS: Dictionary = {
 
 const DEFAULT_ARENA := "default"
 const DEFAULT_GALAXY_SEED := Galaxy.DEFAULT_SEED
-const STARTING_WARP_FUEL := 4
+const STARTING_WARP_FUEL := 2
+## Fresh-save economy: a small purse and a starter kit, not a debug war chest.
+const STARTER_CREDITS := 150
+const STARTER_KIT: Dictionary = {
+	"ferrite_plate": 4, "glass": 2, "copper_wire": 1, "medkit": 1, "oxygen_can": 1,
+}
 const TEST_RUNNER_SCENE := "res://tests/run.tscn"
 
 var world_viewport: SubViewport
@@ -79,6 +84,8 @@ var _audio_loops_on: Dictionary = {}
 
 func _ready() -> void:
 	Game.main = self
+	# Creative/sandbox cheats are opt-in via the command line only (off by default).
+	Game.mode = C.GAME_CREATIVE if OS.get_cmdline_user_args().has("--creative") else C.GAME_NORMAL
 	var arena_arg := _parse_arena_arg()
 	if forced_mode == "galaxy":
 		arena_arg = ""
@@ -253,16 +260,18 @@ func _build() -> void:
 	# spawning is off for the empty sandbox and in headless runs (tests drive it explicitly).
 	var director := AIDirector.new()
 	director.name = "AIDirector"
-	var ambient := arena_variant != "empty" and DisplayServer.get_name() != "headless"
-	director.auto_waves = ambient
-	director.ambient_traders = ambient
+	# In galaxy play ambient hostiles stay OFF until the player has reached the combat chapter
+	# and is in a genuinely dangerous system; the home system is always calm.
+	var arena_ambient := arena_variant != "empty" and DisplayServer.get_name() != "headless"
+	director.auto_waves = arena_ambient if not is_galaxy else false
+	director.ambient_traders = arena_ambient if not is_galaxy else false
 	world_node.add_child(director)
 	Game.director = director
 
 	# Enemy fleets: carrier + escorts + drones, boarding parties, paced waves and far despawn.
 	var fdir := FleetDirector.new()
 	fdir.name = "FleetDirector"
-	fdir.auto_waves = ambient
+	fdir.auto_waves = arena_ambient if not is_galaxy else false
 	world_node.add_child(fdir)
 	fleet_director = fdir
 	Game.set_meta("fleet_director", fdir)
@@ -324,6 +333,9 @@ func _build() -> void:
 	Inventory.set_active(inventory)
 	Game.set("inventory", inventory)
 	Game.set_meta("inventory", inventory)
+	# Fresh boot starts with the small starter purse/kit; loading a save overwrites it with the
+	# saved inventory payload, and new_game() re-applies it below.
+	_apply_starter_state()
 	Ev.on("docked", Callable(inventory, "on_docked"))
 	# Fleet: owned ships/drones/mothership roster, orders, crew and save provider "fleet".
 	fleet = FleetManager.new()
@@ -417,29 +429,83 @@ func open_main_menu() -> void:
 		return
 	Game.ui.open("main_menu")
 
+var _ambient_sync_t: float = 0.0
+
 func _physics_process(delta: float) -> void:
 	if missions != null and not get_tree().paused:
 		missions.update(delta)
+	# Re-evaluate ambient threat permissions a couple of times per second (chapter progress,
+	# warping between systems of different danger, reputation truce).
+	_ambient_sync_t -= delta
+	if _ambient_sync_t <= 0.0:
+		_ambient_sync_t = 0.5
+		_sync_ambient_directors()
+
+## True when the tutorial/progression layer has unlocked a feature. Before the tutorial manager
+## exists (tests, tools) advanced ambient threats are treated as locked in galaxy play.
+func _tutorial_feature(feature: String) -> bool:
+	if not Game.has_meta("tutorial"):
+		return false
+	var t_v: Variant = Game.get_meta("tutorial")
+	if t_v == null or not is_instance_valid(t_v) or not (t_v as Object).has_method("feature_unlocked"):
+		return false
+	return bool((t_v as Object).call("feature_unlocked", feature))
+
+func _system_danger() -> float:
+	if system != null and is_instance_valid(system) and system.details is Dictionary:
+		return float((system.details as Dictionary).get("danger", 0.0))
+	return 0.0
+
+## Ambient hostile waves: arena keeps its legacy sandbox behaviour; galaxy play requires the
+## tutorial to have unlocked ambient threats (combat chapter) AND a dangerous system, and never
+## during a pirate truce. Home/danger-0 systems are always calm.
+func _ambient_waves_allowed(kind: String = "pirates") -> bool:
+	if not is_galaxy:
+		return arena_variant != "empty" and DisplayServer.get_name() != "headless"
+	if DisplayServer.get_name() == "headless":
+		return false
+	if _system_danger() <= 0.0:
+		return false
+	if reputation != null and reputation.pirate_truce():
+		return false
+	var feature := "ambient_threats" if kind == "pirates" else "ambient_fleets"
+	return _tutorial_feature(feature)
+
+func _sync_ambient_directors() -> void:
+	if Game.director != null and is_instance_valid(Game.director):
+		var director := Game.director as AIDirector
+		if director != null:
+			var want_p := _ambient_waves_allowed("pirates")
+			if director.auto_waves != want_p:
+				director.auto_waves = want_p
+				if want_p and director.wave_timer <= 0.0:
+					director.wave_timer = director.first_wave_delay
+			if is_galaxy:
+				var want_t := DisplayServer.get_name() != "headless" and _tutorial_feature("ambient_traders")
+				director.ambient_traders = want_t
+	if fleet_director != null and is_instance_valid(fleet_director):
+		var want_f := _ambient_waves_allowed("fleets")
+		if fleet_director.auto_waves != want_f:
+			fleet_director.auto_waves = want_f
+			if want_f and fleet_director.wave_timer <= 0.0:
+				fleet_director.wave_timer = fleet_director.first_wave_delay
+
+## Applies the fixed fresh-save start: 150 credits, a small starter kit, no unlocked tier-2+
+## blueprints and no debug money/items (the old test/soak state is gone).
+func _apply_starter_state() -> void:
+	if inventory == null or not is_instance_valid(inventory):
+		return
+	inventory.load_data({})
+	inventory.credits = STARTER_CREDITS
+	for rid_v: Variant in STARTER_KIT:
+		inventory.add(str(rid_v), int(STARTER_KIT[rid_v]))
 
 func _on_reputation_changed(_data: Dictionary) -> void:
 	_apply_reputation_effects()
 
-## Applies reputation thresholds to the encounter director (Rust Choir truce stops ambient pirate
-## wave spawns) and updates the last-safe / mission hooks.
+## Applies reputation/progression thresholds to the encounter and fleet directors.
 func _apply_reputation_effects() -> void:
-	if Game.director == null or not is_instance_valid(Game.director):
-		return
-	var director := Game.director as AIDirector
-	if director == null:
-		return
-	var ambient := arena_variant != "empty" and DisplayServer.get_name() != "headless" and is_galaxy
-	if not is_galaxy:
-		return
-	# Truce with the Rust Choir turns off automatic pirate waves until standing drops again.
-	if reputation != null and reputation.pirate_truce():
-		director.auto_waves = false
-	else:
-		director.auto_waves = ambient
+	_sync_ambient_directors()
 
 # --- station / economy screen openers ---------------------------------------------------------
 
@@ -739,8 +805,9 @@ func new_game(seed_value: int = 0, p_system_id: int = -1) -> void:
 		sd = DEFAULT_GALAXY_SEED
 	Game.galaxy_seed = sd
 	galaxy = Galaxy.generate(sd)
+	Game.mode = C.GAME_CREATIVE if OS.get_cmdline_user_args().has("--creative") else C.GAME_NORMAL
 	if inventory != null:
-		inventory.load_data({})
+		_apply_starter_state()
 		inventory.last_safe_station = ""
 	if discoveries != null:
 		discoveries.reset()

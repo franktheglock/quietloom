@@ -82,10 +82,18 @@ func _build() -> void:
 	cause_lbl.name = "Cause"
 	col.add_child(cause_lbl)
 
-	var sub := UiTheme.make_label("Your suit went dark and the quiet took you. A loaner Wren-class waits at the spawn.", 15, UiTheme.TEXT_DIM)
+	var sub := UiTheme.make_label(_respawn_summary(), 15, UiTheme.TEXT_DIM)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	sub.custom_minimum_size = Vector2(480.0, 0.0)
 	col.add_child(sub)
+
+	var next_obj := _next_objective()
+	if next_obj != "":
+		var next_lbl := UiTheme.make_label("NEXT: " + next_obj, 15, UiTheme.AMBER)
+		next_lbl.name = "NextObjective"
+		next_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		next_lbl.custom_minimum_size = Vector2(480.0, 0.0)
+		col.add_child(next_lbl)
 
 	var rule := ColorRect.new()
 	rule.custom_minimum_size = Vector2(0.0, 2.0)
@@ -104,6 +112,28 @@ func _build() -> void:
 	var hint := UiTheme.make_label("Enter  respawn", 13, UiTheme.TEXT_FAINT)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(hint)
+
+## Clear, calm explanation of where the player wakes up and what is kept/lost.
+func _respawn_summary() -> String:
+	if Game.world is StarSystem:
+		var where := "Meridian Station"
+		var main_n := Game.main
+		if main_n != null and is_instance_valid(main_n):
+			var svc_v: Variant = (main_n as Object).get("services")
+			if svc_v != null and is_instance_valid(svc_v) and svc_v.has_method("last_safe_station"):
+				var info_v: Variant = (svc_v as Object).call("last_safe_station")
+				if info_v is Dictionary and str((info_v as Dictionary).get("name", "")) != "":
+					where = str((info_v as Dictionary).get("name", ""))
+		return "A loaner Wren-class is waiting at %s. Your cargo is lost; credits, blueprints and upgrades are kept." % where
+	return "Your suit went dark and the quiet took you. A loaner Wren-class waits at the spawn; credits, blueprints and upgrades are kept."
+
+func _next_objective() -> String:
+	if not Game.has_meta("tutorial"):
+		return ""
+	var t_v: Variant = Game.get_meta("tutorial")
+	if t_v == null or not is_instance_valid(t_v) or not (t_v as Object).has_method("objective_title"):
+		return ""
+	return str((t_v as Object).call("objective_title"))
 
 ## Same as pressing the Respawn button (also used by tests and scenarios).
 func press_respawn() -> void:

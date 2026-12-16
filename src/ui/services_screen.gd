@@ -138,7 +138,7 @@ func _build() -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(1180, 780)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 14, 1))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
 	center.add_child(panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 28)
@@ -156,11 +156,11 @@ func _build() -> void:
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.add_theme_constant_override("separation", 2)
 	head.add_child(title_col)
-	_title_lbl = UiTheme.make_label("STATION SERVICES", 30, UiTheme.TEAL)
+	_title_lbl = UiTheme.make_label("STATION SERVICES", 30, UiTheme.AMBER)
 	title_col.add_child(_title_lbl)
 	_sub_lbl = UiTheme.make_label("", 14, UiTheme.TEXT_DIM)
 	title_col.add_child(_sub_lbl)
-	_credits_lbl = UiTheme.make_label("CREDITS 0 cr", 20, UiTheme.FOCUS_RING)
+	_credits_lbl = UiTheme.make_label("CREDITS 0 cr", 20, UiTheme.AMBER)
 	_credits_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_credits_lbl)
 	_close_btn = UiTheme.make_button("Leave  (Esc)", false)
@@ -216,7 +216,7 @@ func _clear_content() -> void:
 func _card() -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.035, 0.060, 0.080, 0.82), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.28), 8, 1))
+	card.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.114, 0.092, 0.067, 0.82), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.28), 1, 1))
 	return card
 
 func _pad(parent: Control, m: int = 12) -> MarginContainer:
@@ -235,9 +235,9 @@ func _action_btn(text: String, node_name: String) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(118, 32)
 	b.add_theme_font_size_override("font_size", 14)
-	b.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.06, 0.16, 0.18, 0.95), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.60), 1, 10.0, 4.0))
-	b.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.09, 0.25, 0.25, 0.98), UiTheme.TEAL, 1, 10.0, 4.0))
-	b.add_theme_stylebox_override("disabled", UiTheme.button_style(Color(0.05, 0.07, 0.09, 0.6), Color(1, 1, 1, 0.08), 1, 10.0, 4.0))
+	b.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.095, 0.077, 0.058, 0.94), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.50), 1, 10.0, 4.0))
+	b.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.22, 0.16, 0.085, 0.98), UiTheme.AMBER, 1, 10.0, 4.0))
+	b.add_theme_stylebox_override("disabled", UiTheme.button_style(Color(0.065, 0.053, 0.042, 0.70), Color(0.95, 0.86, 0.70, 0.09), 1, 10.0, 4.0))
 	return b
 
 # --- refresh ----------------------------------------------------------------------------------
@@ -273,7 +273,7 @@ func refresh() -> void:
 			continue
 		var t := str(t_v)
 		tb.visible = services.has_service(station, t)
-		tb.add_theme_color_override("font_color", UiTheme.TEAL if t == tab else UiTheme.TEXT)
+		tb.add_theme_color_override("font_color", UiTheme.AMBER if t == tab else UiTheme.TEXT)
 	_clear_content()
 	match tab:
 		"shipyard":
@@ -304,7 +304,7 @@ func _build_shipyard() -> void:
 	_content_box.add_child(repair_card)
 	var rv := VBoxContainer.new()
 	_pad(repair_card).add_child(rv)
-	rv.add_child(UiTheme.make_label("HULL REPAIR & REFUEL", 13, UiTheme.TEAL_SOFT))
+	rv.add_child(UiTheme.make_section_label("HULL REPAIR & REFUEL", 13, UiTheme.AMBER))
 	var q := services.repair_quote(station, vessel)
 	if vessel == null:
 		rv.add_child(UiTheme.make_label("No ship docked.", 14, UiTheme.TEXT_DIM))
@@ -324,7 +324,7 @@ func _build_shipyard() -> void:
 		line.add_child(rbtn)
 	# Blueprints
 	var bps := services.blueprints_for_sale(station)
-	var hdr := UiTheme.make_label("SHIPYARD BLUEPRINTS  ·  %d locked" % bps.size(), 13, UiTheme.TEAL_SOFT)
+	var hdr := UiTheme.make_label("SHIPYARD BLUEPRINTS  ·  %d locked" % bps.size(), 13, UiTheme.AMBER)
 	_content_box.add_child(hdr)
 	if bps.is_empty():
 		_content_box.add_child(UiTheme.make_label("Every blueprint is already unlocked.", 14, UiTheme.TEXT_FAINT))
@@ -346,7 +346,7 @@ func _build_shipyard() -> void:
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hb.add_child(nm)
 		var cost := int(bp.get("cost", 0))
-		hb.add_child(UiTheme.make_label("%d cr" % cost, 15, UiTheme.FOCUS_RING))
+		hb.add_child(UiTheme.make_label("%d cr" % cost, 15, UiTheme.AMBER))
 		var ub := _action_btn("Unlock", "UnlockButton")
 		ub.disabled = inventory == null or inventory.credits < cost
 		ub.pressed.connect(_do_buy_blueprint.bind(str(bp.get("id", ""))))
@@ -361,7 +361,7 @@ func _build_hangar() -> void:
 	_content_box.add_child(store_card)
 	var sv := VBoxContainer.new()
 	_pad(store_card).add_child(sv)
-	sv.add_child(UiTheme.make_label("HANGAR  ·  STORE OR RETRIEVE OWNED SHIPS", 13, UiTheme.TEAL_SOFT))
+	sv.add_child(UiTheme.make_label("HANGAR  ·  STORE OR RETRIEVE OWNED SHIPS", 13, UiTheme.AMBER))
 	var txt := "Store the active ship's hull blueprint in the hangar (cargo transfers to your bank) and fly a Hangar Skiff until you retrieve it."
 	var sl := UiTheme.make_label(txt, 14, UiTheme.TEXT_DIM)
 	sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -370,7 +370,7 @@ func _build_hangar() -> void:
 	sbtn.pressed.connect(_do_store_ship)
 	sv.add_child(sbtn)
 	var ships := services.hangar_ships(station)
-	_content_box.add_child(UiTheme.make_label("STORED SHIPS  ·  %d / %d" % [ships.size(), StationServices.HANGAR_MAX], 13, UiTheme.TEAL_SOFT))
+	_content_box.add_child(UiTheme.make_label("STORED SHIPS  ·  %d / %d" % [ships.size(), StationServices.HANGAR_MAX], 13, UiTheme.AMBER))
 	if ships.is_empty():
 		_content_box.add_child(UiTheme.make_label("No ships stored at this station.", 14, UiTheme.TEXT_FAINT))
 		return
@@ -394,7 +394,7 @@ func _build_crew() -> void:
 		return
 	var roster := services.crew_roster()
 	var head_txt := "CREW ROSTER  ·  %d / %d hired" % [roster.size(), StationServices.CREW_MAX]
-	_content_box.add_child(UiTheme.make_label(head_txt, 13, UiTheme.TEAL_SOFT))
+	_content_box.add_child(UiTheme.make_label(head_txt, 13, UiTheme.AMBER))
 	if not roster.is_empty():
 		var names: Array[String] = []
 		for c_v: Variant in roster:
@@ -403,7 +403,7 @@ func _build_crew() -> void:
 		var rl := UiTheme.make_label(", ".join(names), 13, UiTheme.TEXT_DIM)
 		rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_content_box.add_child(rl)
-	_content_box.add_child(UiTheme.make_label("APPLICANTS", 13, UiTheme.TEAL_SOFT))
+	_content_box.add_child(UiTheme.make_label("APPLICANTS", 13, UiTheme.AMBER))
 	var apps := services.crew_applicants(station)
 	for a_v: Variant in apps:
 		var app: Dictionary = a_v as Dictionary
@@ -416,7 +416,7 @@ func _build_crew() -> void:
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hb.add_child(nm)
 		var cost := int(app.get("cost", 100))
-		hb.add_child(UiTheme.make_label("%d cr" % cost, 15, UiTheme.FOCUS_RING))
+		hb.add_child(UiTheme.make_label("%d cr" % cost, 15, UiTheme.AMBER))
 		var hb_btn := _action_btn("Hire", "HireButton")
 		hb_btn.disabled = inventory == null or inventory.credits < cost or roster.size() >= StationServices.CREW_MAX
 		hb_btn.pressed.connect(_do_hire.bind(int(app.get("index", 0))))
@@ -426,7 +426,7 @@ func _build_bar() -> void:
 	if not services.has_service(station, "bar"):
 		_content_box.add_child(UiTheme.make_label("This station has no bar.", 15, UiTheme.TEXT_FAINT))
 		return
-	_content_box.add_child(UiTheme.make_label("BAR  ·  RUMOURS & PHRASES", 13, UiTheme.TEAL_SOFT))
+	_content_box.add_child(UiTheme.make_label("BAR  ·  RUMOURS & PHRASES", 13, UiTheme.AMBER))
 	for rumor: String in services.bar_rumors(station):
 		var card := _card()
 		_content_box.add_child(card)
@@ -437,7 +437,7 @@ func _build_bar() -> void:
 	_content_box.add_child(phrase_card)
 	var pv := VBoxContainer.new()
 	_pad(phrase_card).add_child(pv)
-	pv.add_child(UiTheme.make_label("LANGUAGE LESSON", 12, UiTheme.TEAL_SOFT))
+	pv.add_child(UiTheme.make_label("LANGUAGE LESSON", 12, UiTheme.TEAL))
 	var faction := str(Factions.station_info(station).get("faction", "none"))
 	var species := Factions.species_for(faction)
 	if species == "":

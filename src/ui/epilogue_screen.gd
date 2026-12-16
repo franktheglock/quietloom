@@ -68,7 +68,7 @@ func _build() -> void:
 		return
 	_built = true
 	var dim := ColorRect.new()
-	dim.color = Color(0.010, 0.018, 0.030, 0.78)
+	dim.color = Color(UiTheme.DIM_OVERLAY.r, UiTheme.DIM_OVERLAY.g, UiTheme.DIM_OVERLAY.b, 0.84)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
@@ -79,7 +79,7 @@ func _build() -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(900, 620)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.025, 0.045, 0.062, 0.98), Color(UiTheme.FOCUS_RING.r, UiTheme.FOCUS_RING.g, UiTheme.FOCUS_RING.b, 0.65), 14, 2))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.70), 1, 2))
 	center.add_child(panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 44)
@@ -90,8 +90,10 @@ func _build() -> void:
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 14)
 	margin.add_child(col)
-	col.add_child(UiTheme.make_label("QUIETLOOM  //  THE LOOM AND THE QUIET", 13, UiTheme.FOCUS_RING))
-	col.add_child(UiTheme.make_label("EPILOGUE", 40, UiTheme.TEAL))
+	col.add_child(UiTheme.make_label("■  QUIETLOOM  //  THE LOOM AND THE QUIET", 13, UiTheme.AMBER_DEEP))
+	var title := UiTheme.make_label("EPILOGUE", 40, UiTheme.AMBER)
+	title.add_theme_font_override("font", UiTheme.font(true))
+	col.add_child(title)
 	var sub := UiTheme.make_label("The last lighthouse turns at the rim. The thread is in your hand.", 17, UiTheme.TEXT_DIM)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(sub)

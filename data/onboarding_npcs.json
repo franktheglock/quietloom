@@ -1,0 +1,60 @@
+{
+	"cast": {
+		"mara": {
+			"id": "mara",
+			"name": "Mara Voss",
+			"role": "Meridian Salvage Dispatcher",
+			"color": "#ffb347",
+			"seed": 11,
+			"bio": "Runs Guild dispatch out of Meridian Station. Hands out the jobs that keep the lights on."
+		},
+		"orin": {
+			"id": "orin",
+			"name": "Orin Kade",
+			"role": "Station Shipwright",
+			"color": "#49d3c0",
+			"seed": 23,
+			"bio": "Keeps the loaner Pathfinders flying. Believes every ship is one good plate away from perfect."
+		},
+		"juno": {
+			"id": "juno",
+			"name": "Juno Pell",
+			"role": "Station Quartermaster",
+			"color": "#f2ead8",
+			"seed": 37,
+			"bio": "Trades in ore, parts and favours. Never forgets a debt, never overcharges a friend."
+		},
+		"tarn": {
+			"id": "tarn",
+			"name": "Tarn Ives",
+			"role": "Independent Prospector",
+			"color": "#e8952e",
+			"seed": 41,
+			"bio": "Knows every ore seam on the homeworld. Happy to point a new salvager at a soft rock."
+		},
+		"sefa": {
+			"id": "sefa",
+			"name": "Sefa Orr",
+			"role": "Gunnery Instructor",
+			"color": "#ff6a5c",
+			"seed": 53,
+			"bio": "Ex-Meridian gunner. Teaches new pilots to keep their nose on target and their heat under control."
+		},
+		"kael": {
+			"id": "kael",
+			"name": "Kael Ryn",
+			"role": "Stranded Salvage Broker",
+			"color": "#7fe0a0",
+			"seed": 67,
+			"bio": "Was stripping a derelict when his ride came apart. Knows his way around a sealed door."
+		},
+		"lio": {
+			"id": "lio",
+			"name": "Lio Marrow",
+			"role": "Signal Archivist",
+			"color": "#9b8cff",
+			"seed": 79,
+			"bio": "Catalogues the Lanternkeeper signal. Talks about gravity lenses the way other people talk about weather."
+		}
+	}
+}

@@ -132,7 +132,7 @@ func _build() -> void:
 	panel.name = "Panel"
 	panel.custom_minimum_size = Vector2(1060, 760)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 14, 1))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
 	center.add_child(panel)
 
 	var margin := MarginContainer.new()
@@ -149,7 +149,8 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	col.add_child(head)
-	var title := UiTheme.make_label("SETTINGS", 32, UiTheme.TEAL)
+	var title := UiTheme.make_label("SETTINGS", 32, UiTheme.AMBER)
+	title.add_theme_font_override("font", UiTheme.font(true))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	_back_btn = UiTheme.make_button("Back  [Esc]", true)
@@ -172,10 +173,13 @@ func _build() -> void:
 		tb.focus_mode = Control.FOCUS_ALL
 		tb.custom_minimum_size = Vector2(150, 40)
 		tb.add_theme_font_size_override("font_size", 17)
-		tb.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.05, 0.085, 0.11, 0.9), Color(1, 1, 1, 0.12), 1, 14, 8))
-		tb.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.06, 0.17, 0.175, 0.96), UiTheme.TEAL, 1, 14, 8))
-		tb.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.08, 0.2, 0.21, 0.96), UiTheme.TEAL_SOFT, 1, 14, 8))
-		tb.add_theme_stylebox_override("hover_pressed", UiTheme.button_style(Color(0.07, 0.2, 0.2, 0.98), UiTheme.TEAL, 1, 14, 8))
+		tb.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.095, 0.077, 0.058, 0.92), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.40), 1, 14, 8))
+		tb.add_theme_stylebox_override("pressed", UiTheme.button_style(UiTheme.AMBER_DIM, UiTheme.AMBER, 2, 14, 8))
+		tb.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.20, 0.145, 0.08, 0.96), UiTheme.AMBER_DEEP, 1, 14, 8))
+		tb.add_theme_stylebox_override("hover_pressed", UiTheme.button_style(Color(0.28, 0.20, 0.09, 0.98), UiTheme.AMBER, 2, 14, 8))
+		tb.add_theme_color_override("font_pressed_color", Color(1.0, 0.93, 0.78, 1.0))
+		tb.add_theme_color_override("font_hover_pressed_color", Color(1.0, 0.95, 0.84, 1.0))
+		tb.add_theme_color_override("font_hover_color", Color(1.0, 0.90, 0.72, 1.0))
 		var tn_cap := tn
 		tb.pressed.connect(func() -> void: _show_tab(tn_cap))
 		_tabs[tn] = tb
@@ -203,7 +207,7 @@ func _build() -> void:
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		body.add_child(p)
 
-	_status = UiTheme.make_label("", 13, UiTheme.TEAL_SOFT)
+	_status = UiTheme.make_label("", 13, UiTheme.AMBER_DEEP)
 	_status.name = "Status"
 	col.add_child(_status)
 	_refresh_values()
@@ -212,7 +216,7 @@ func _build() -> void:
 func _section_title(text: String, hint: String = "") -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
-	var l := UiTheme.make_label(text, 19, UiTheme.TEAL)
+	var l := UiTheme.make_section_label(text, 16, UiTheme.AMBER)
 	row.add_child(l)
 	if hint != "":
 		var h := UiTheme.make_label(hint, 13, UiTheme.TEXT_FAINT)
@@ -270,7 +274,7 @@ func _slider_row(text: String, key: String, lo: float, hi: float) -> HBoxContain
 	l.custom_minimum_size = Vector2(250, 0)
 	row.add_child(l)
 	row.add_child(s)
-	var v := UiTheme.make_label("", 15, UiTheme.TEAL)
+	var v := UiTheme.make_label("", 15, UiTheme.AMBER)
 	v.custom_minimum_size = Vector2(60, 0)
 	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_value_labels[key] = v
@@ -384,9 +388,9 @@ func _build_controls() -> Control:
 		b.custom_minimum_size = Vector2(150, 30)
 		b.focus_mode = Control.FOCUS_ALL
 		b.add_theme_font_size_override("font_size", 14)
-		b.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.05, 0.085, 0.11, 0.92), Color(1, 1, 1, 0.14), 1, 10, 4))
-		b.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.08, 0.2, 0.21, 0.96), UiTheme.TEAL_SOFT, 1, 10, 4))
-		b.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.06, 0.17, 0.175, 0.96), UiTheme.TEAL, 1, 10, 4))
+		b.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.075, 0.060, 0.046, 0.94), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.45), 1, 10, 4))
+		b.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.20, 0.145, 0.08, 0.96), UiTheme.AMBER_DEEP, 1, 10, 4))
+		b.add_theme_stylebox_override("pressed", UiTheme.button_style(UiTheme.AMBER_DIM, UiTheme.AMBER, 2, 10, 4))
 		var act_cap := act
 		b.pressed.connect(func() -> void: _begin_rebind(act_cap, b))
 		_bind_buttons[act] = b

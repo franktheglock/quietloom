@@ -102,7 +102,7 @@ func _build() -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(1280, 800)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 14, 1))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
 	center.add_child(panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 28)
@@ -120,11 +120,11 @@ func _build() -> void:
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.add_theme_constant_override("separation", 2)
 	head.add_child(title_col)
-	_title_lbl = UiTheme.make_label("MISSION BOARD", 30, UiTheme.TEAL)
+	_title_lbl = UiTheme.make_label("MISSION BOARD", 30, UiTheme.AMBER)
 	title_col.add_child(_title_lbl)
 	_sub_lbl = UiTheme.make_label("", 14, UiTheme.TEXT_DIM)
 	title_col.add_child(_sub_lbl)
-	_credits_lbl = UiTheme.make_label("CREDITS 0 cr", 20, UiTheme.FOCUS_RING)
+	_credits_lbl = UiTheme.make_label("CREDITS 0 cr", 20, UiTheme.AMBER)
 	_credits_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(_credits_lbl)
 	_close_btn = UiTheme.make_button("Close  (Esc)", false)
@@ -142,7 +142,7 @@ func _build() -> void:
 	left.size_flags_stretch_ratio = 1.08
 	left.add_theme_constant_override("separation", 8)
 	split.add_child(left)
-	left.add_child(UiTheme.make_label("AVAILABLE CONTRACTS", 14, UiTheme.TEAL_SOFT))
+	left.add_child(UiTheme.make_section_label("AVAILABLE CONTRACTS", 14, UiTheme.AMBER))
 	var oscroll := ScrollContainer.new()
 	oscroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	oscroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -156,7 +156,7 @@ func _build() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 8)
 	split.add_child(right)
-	_active_head = UiTheme.make_label("ACTIVE CONTRACTS  0 / 4", 14, UiTheme.TEAL_SOFT)
+	_active_head = UiTheme.make_section_label("ACTIVE CONTRACTS  0 / 4", 14, UiTheme.AMBER)
 	right.add_child(_active_head)
 	var ascroll := ScrollContainer.new()
 	ascroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -169,10 +169,10 @@ func _build() -> void:
 	_status_lbl = UiTheme.make_label("", 14, UiTheme.TEXT_DIM)
 	col.add_child(_status_lbl)
 
-func _make_card(bg: Color = Color(0.035, 0.060, 0.080, 0.82)) -> PanelContainer:
+func _make_card(bg: Color = Color(0.114, 0.092, 0.067, 0.82)) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel", UiTheme.panel_style(bg, Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.28), 8, 1))
+	card.add_theme_stylebox_override("panel", UiTheme.panel_style(bg, Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.28), 1, 1))
 	return card
 
 func _clear_box(box: VBoxContainer) -> void:
@@ -256,7 +256,7 @@ func _add_offer_card(offer: Dictionary, index: int) -> void:
 	top.add_theme_constant_override("separation", 8)
 	v.add_child(top)
 	var mtype := str(offer.get("type", ""))
-	var type_lbl := UiTheme.make_label(mtype.to_upper(), 11, UiTheme.TEAL_SOFT)
+	var type_lbl := UiTheme.make_label(mtype.to_upper(), 11, UiTheme.AMBER_DEEP)
 	type_lbl.custom_minimum_size = Vector2(74, 20)
 	top.add_child(type_lbl)
 	var title := UiTheme.make_label(str(offer.get("title", "Contract")), 18, UiTheme.TEXT)
@@ -265,7 +265,7 @@ func _add_offer_card(offer: Dictionary, index: int) -> void:
 	top.add_child(title)
 	if bool(offer.get("bounty", false)):
 		top.add_child(UiTheme.make_label("BOUNTY", 11, UiTheme.AMBER))
-	top.add_child(UiTheme.make_label("%d cr" % int(offer.get("reward_credits", 0)), 17, UiTheme.FOCUS_RING))
+	top.add_child(UiTheme.make_label("%d cr" % int(offer.get("reward_credits", 0)), 17, UiTheme.AMBER))
 	var obj := UiTheme.make_label(str(offer.get("objective", "")), 13, UiTheme.TEXT_DIM)
 	obj.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(obj)
@@ -293,7 +293,7 @@ func _add_offer_card(offer: Dictionary, index: int) -> void:
 	bottom.add_child(accept)
 
 func _add_active_card(m: Dictionary, index: int) -> void:
-	var card := _make_card(Color(0.040, 0.072, 0.092, 0.86))
+	var card := _make_card(Color(0.16, 0.125, 0.085, 0.88))
 	_active_box.add_child(card)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 14)
@@ -316,7 +316,7 @@ func _add_active_card(m: Dictionary, index: int) -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.clip_text = true
 	top.add_child(title)
-	top.add_child(UiTheme.make_label("%d cr" % int(m.get("reward_credits", 0)), 15, UiTheme.FOCUS_RING))
+	top.add_child(UiTheme.make_label("%d cr" % int(m.get("reward_credits", 0)), 15, UiTheme.AMBER))
 	var obj := UiTheme.make_label(str(m.get("objective", "")), 13, UiTheme.TEXT_DIM)
 	obj.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(obj)
@@ -383,9 +383,9 @@ func _action_btn(text: String, node_name: String) -> Button:
 	b.focus_mode = Control.FOCUS_NONE
 	b.custom_minimum_size = Vector2(84, 30)
 	b.add_theme_font_size_override("font_size", 13)
-	b.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.06, 0.16, 0.18, 0.95), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.60), 1, 8.0, 3.0))
-	b.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.09, 0.25, 0.25, 0.98), UiTheme.TEAL, 1, 8.0, 3.0))
-	b.add_theme_stylebox_override("disabled", UiTheme.button_style(Color(0.05, 0.07, 0.09, 0.6), Color(1, 1, 1, 0.08), 1, 8.0, 3.0))
+	b.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.095, 0.077, 0.058, 0.94), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.50), 1, 8.0, 3.0))
+	b.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.22, 0.16, 0.085, 0.98), UiTheme.AMBER, 1, 8.0, 3.0))
+	b.add_theme_stylebox_override("disabled", UiTheme.button_style(Color(0.065, 0.053, 0.042, 0.70), Color(0.95, 0.86, 0.70, 0.09), 1, 8.0, 3.0))
 	return b
 
 # --- actions ----------------------------------------------------------------------------------

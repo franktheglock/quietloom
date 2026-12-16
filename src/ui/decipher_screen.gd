@@ -115,7 +115,7 @@ func _build() -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(1240, 790)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 14, 1))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
 	center.add_child(panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 28)
@@ -133,7 +133,7 @@ func _build() -> void:
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.add_theme_constant_override("separation", 2)
 	head.add_child(title_col)
-	_title_lbl = UiTheme.make_label("DECIPHER  ·  LANGUAGES & RUINS", 30, UiTheme.TEAL)
+	_title_lbl = UiTheme.make_label("DECIPHER  ·  LANGUAGES & RUINS", 30, UiTheme.AMBER)
 	title_col.add_child(_title_lbl)
 	_progress_lbl = UiTheme.make_label("", 14, UiTheme.TEXT_DIM)
 	title_col.add_child(_progress_lbl)
@@ -169,7 +169,7 @@ func _build() -> void:
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left.add_theme_constant_override("separation", 6)
 	split.add_child(left)
-	left.add_child(UiTheme.make_label("VOCABULARY", 13, UiTheme.TEAL_SOFT))
+	left.add_child(UiTheme.make_section_label("VOCABULARY", 13, UiTheme.AMBER))
 	_words_scroll = ScrollContainer.new()
 	_words_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_words_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -182,7 +182,7 @@ func _build() -> void:
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.add_theme_constant_override("separation", 6)
 	split.add_child(right)
-	right.add_child(UiTheme.make_label("RUIN INSCRIPTIONS  ·  TRANSLATION AS WORDS ARE LEARNED", 13, UiTheme.TEAL_SOFT))
+	right.add_child(UiTheme.make_section_label("RUIN INSCRIPTIONS  ·  TRANSLATION AS WORDS ARE LEARNED", 13, UiTheme.AMBER))
 	_ins_scroll = ScrollContainer.new()
 	_ins_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_ins_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -222,8 +222,8 @@ func refresh() -> void:
 		if b == null:
 			continue
 		var active := (sp == "inscriptions" and tab == "inscriptions") or (sp != "inscriptions" and tab == "words" and sp == species)
-		b.add_theme_color_override("font_color", UiTheme.TEAL if active else UiTheme.TEXT)
-		b.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.06, 0.17, 0.175, 0.96) if active else Color(0.06, 0.098, 0.128, 0.92), UiTheme.TEAL if active else Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.28), 2 if active else 1, 14.0, 8.0))
+		b.add_theme_color_override("font_color", UiTheme.AMBER if active else UiTheme.TEXT)
+		b.add_theme_stylebox_override("normal", UiTheme.button_style(UiTheme.AMBER_DIM if active else Color(0.095, 0.077, 0.058, 0.92), UiTheme.AMBER if active else Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.42), 2 if active else 1, 14.0, 8.0))
 	# Words pane always shows the selected species; inscriptions pane always shows all.
 	_build_words()
 	_build_inscriptions()
@@ -234,7 +234,7 @@ func refresh() -> void:
 	if str(progress.get("choice", "")) != "":
 		ep_txt = "Choice made: %s. %s" % [str(progress.get("choice_label", choice)), ep_txt]
 	_mystery_lbl.text = ep_txt
-	_mystery_lbl.add_theme_color_override("font_color", UiTheme.FOCUS_RING if comp else UiTheme.TEXT_DIM)
+	_mystery_lbl.add_theme_color_override("font_color", UiTheme.AMBER if comp else UiTheme.TEXT_DIM)
 	if focus_inscription_id != "":
 		_highlight_inscription(focus_inscription_id)
 
@@ -247,7 +247,7 @@ func _build_words() -> void:
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var is_kn := bool(rec.get("learned", false))
-		card.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.04, 0.085, 0.095, 0.86) if is_kn else Color(0.03, 0.045, 0.060, 0.60), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.45) if is_kn else Color(1, 1, 1, 0.06), 6, 1))
+		card.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.105, 0.095, 0.072, 0.88) if is_kn else Color(0.070, 0.057, 0.044, 0.66), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.42) if is_kn else Color(0.95, 0.86, 0.70, 0.08), 1, 1))
 		_words_box.add_child(card)
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 10)
@@ -279,7 +279,7 @@ func _build_inscriptions() -> void:
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.name = "Ins_" + str(ins.get("id", ""))
 		var focused := str(ins.get("id", "")) == focus_inscription_id
-		card.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.075, 0.09, 0.90), UiTheme.FOCUS_RING if focused else Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.30), 7, 2 if focused else 1))
+		card.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.118, 0.094, 0.069, 0.92), UiTheme.FOCUS_RING if focused else Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.32), 1, 2 if focused else 1))
 		_ins_box.add_child(card)
 		var margin := MarginContainer.new()
 		margin.add_theme_constant_override("margin_left", 12)
@@ -300,7 +300,7 @@ func _build_inscriptions() -> void:
 		head.add_child(hl)
 		var pct := int(tr.get("percent", 0))
 		head.add_child(UiTheme.make_label("%d%%  (%d/%d words)" % [pct, int(tr.get("known_count", 0)), int(tr.get("total_count", 0))], 12, UiTheme.GREEN if pct >= 100 else UiTheme.AMBER))
-		var src_l := UiTheme.make_label("GLYPHS   " + str(tr.get("source_text", "")), 14, UiTheme.TEAL)
+		var src_l := UiTheme.make_label("GLYPHS   " + str(tr.get("source_text", "")), 14, UiTheme.AMBER_DEEP)
 		src_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(src_l)
 		var tr_l := UiTheme.make_label("READING   " + str(tr.get("translation_text", "")), 15, UiTheme.TEXT)

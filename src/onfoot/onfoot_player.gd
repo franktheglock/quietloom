@@ -515,12 +515,21 @@ func _tick_surface(delta: float, planet: Planet) -> void:
 	if not character.alive:
 		_stop_mining()
 		return
-	# B toggles base build mode on the planet surface.
+	# B toggles base build mode on the planet surface (unlocked by the outpost chapter).
 	if Input.is_action_just_pressed("builder") and character.can_act():
 		if build_mode:
 			exit_build_mode()
 		else:
-			enter_build_mode()
+			var bases_ok := true
+			if Game.has_meta("tutorial"):
+				var t_v: Variant = Game.get_meta("tutorial")
+				if t_v != null and is_instance_valid(t_v) and (t_v as Object).has_method("feature_unlocked"):
+					bases_ok = bool((t_v as Object).call("feature_unlocked", "bases"))
+			if bases_ok:
+				enter_build_mode()
+			else:
+				Ev.toast("Outpost building unlocks after the mining outpost chapter.", "info")
+				Sfx.play("hack_fail", 0.35)
 	# U opens the base panel (palette in build mode, or near any base module).
 	var u_down := Input.is_physical_key_pressed(KEY_U)
 	if u_down and not _u_was_down:
@@ -1652,22 +1661,22 @@ func _scan_interaction() -> void:
 	var best: Dictionary = {}
 	var best_d := INF
 	# Props in reach.
+	var own: Variant = player.vessel if (player != null and is_instance_valid(player)) else null
 	var prop: Dictionary = inter.prop_near(pos, INTERACT_RANGE)
 	if not prop.is_empty():
 		var d: float = Hacking.point_rect_dist(pos, Hacking.prop_rect(prop))
 		if d <= INTERACT_RANGE:
-			var own: Variant = player.vessel if (player != null and is_instance_valid(player)) else null
 			var t: Dictionary = Hacking.classify_prop(prop, v, own, key)
 			if not t.is_empty():
 				t["dist"] = d
 				best = t
 				best_d = d
-	# Doors in reach.
+	# Doors in reach (only aboard ships that are not yours).
 	var door: Door = inter.door_near(pos, INTERACT_RANGE)
 	if door != null:
 		var d2: float = Hacking.door_dist(door, pos)
 		if d2 <= INTERACT_RANGE and d2 < best_d:
-			var t2: Dictionary = Hacking.classify_door(door, key)
+			var t2: Dictionary = Hacking.classify_door(door, key, v, own)
 			if not t2.is_empty():
 				t2["dist"] = d2
 				best = t2

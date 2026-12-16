@@ -14,16 +14,33 @@ extends Node
 ## JSON has no vectors, colours or transforms: use Save.v2 / to_v2 / v2i / to_v2i, or plain arrays.
 
 const DIR := "user://saves/"
+## Automated/headless runs write here instead so tests and soaks can never touch the player's
+## real campaign saves (which polluted Continue with multi-million-credit test states before).
+const TEST_DIR := "user://saves_test/"
 const VERSION := 1
 const AUTOSAVE_SLOT := "autosave"
 
 var providers: Dictionary = {}      # key -> provider Object
 var current_slot: String = "slot1"
 var last_error: String = ""
+## Directory actually used for saves: DIR in normal play, TEST_DIR under headless/test runs.
+var dir: String = DIR
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	DirAccess.make_dir_recursive_absolute(DIR)
+	_configure_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
+
+func _configure_dir() -> void:
+	var isolate := OS.get_cmdline_user_args().has("--test-saves") or DisplayServer.get_name() == "headless"
+	# Also isolate any run booted straight into the test runner scene.
+	for arg: String in OS.get_cmdline_args():
+		if arg.find("tests/run.tscn") >= 0:
+			isolate = true
+	dir = TEST_DIR if isolate else DIR
+
+func is_test_dir() -> bool:
+	return dir == TEST_DIR
 
 func register(p: Object, key: String = "") -> void:
 	if key == "":
@@ -34,7 +51,7 @@ func unregister(key: String) -> void:
 	providers.erase(key)
 
 func path(slot: String) -> String:
-	return DIR + slot + ".qlsave"
+	return dir + slot + ".qlsave"
 
 func has_save(slot: String) -> bool:
 	return FileAccess.file_exists(path(slot))

@@ -21,10 +21,21 @@ const SMALL_RADIUS := 120.0         # world px: half-diagonal of a small ship
 const HUGE_RADIUS := 900.0          # world px: half-diagonal of a huge ship
 const ZOOM_MIN := 0.20
 const ZOOM_MAX := 3.60
+## On foot INSIDE a vessel the camera can zoom in much further to inspect doors, bunks, medbeds,
+## consoles and crew. Dynamic zoom also eases in while standing still and widens a little while
+## walking, so details are readable at rest and navigation stays comfortable in motion.
+const ZOOM_MAX_INTERIOR := 9.00
+const INTERIOR_ZOOM_REST := 1.16    # standing still: 3.2 * 1.16 = 3.71x close-up
+const INTERIOR_ZOOM_MOVE := 0.88    # walking: slightly wider to see the room layout
+const INTERIOR_IDLE_DELAY := 0.45   # seconds standing still before the close-up eases in
+const INTERIOR_ZOOM_SMOOTH := 2.6
 const ZOOM_SMOOTH := 4.5            # exponential rate, 1/s
 const ZOOM_STEP := 1.12             # wheel nudge multiplier
+const ZOOM_STEP_INTERIOR := 1.18    # wheel nudge multiplier on foot inside a vessel
 const ZOOM_BIAS_MIN := 0.55
 const ZOOM_BIAS_MAX := 1.80
+const ZOOM_BIAS_INTERIOR_MIN := 0.55
+const ZOOM_BIAS_INTERIOR_MAX := 2.80  # 3.2 * 2.8 = ~9.0x max interior close-up
 
 const LOOKAHEAD_TIME := 0.26        # seconds of velocity projected ahead
 const LOOKAHEAD_MAX := 150.0        # world px
@@ -43,6 +54,9 @@ var _target: Node2D = null
 var _radius: float = SMALL_RADIUS
 var _has_target: bool = false
 var _zoom_bias: float = 1.0
+var _zoom_bias_interior: float = 1.0
+var _interior_dyn: float = 1.0
+var _interior_idle: float = 0.0
 var _zoom_current: float = PILOT_ZOOM_SMALL
 var _lookahead: Vector2 = Vector2.ZERO
 var _last_focus: Vector2 = Vector2.ZERO
@@ -126,8 +140,25 @@ func radius() -> float:
 func view_center() -> Vector2:
 	return global_position + offset
 
+## True when the camera follows the player on foot inside a vessel interior.
+func is_interior_view() -> bool:
+	if Game.player_mode != C.PM_ON_FOOT:
+		return false
+	if not _has_target or _target == null or not is_instance_valid(_target):
+		return false
+	if not (_target is Character):
+		return false
+	var ch := _target as Character
+	return ch.vessel != null and is_instance_valid(ch.vessel)
+
 ## Mouse wheel nudge: dir > 0 zooms in, dir < 0 zooms out.
 func nudge_zoom(dir: int) -> void:
+	if is_interior_view():
+		if dir > 0:
+			_zoom_bias_interior = clampf(_zoom_bias_interior * ZOOM_STEP_INTERIOR, ZOOM_BIAS_INTERIOR_MIN, ZOOM_BIAS_INTERIOR_MAX)
+		elif dir < 0:
+			_zoom_bias_interior = clampf(_zoom_bias_interior / ZOOM_STEP_INTERIOR, ZOOM_BIAS_INTERIOR_MIN, ZOOM_BIAS_INTERIOR_MAX)
+		return
 	if dir > 0:
 		_zoom_bias = clampf(_zoom_bias * ZOOM_STEP, ZOOM_BIAS_MIN, ZOOM_BIAS_MAX)
 	elif dir < 0:
@@ -135,6 +166,7 @@ func nudge_zoom(dir: int) -> void:
 
 func reset_zoom_nudge() -> void:
 	_zoom_bias = 1.0
+	_zoom_bias_interior = 1.0
 
 func _radius_of(node: Node2D) -> float:
 	if node is Vessel:
@@ -159,6 +191,8 @@ func _base_zoom() -> float:
 	return lerpf(PILOT_ZOOM_SMALL, PILOT_ZOOM_HUGE, t)
 
 func _goal_zoom() -> float:
+	if is_interior_view():
+		return clampf(ON_FOOT_ZOOM * _zoom_bias_interior * _interior_dyn, ZOOM_MIN, ZOOM_MAX_INTERIOR)
 	return clampf(_base_zoom() * _zoom_bias, ZOOM_MIN, ZOOM_MAX)
 
 # --- shake ----------------------------------------------------------------------------------
@@ -264,9 +298,28 @@ func _follow(delta: float) -> void:
 func _update_zoom(delta: float) -> void:
 	if not _has_target:
 		return
+	var interior := is_interior_view()
+	if interior:
+		# Dynamic zoom: ease in for a close look while standing still, ease back out while walking.
+		var sp := 0.0
+		if _target is Character:
+			sp = (_target as Character).vel.length()
+		if sp > 8.0:
+			_interior_idle = 0.0
+		else:
+			_interior_idle += delta
+		var dyn_goal := 1.0
+		if sp > 8.0:
+			dyn_goal = INTERIOR_ZOOM_MOVE
+		elif _interior_idle >= INTERIOR_IDLE_DELAY:
+			dyn_goal = INTERIOR_ZOOM_REST
+		_interior_dyn = lerpf(_interior_dyn, dyn_goal, 1.0 - exp(-INTERIOR_ZOOM_SMOOTH * delta))
+	else:
+		_interior_dyn = 1.0
+		_interior_idle = 0.0
 	var goal := _goal_zoom()
 	_zoom_current = lerpf(_zoom_current, goal, 1.0 - exp(-ZOOM_SMOOTH * delta))
-	_zoom_current = clampf(_zoom_current, ZOOM_MIN, ZOOM_MAX)
+	_zoom_current = clampf(_zoom_current, ZOOM_MIN, ZOOM_MAX_INTERIOR if interior else ZOOM_MAX)
 	zoom = Vector2(_zoom_current, _zoom_current)
 
 func _update_shake(delta: float) -> void:
