@@ -2,9 +2,9 @@ class_name BuilderTheme
 extends RefCounted
 ## Shared look & feel helpers for the builder screen: palette, theme factory and text formatting.
 
-const BG_DARK := Color(0.039, 0.054, 0.082, 0.95)
-const BG_PANEL := Color(0.063, 0.086, 0.125, 0.94)
-const BG_PANEL_LIGHT := Color(0.086, 0.118, 0.169, 0.96)
+const BG_DARK := Color(0.039, 0.054, 0.082, 0.97)
+const BG_PANEL := Color(0.063, 0.086, 0.125, 0.975)
+const BG_PANEL_LIGHT := Color(0.086, 0.118, 0.169, 0.98)
 const BG_INPUT := Color(0.039, 0.058, 0.082, 0.96)
 const BORDER := Color(0.145, 0.212, 0.286, 0.95)
 const BORDER_LIGHT := Color(0.22, 0.32, 0.42, 0.95)
@@ -21,20 +21,27 @@ const RED_DIM := Color(0.38, 0.15, 0.16)
 const GREEN := Color(0.369, 0.847, 0.510)
 const BLUE := Color(0.4, 0.68, 0.96)
 
-const PAINT_NAMES: Array[String] = ["Default", "Teal", "Amber", "Coral", "Violet", "Mint", "Sky", "Gold"]
+## Must mirror Art.paint_color(i) (the baked hull paint palette used by the flying vessel).
+const PAINT_NAMES: Array[String] = ["Default", "Blue", "Red", "Green", "Violet", "Onyx", "Grey", "Gold"]
 const PAINT_COLORS: Array[Color] = [
-	Color(1.0, 1.0, 1.0),
-	Color(0.42, 0.91, 0.85),
-	Color(1.0, 0.76, 0.38),
-	Color(1.0, 0.55, 0.53),
-	Color(0.76, 0.64, 1.0),
-	Color(0.55, 0.93, 0.65),
-	Color(0.56, 0.80, 1.0),
-	Color(0.98, 0.90, 0.48),
+	Color(0.86, 0.95, 0.92),
+	Color(0.36, 0.62, 0.92),
+	Color(0.86, 0.27, 0.23),
+	Color(0.62, 0.78, 0.31),
+	Color(0.62, 0.44, 0.88),
+	Color(0.24, 0.22, 0.25),
+	Color(0.72, 0.74, 0.78),
+	Color(0.96, 0.77, 0.32),
 ]
 const PAINT_COUNT := 8
 
 # --- colours ---------------------------------------------------------------------------------
+
+## Swatch colour for part paint index i (0 = unpainted default, 1..7 = Art.paint_color(i)).
+static func swatch_color(idx: int) -> Color:
+	if idx <= 0:
+		return Color(0.9, 0.94, 0.96)
+	return paint_color(idx)
 
 static func paint_color(idx: int) -> Color:
 	if idx <= 0:

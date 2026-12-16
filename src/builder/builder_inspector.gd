@@ -36,7 +36,7 @@ var _paint_label: Label
 
 func _init() -> void:
 	name = "InspectorPanel"
-	add_theme_stylebox_override("panel", BuilderTheme.panel_box(BuilderTheme.BG_PANEL, BuilderTheme.BORDER, 6, 12))
+	add_theme_stylebox_override("panel", BuilderTheme.panel_box(BuilderTheme.BG_PANEL, BuilderTheme.BORDER, 6, 10))
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll = ScrollContainer.new()
@@ -49,7 +49,7 @@ func _init() -> void:
 	_content = VBoxContainer.new()
 	_content.name = "InspectorContent"
 	_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content.add_theme_constant_override("separation", 10)
+	_content.add_theme_constant_override("separation", 8)
 	_scroll.add_child(_content)
 
 func setup(m: BuilderModel) -> void:
@@ -221,6 +221,12 @@ func _build_part(part_uid: int) -> void:
 		var extra_lbl := _dim_label(" · ".join(extra), 12, BuilderTheme.TEXT_DIM)
 		_content.add_child(extra_lbl)
 
+	# Weapon mods come first for weapons: the stack is the main thing to tune on a gun.
+	var wid := str(def.get("weapon", ""))
+	var is_weapon := def.has("weapon") and wid != ""
+	if is_weapon:
+		_build_mods_section(part_uid, p, def, wid)
+
 	# Binding
 	var bind_box := _section(_content, "BINDING")
 	var slot_row := HBoxContainer.new()
@@ -262,11 +268,6 @@ func _build_part(part_uid: int) -> void:
 	else:
 		_build_gate_section(p)
 
-	# Weapon mods
-	var wid := str(def.get("weapon", ""))
-	if def.has("weapon") and wid != "":
-		_build_mods_section(part_uid, p, def, wid)
-
 	# Paint
 	var paint_box := _section(_content, "PAINT")
 	var paint_row := HBoxContainer.new()
@@ -278,7 +279,7 @@ func _build_part(part_uid: int) -> void:
 		sw.name = "PaintSwatch_%d" % i
 		sw.focus_mode = Control.FOCUS_NONE
 		sw.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		BuilderTheme.style_swatch_button(sw, BuilderTheme.PAINT_COLORS[i], i == cur_paint, 26)
+		BuilderTheme.style_swatch_button(sw, BuilderTheme.swatch_color(i), i == cur_paint, 26)
 		sw.pressed.connect(_on_paint_picked.bind(i))
 		paint_row.add_child(sw)
 		_paint_buttons.append(sw)
@@ -885,6 +886,6 @@ func _on_paint_picked(idx: int) -> void:
 	if not ok:
 		return
 	for i in _paint_buttons.size():
-		BuilderTheme.style_swatch_button(_paint_buttons[i], BuilderTheme.PAINT_COLORS[i], i == idx, 26)
+		BuilderTheme.style_swatch_button(_paint_buttons[i], BuilderTheme.swatch_color(i), i == idx, 26)
 	if _paint_label != null:
 		_paint_label.text = BuilderTheme.PAINT_NAMES[clampi(idx, 0, BuilderTheme.PAINT_COUNT - 1)]

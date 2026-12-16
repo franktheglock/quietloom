@@ -74,6 +74,7 @@ func update_validation(v: Dictionary) -> void:
 		_list.add_child(ok_lbl)
 		_scroll.custom_minimum_size = Vector2(0, 22)
 		return
+	var font: Font = get_theme_default_font()
 	for item_v: Variant in items:
 		if not (item_v is Dictionary):
 			continue
@@ -91,6 +92,11 @@ func update_validation(v: Dictionary) -> void:
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if clickable else Control.CURSOR_ARROW
 		btn.clip_text = false
+		# Buttons with autowrap do not report their wrapped height before layout, so compute it
+		# ourselves from the fixed right-column width; otherwise multi-line warnings get clipped.
+		if font != null:
+			var wrapped_h := font.get_multiline_string_size(btn.text, HORIZONTAL_ALIGNMENT_LEFT, 360.0, 13).y
+			btn.custom_minimum_size.y = maxf(26.0, ceilf(wrapped_h) + 14.0)
 		var col := BuilderTheme.RED if sev == "error" else BuilderTheme.AMBER
 		btn.add_theme_color_override("font_color", col)
 		btn.add_theme_color_override("font_hover_color", col.lightened(0.3))
@@ -111,5 +117,6 @@ func update_validation(v: Dictionary) -> void:
 	var content_h := 0.0
 	for c2: Node in _list.get_children():
 		if c2 is Control:
-			content_h += (c2 as Control).get_combined_minimum_size().y + 3.0
+			var cc := c2 as Control
+			content_h += maxf(cc.get_combined_minimum_size().y, cc.custom_minimum_size.y) + 3.0
 	_scroll.custom_minimum_size = Vector2(0, clampf(content_h, 24.0, 150.0))

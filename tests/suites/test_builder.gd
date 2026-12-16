@@ -83,7 +83,7 @@ func _test_model_editing(t: TestCtx) -> void:
 	for c: Vector2i in [Vector2i(2, 2), Vector2i(3, 2), Vector2i(2, 3), Vector2i(3, 3)]:
 		t.eq(m.design.part_at(c), thrust_uid, "2x2 footprint covers %s" % str(c))
 	t.ok(not m.place("hull", Vector2i(3, 3), 0), "overlapping multi-cell part refused")
-	t.ok(not m.place("hull", Vector2i(9000, 0), 0), "out-of-range cell refused")
+	t.ok(not m.place("hull", Vector2i(ShipDesign.MAX_CELL_COORD + 1, 0), 0), "out-of-range cell refused")
 
 	# rotate_at (multi-cell)
 	var before_rot := m.design.to_dict()
@@ -127,7 +127,7 @@ func _test_model_editing(t: TestCtx) -> void:
 	t.eq(m.design.part_at(Vector2i(8, 1)), ft_uid, "moved tank anchor")
 	t.eq(m.design.part_at(Vector2i(8, 2)), ft_uid, "moved tank second cell")
 	t.ok(not m.move(99999, Vector2i(0, 0), 0), "move unknown uid refused")
-	t.ok(not m.move(1, Vector2i(9000, 0), 0), "move out of range refused")
+	t.ok(not m.move(1, Vector2i(ShipDesign.MAX_CELL_COORD + 1, 0), 0), "move out of range refused")
 
 	# pick_at
 	var info := m.pick_at(Vector2i(0, 0))
@@ -166,11 +166,11 @@ func _test_mirror(t: TestCtx) -> void:
 	m.mirror_x(true)
 	t.ok(m.mirror_enabled, "mirror flag on")
 	var x0 := m.design.part_count()
-	var ok := m.place("hull", Vector2i(5, 2), 0)
+	var ok := m.place("hull", Vector2i(5, 0), 0)
 	t.ok(ok, "mirrored place succeeds")
 	t.eq(m.design.part_count(), x0 + 2, "mirrored place adds two parts")
-	t.eq(str(m.design.get_part(m.design.part_at(Vector2i(5, 2))).get("def", "")), "hull", "primary placed at (5,2)")
-	t.eq(str(m.design.get_part(m.design.part_at(Vector2i(1, 2))).get("def", "")), "hull", "mirror placed at (1,2)")
+	t.eq(str(m.design.get_part(m.design.part_at(Vector2i(5, 0))).get("def", "")), "hull", "primary placed at (5,0)")
+	t.eq(str(m.design.get_part(m.design.part_at(Vector2i(1, 0))).get("def", "")), "hull", "mirror placed at (1,0)")
 	# mirror of the mirrored one mirrors back
 	t.ok(m.undo(), "undo mirrored place")
 	t.eq(m.design.part_count(), x0, "undo removes both mirrored parts")
@@ -182,9 +182,9 @@ func _test_mirror(t: TestCtx) -> void:
 	t.eq(m.design.part_count(), x0 + 3, "axis placement adds a single part")
 
 	# mirrored removal
-	t.ok(m.remove_at(Vector2i(5, 2)), "mirrored remove")
-	t.eq(m.design.part_at(Vector2i(5, 2)), 0, "primary removed")
-	t.eq(m.design.part_at(Vector2i(1, 2)), 0, "mirror removed too")
+	t.ok(m.remove_at(Vector2i(5, 0)), "mirrored remove")
+	t.eq(m.design.part_at(Vector2i(5, 0)), 0, "primary removed")
+	t.eq(m.design.part_at(Vector2i(1, 0)), 0, "mirror removed too")
 	t.eq(m.design.part_count(), x0 + 1, "mirrored removal removes both")
 
 	# mirrored move including rotation
@@ -386,6 +386,11 @@ func _test_logic(t: TestCtx) -> void:
 	var vr := BuilderModel.validate_logic("timer", {"interval": 1, "duty": 0.25, "channel": "ok"})
 	t.ok(bool(vr.get("ok", false)), "validate_logic static works")
 	t.ok(not bool(BuilderModel.validate_logic("nope", {}).get("ok", true)), "validate_logic rejects unknown type")
+	# integral numbers are normalised to int so configs survive JSON round-trips with identical types
+	var vn := BuilderModel.validate_logic("sensor", {"type": "hull_pct", "op": "<", "value": 25.0, "channel": "x"})
+	t.eq(typeof((vn.get("config", {}) as Dictionary).get("value")), TYPE_INT, "integral sensor value stored as int")
+	t.eq(typeof((vr.get("config", {}) as Dictionary).get("interval")), TYPE_INT, "integral timer interval stored as int")
+	t.eq(typeof((vr.get("config", {}) as Dictionary).get("duty")), TYPE_FLOAT, "fractional timer duty stays float")
 
 func _test_mods(t: TestCtx) -> void:
 	_ctx = t
@@ -590,7 +595,7 @@ func _test_blueprints(t: TestCtx) -> void:
 	var d := _base_ship()
 	d.add_part("logic_sensor", Vector2i(2, 3))
 	var sensor := d.part_at(Vector2i(2, 3))
-	d.parts[sensor]["custom"] = {"type": "enemy_in_range", "op": "<", "value": 600.0, "channel": "enemy_near"}
+	d.parts[sensor]["custom"] = {"type": "enemy_in_range", "op": "<", "value": 600, "channel": "enemy_near"}
 	var wpn := d.add_part("wpn_railgun", Vector2i(5, 3))
 	d.parts[wpn]["mods"] = [{"id": "pierce", "n": 2}, {"id": "overcharge", "n": 1}]
 	d.name = tag + "_A"
@@ -613,7 +618,7 @@ func _test_blueprints(t: TestCtx) -> void:
 		t.eq(loaded.parts[wpn]["mods"], [{"id": "pierce", "n": 2}, {"id": "overcharge", "n": 1}], "mod order survives save/load")
 		t.eq(loaded.parts[sensor]["custom"], d.parts[sensor]["custom"], "logic config survives save/load")
 	# overwrite detection
-	var other := _base_ship()
+	var other := d.clone()
 	other.name = d.name
 	t.ok(not Blueprints.conflicts_with_saved(other, d.name), "identical design does not conflict")
 	other.add_part("hull", Vector2i(9, 9))
@@ -662,8 +667,12 @@ func _test_blueprints(t: TestCtx) -> void:
 	t.ok(Blueprints.save(inv), "invalid draft can still be saved")
 	t.ok(Blueprints.load_blueprint(inv.name) != null, "invalid draft loads back")
 	Blueprints.delete(inv.name)
-	# path safety
-	t.eq(Blueprints.path_for("../../evil"), Blueprints.DIR + "__.._evil.json", "path traversal name sanitised")
+	# path safety: every character outside [A-Za-z0-9 _-] becomes '_', so no dots or separators
+	t.eq(Blueprints.path_for("../../evil"), Blueprints.DIR + "______evil.json", "path traversal name sanitised")
+	for evil: String in ["../../evil", "..\\..\\evil", "a/b", "..", ".", "CON", "  "]:
+		var stem := Blueprints.safe_file_stem(evil)
+		t.ok(not stem.contains("..") and not stem.contains("/") and not stem.contains("\\") and not stem.contains("."), "sanitised stem is path-safe: %s -> %s" % [evil, stem])
+		t.ok(Blueprints.path_for(evil).begins_with(Blueprints.DIR), "sanitised path stays in the blueprint dir: " + evil)
 	Blueprints.delete(d.name)
 
 # --- screen tests ----------------------------------------------------------------------------
@@ -1118,12 +1127,31 @@ func _test_screen_input(t: TestCtx) -> void:
 	pick_btn.pressed = true
 	pick_btn.position = canvas.world_to_screen(Vector2(0 * 32 + 16, 1 * 32 + 16))
 	canvas._gui_input(pick_btn)
-	t.eq(canvas.active_part, "hull", "MMB picks the part under the cursor")
 	var pick_up := InputEventMouseButton.new()
 	pick_up.button_index = MOUSE_BUTTON_MIDDLE
 	pick_up.pressed = false
 	pick_up.position = pick_btn.position
 	canvas._gui_input(pick_up)
+	t.eq(canvas.active_part, "hull", "MMB picks the part under the cursor")
+	# MMB drag pans without picking whatever is under the press position
+	var drag_press := InputEventMouseButton.new()
+	drag_press.button_index = MOUSE_BUTTON_MIDDLE
+	drag_press.pressed = true
+	drag_press.position = canvas.world_to_screen(Vector2(5 * 32 + 16, 2 * 32 + 16))
+	canvas._gui_input(drag_press)
+	var drag_move := InputEventMouseMotion.new()
+	drag_move.position = drag_press.position + Vector2(48, 32)
+	drag_move.relative = Vector2(48, 32)
+	drag_move.button_mask = MOUSE_BUTTON_MASK_MIDDLE
+	var vc_drag_before := canvas.view_center
+	canvas._gui_input(drag_move)
+	var drag_release := InputEventMouseButton.new()
+	drag_release.button_index = MOUSE_BUTTON_MIDDLE
+	drag_release.pressed = false
+	drag_release.position = drag_move.position
+	canvas._gui_input(drag_release)
+	t.eq(canvas.active_part, "hull", "MMB drag pans without picking a part")
+	t.ok(not canvas.view_center.is_equal_approx(vc_drag_before), "MMB drag pans the view")
 
 	# X removes selected part
 	canvas.clear_active()
@@ -1347,6 +1375,34 @@ func _test_screen_dialogs(t: TestCtx) -> void:
 	t.eq(scr.model.design.name, tag, "undo restores previous design")
 	scr.close_dialog()
 	t.ok(not scr.is_dialog_open(), "close_dialog closes")
+
+	# Every Load button in the load dialog is wired: clicking an example row loads it.
+	scr.open_load_dialog()
+	await t.step(1)
+	var load_list2 := scr.find_child("LoadList", true, false)
+	t.ok(load_list2 != null, "load dialog list exists")
+	var example_btn: Button = null
+	var wired_count := 0
+	if load_list2 != null:
+		for row_v: Variant in load_list2.get_children():
+			if not (row_v is Node):
+				continue
+			var row_n := row_v as Node
+			var row_load := row_n.find_child("LoadButton", true, false) as Button
+			if row_load != null and row_load.pressed.get_connections().size() > 0:
+				wired_count += 1
+			for lbl_v: Variant in row_n.find_children("*", "Label", true, false):
+				if lbl_v is Label and (lbl_v as Label).text == "Bulwark Gunship":
+					example_btn = row_load
+	t.ok(wired_count >= 6, "every Load button in the load dialog is wired (%d)" % wired_count)
+	t.ok(example_btn != null, "example row Load button found")
+	if example_btn != null:
+		example_btn.pressed.emit()
+	await t.step(1)
+	t.ok(not scr.is_dialog_open(), "clicking an example Load button closes the dialog")
+	t.eq(scr.model.design.name, "Bulwark Gunship", "clicking an example Load button loads that design")
+	t.ok(scr.model.undo(), "example load is undoable")
+	t.eq(scr.model.design.name, tag, "undo after example load restores previous design")
 
 	# Export dialog shows the share string; copy button does not crash
 	scr.open_export_dialog()
