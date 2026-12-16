@@ -1,0 +1,183 @@
+﻿diff --git a/acemusic/backend/pytorch/nanovllm/gdn.py b/acemusic/backend/pytorch/nanovllm/gdn.py
+index d9df3f0..cf3cfb1 100644
+--- a/acemusic/backend/pytorch/nanovllm/gdn.py
++++ b/acemusic/backend/pytorch/nanovllm/gdn.py
+@@ -49,6 +49,11 @@ GDN_WARPS = int(os.environ.get("ACEMUSIC_NANOVLLM_GDN_WARPS", "1"))
+ # The fused step is the default; ``ACEMUSIC_NANOVLLM_GDN_FUSED=0`` restores the Torch chain
+ # so the two can be compared on the same song.
+ GDN_FUSED = os.environ.get("ACEMUSIC_NANOVLLM_GDN_FUSED", "1") not in ("", "0")
++# Megakernel: one launch per visit fuses the recurrence AND its gated output norm (instead of
++# two launches and the intermediate head output buffer). For shapes up to 128x128 per head the
++# whole state tile fits one program; larger shapes keep the two-launch path.
++GDN_MEGAKERNEL = os.environ.get("ACEMUSIC_NANOVLLM_GDN_MEGAKERNEL", "1") not in ("", "0")
++GDN_MEGA_WARPS = int(os.environ.get("ACEMUSIC_NANOVLLM_GDN_MEGA_WARPS", "8"))
+ # Transformers' ``softplus`` switches to the identity above this argument.
+ SOFTPLUS_THRESHOLD = 20.0
+ 
+@@ -214,19 +219,116 @@ if triton is not None:
+         mixed = (gate * tl.sigmoid(gate)).to(DTYPE).to(tl.float32)
+         tl.store(out_ptr + base + cols, (normed * mixed).to(DTYPE), mask=mask)
+ 
++    @triton.jit
++    def _gdn_decode_norm_megakernel(
++        mixed_ptr,
++        beta_ptr,
++        a_ptr,
++        z_ptr,
++        weight_ptr,
++        out_ptr,
++        state_ptr,
++        A_log_ptr,
++        dt_bias_ptr,
++        KD: tl.constexpr,
++        VD: tl.constexpr,
++        K_OFF: tl.constexpr,
++        V_OFF: tl.constexpr,
++        EPS: tl.constexpr,
++        QSCALE: tl.constexpr,
++        THRESHOLD: tl.constexpr,
++        INPUT_DTYPE: tl.constexpr,
++        OUTPUT_DTYPE: tl.constexpr,
++        ROUND_BETA: tl.constexpr,
++        BLOCK_KD: tl.constexpr,
++        BLOCK_VD: tl.constexpr,
++    ):
++        """Fused megakernel for one GDN visit: recurrence + gated RMSNorm in one launch.
++
++        One program owns a whole head (``[KD, VD]`` state tile, 128x128 for Qwen3.5-2B).
++        It applies the float32 gated delta rule in place and keeps ``y = sum_k state[k, v] * q[k]``
++        in registers, so the RMS variance and the ``weight * rms(y) * silu(z)`` gate are
++        computed and written without materialising the intermediate head output or launching
++        the separate ``_gated_norm_kernel``. ``y`` is rounded to the output dtype before the
++        norm, matching the two-launch chain's rounding order.
++        """
++        head = tl.program_id(0)
++        k_off = tl.arange(0, BLOCK_KD)
++        v_off = tl.arange(0, BLOCK_VD)
++        km = k_off < KD
++        vm = v_off < VD
++        q = tl.load(mixed_ptr + head * KD + k_off, mask=km, other=0.0).to(tl.float32)
++        k = tl.load(mixed_ptr + K_OFF + head * KD + k_off, mask=km, other=0.0).to(tl.float32)
++        v = tl.load(mixed_ptr + V_OFF + head * VD + v_off, mask=vm, other=0.0).to(tl.float32)
++        q = q * (1.0 / tl.sqrt(tl.sum(q * q, axis=0) + EPS)) * QSCALE
++        k = k * (1.0 / tl.sqrt(tl.sum(k * k, axis=0) + EPS))
++        beta = 1.0 / (1.0 + tl.exp(-tl.load(beta_ptr + head).to(tl.float32)))
++        if ROUND_BETA:
++            beta = beta.to(INPUT_DTYPE).to(tl.float32)
++        argument = tl.load(a_ptr + head).to(tl.float32) + tl.load(dt_bias_ptr + head).to(tl.float32)
++        softplus = tl.where(argument > THRESHOLD, argument, tl.log(1.0 + tl.exp(tl.minimum(argument, THRESHOLD))))
++        decay = tl.exp(-tl.exp(tl.load(A_log_ptr + head).to(tl.float32)) * softplus)
++        tile = state_ptr + (head * KD + k_off)[:, None] * VD + v_off[None, :]
++        mask2 = km[:, None] & vm[None, :]
++        state = tl.load(tile, mask=mask2, other=0.0) * decay
++        delta = (v - tl.sum(state * k[:, None], axis=0)) * beta
++        state = state + k[:, None] * delta[None, :]
++        tl.store(tile, state, mask=mask2)
++        y = tl.sum(state * q[:, None], axis=0).to(OUTPUT_DTYPE).to(tl.float32)
++        variance = tl.sum(tl.where(vm, y * y, 0.0), axis=0) / VD
++        w = tl.load(weight_ptr + v_off, mask=vm, other=0.0).to(tl.float32)
++        normed = (y * (1.0 / tl.sqrt(variance + EPS)) * w).to(OUTPUT_DTYPE).to(tl.float32)
++        gate = tl.load(z_ptr + head * VD + v_off, mask=vm, other=0.0).to(tl.float32)
++        mixed_gate = (gate * tl.sigmoid(gate)).to(OUTPUT_DTYPE).to(tl.float32)
++        tl.store(out_ptr + head * VD + v_off, (normed * mixed_gate).to(OUTPUT_DTYPE), mask=vm)
+ 
+-def fused_decode(mixed, beta, a, z, state, A_log, dt_bias, weight, eps, dtype):
+-    """One decode row of a GDN visit: the recurrence, then its gated norm, in two launches.
+ 
+-    ``mixed`` is the convolution output of this token, ``[conv_dim]``, holding
+-    ``[query | key | value]``; ``beta`` and ``a`` are the two scalar projections of the visit;
+-    ``z`` is the gate row, ``[heads, value_dim]``; ``state`` is this visit's float32
+-    recurrence, ``[1, heads, key_dim, value_dim]``, which the kernel updates in place.
+-    Returns the normalised output row, ``[heads * value_dim]``, in ``dtype``.
++def fused_decode(mixed, beta, a, z, state, A_log, dt_bias, weight, eps, dtype):
++    """One decode row of a GDN visit: the recurrence, then its gated norm.
++
++    When ``GDN_MEGAKERNEL`` is on and the head fits a 128x128 tile (Qwen3.5-2B: 16 heads of
++    128x128), ``_gdn_decode_norm_megakernel`` does the whole visit in one launch: it updates
++    the float32 state in place, computes ``y = state^T q`` in registers, then applies the
++    RMSNorm and the SiLU gate before writing the output row. That removes the intermediate
++    ``out`` buffer and the second launch. Larger or unusual shapes fall back to the original
++    two-launch path (``_gdn_decode_kernel`` + ``_gated_norm_kernel``).
+     """
+     heads, value_dim = z.shape[-2], z.shape[-1]
+     key_dim = state.shape[-2]
+     bias_rows = heads * key_dim
++    if (
++        triton is not None
++        and GDN_MEGAKERNEL
++        and key_dim <= 128
++        and value_dim <= 128
++        and state.is_contiguous()
++    ):
++        out = torch.empty((1, 1, heads * value_dim), dtype=dtype, device=z.device)
++        _gdn_decode_norm_megakernel[(heads,)](
++            mixed,
++            beta,
++            a,
++            z,
++            weight,
++            out,
++            state,
++            A_log,
++            dt_bias,
++            KD=key_dim,
++            VD=value_dim,
++            K_OFF=bias_rows,
++            V_OFF=2 * bias_rows,
++            EPS=eps,
++            QSCALE=float(key_dim) ** -0.5,
++            THRESHOLD=SOFTPLUS_THRESHOLD,
++            INPUT_DTYPE=tl.bfloat16 if dtype is torch.bfloat16 else tl.float16,
++            OUTPUT_DTYPE=tl.bfloat16 if dtype is torch.bfloat16 else tl.float16,
++            ROUND_BETA=True,
++            BLOCK_KD=triton.next_power_of_2(key_dim),
++            BLOCK_VD=triton.next_power_of_2(value_dim),
++            num_warps=GDN_MEGA_WARPS,
++        )
++        return out
+     out = torch.empty((1, 1, heads, value_dim), dtype=dtype, device=z.device)
+     _gdn_decode_kernel[(heads, triton.cdiv(value_dim, GDN_BV))](
+         mixed,
+diff --git a/acemusic/backend/pytorch/nanovllm/layers.py b/acemusic/backend/pytorch/nanovllm/layers.py
+index c1fcb45..af8c7af 100644
+--- a/acemusic/backend/pytorch/nanovllm/layers.py
++++ b/acemusic/backend/pytorch/nanovllm/layers.py
+@@ -92,12 +92,34 @@ class Qwen35RMSNorm(nn.Module):
+         super().__init__()
+         self.eps = eps
+         self.weight = nn.Parameter(torch.zeros(dim))
++        # Cached (weight + 1) in the layer dtype: plain forward no longer launches an extra
++        # elementwise add kernel per norm (33 per decode token across the looped backbone).
++        self._cached_w1 = None
++        self._cached_w1_version = -1
++        self._cached_w1_ptr = 0
++        self._cached_w1_key = None
++
++    def _weight_plus_one(self, dtype):
++        w = self.weight
++        key = (dtype, w.device)
++        if (
++            self._cached_w1 is not None
++            and self._cached_w1_version == w._version
++            and self._cached_w1_ptr == w.data_ptr()
++            and self._cached_w1_key == key
++        ):
++            return self._cached_w1
++        cached = (w + 1.0).to(dtype)
++        self._cached_w1 = cached
++        self._cached_w1_version = w._version
++        self._cached_w1_ptr = w.data_ptr()
++        self._cached_w1_key = key
++        return cached
+ 
+     def forward(self, x):
+-        # The released weight is zero-centred. Adding one is one elementwise kernel over 2 048
+-        # values per token, which is nothing next to the norm itself.
+-        weight = (self.weight + 1.0).to(x.dtype)
+-        return F.rms_norm(x, (x.shape[-1],), weight, self.eps)
++        # The released weight is zero-centred; precompute (weight + 1) once instead of
++        # launching an elementwise add over the whole row on every token.
++        return F.rms_norm(x, (x.shape[-1],), self._weight_plus_one(x.dtype), self.eps)
+ 
+     def add_norm(self, residual, x):
+         """``(residual + x, rms_norm(residual + x))`` in one launch for the decode row.
