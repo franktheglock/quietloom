@@ -1,0 +1,326 @@
+class_name WeaponController
+extends Node
+## Per-vessel weapon firing (DESIGN.md 6). Reads `vessel.control.fire` (slot -> bool) every physics
+## tick and fires every alive, enabled weapon part whose `key` equals that slot. Toggle parts flip
+## on each press edge of their slot. Rebuilds its weapon list on the vessel's `structure_changed`.
+
+var vessel: Vessel = null
+var projectiles: Projectiles = null
+var weapons: Array[Dictionary] = []
+var shots_fired: int = 0
+var last_fired: float = 0.0            # controller clock (seconds) of the most recent shot
+var last_fired_by_uid: Dictionary = {}  # weapon part uid -> clock time of its last shot
+
+var _slot_prev: Dictionary = {}        # slot key -> was held last tick
+var _toggled: Dictionary = {}          # toggle weapon uid -> on/off
+var _dirty: bool = true
+var _has_toggles: bool = false
+var _clock: float = 0.0
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+func _init() -> void:
+	_rng.randomize()
+
+func _ready() -> void:
+	if vessel == null:
+		var par: Node = get_parent()
+		if par is Vessel:
+			vessel = par as Vessel
+	if vessel != null and not vessel.structure_changed.is_connected(_on_structure_changed):
+		vessel.structure_changed.connect(_on_structure_changed)
+	_dirty = true
+
+func _on_structure_changed() -> void:
+	_dirty = true
+
+func _get_projectiles() -> Projectiles:
+	if projectiles != null and is_instance_valid(projectiles):
+		return projectiles
+	var gv: Variant = Game.get("projectiles")
+	if gv is Projectiles:
+		projectiles = gv as Projectiles
+		return projectiles
+	return null
+
+func _rebuild() -> void:
+	_dirty = false
+	var old_cd: Dictionary = {}
+	for w: Dictionary in weapons:
+		old_cd[int(w["uid"])] = float(w["cooldown"])
+	weapons.clear()
+	_has_toggles = false
+	if vessel == null or not is_instance_valid(vessel) or vessel.design == null:
+		return
+	for uid_v: Variant in vessel.design.parts:
+		var uid: int = int(uid_v)
+		var p: Dictionary = vessel.design.parts[uid_v]
+		var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+		if not def.has("weapon"):
+			continue
+		var wid: String = str(def.get("weapon", ""))
+		if wid == "" or not DB.weapons.has(wid):
+			continue
+		var wdef: Dictionary = DB.weapons[wid]
+		var mods_v: Variant = p.get("mods", [])
+		var mods: Array = mods_v if mods_v is Array else []
+		var effects: Array[ProjEffect] = build_effects(wdef, mods)
+		var mults: Dictionary = shot_multipliers(effects)
+		var is_toggle: bool = bool(p.get("toggle", false))
+		if is_toggle:
+			_has_toggles = true
+		weapons.append({
+			"uid": uid,
+			"weapon_id": wid,
+			"def": wdef,
+			"key": str(p.get("key", "")),
+			"toggle": is_toggle,
+			"channel": str(p.get("channel", "")),
+			"effects": effects,
+			"dmg_mult": float(mults["dmg"]),
+			"heat_mult": float(mults["heat"]),
+			"energy_mult": float(mults["energy"]),
+			"cooldown": float(old_cd.get(uid, 0.0)),
+		})
+	if not _toggled.is_empty():
+		var alive: Dictionary = {}
+		for w: Dictionary in weapons:
+			if bool(w["toggle"]):
+				alive[int(w["uid"])] = true
+		for uid_v2: Variant in _toggled.keys():
+			if not alive.has(int(uid_v2)):
+				_toggled.erase(uid_v2)
+
+## Builds the ordered effect list of a weapon: base effects from the weapon definition first
+## (pierce, homing, splash, emp, proximity), then the part's mod stack in order.
+static func build_effects(wdef: Dictionary, mod_entries: Array) -> Array[ProjEffect]:
+	var effects: Array[ProjEffect] = []
+	if wdef.is_empty():
+		return effects
+	var pierce_n: int = int(wdef.get("pierce", 0))
+	if pierce_n > 0:
+		var e_p: ProjEffect = ProjEffect.create_typed("pierce", 1, {"count": pierce_n, "falloff": 0.85})
+		if e_p != null:
+			effects.append(e_p)
+	var homing_v: Variant = wdef.get("homing", 0.0)
+	var homing_rate: float = float(homing_v) if (homing_v is int or homing_v is float) else 0.0
+	if homing_rate > 0.0:
+		var e_h: ProjEffect = ProjEffect.create_typed("homing", 1, {"turn": homing_rate, "range": 800.0})
+		if e_h != null:
+			effects.append(e_h)
+	var splash_v: Variant = wdef.get("splash", 0.0)
+	var splash_r: float = float(splash_v) if (splash_v is int or splash_v is float) else 0.0
+	if splash_r > 0.0:
+		var e_x: ProjEffect = ProjEffect.create_typed("explosive", 1, {"radius": splash_r, "frac": 0.45})
+		if e_x != null:
+			effects.append(e_x)
+	var emp_v: Variant = wdef.get("emp", 0.0)
+	var emp_dur: float = float(emp_v) if (emp_v is int or emp_v is float) else 0.0
+	if emp_dur > 0.0:
+		var e_e: ProjEffect = ProjEffect.create_typed("emp", 1, {"dur": emp_dur, "radius": 0.0})
+		if e_e != null:
+			effects.append(e_e)
+	var prox_v: Variant = wdef.get("proximity", 0.0)
+	var prox_r: float = float(prox_v) if (prox_v is int or prox_v is float) else 0.0
+	if prox_r > 0.0:
+		var e_pr: ProjEffect = ProjEffect.create_typed("proximity", 1, {"radius": prox_r})
+		if e_pr != null:
+			effects.append(e_pr)
+	for m_v: Variant in mod_entries:
+		if not (m_v is Dictionary):
+			continue
+		var md: Dictionary = m_v
+		var mid: String = str(md.get("id", ""))
+		var n: int = int(md.get("n", 1))
+		if mid == "" or n <= 0:
+			continue
+		var me: ProjEffect = ProjEffect.create(mid, n)
+		if me != null:
+			effects.append(me)
+	return effects
+
+## Combined overcharge multipliers of an effect list: {dmg, heat, energy}.
+static func shot_multipliers(effects: Array) -> Dictionary:
+	var dm: float = 1.0
+	var hm: float = 1.0
+	var em: float = 1.0
+	for e_v: Variant in effects:
+		if not (e_v is ProjEffect):
+			continue
+		var e: ProjEffect = e_v
+		if e.type != "overcharge":
+			continue
+		var n: float = float(e.stacks)
+		dm *= pow(float(e.params.get("dmg_mult", 1.35)), n)
+		hm *= pow(float(e.params.get("heat_mult", 1.5)), n)
+		em *= pow(float(e.params.get("energy_mult", 1.3)), n)
+	return {"dmg": dm, "heat": hm, "energy": em}
+
+func weapon_count() -> int:
+	return weapons.size()
+
+func _physics_process(delta: float) -> void:
+	if vessel == null or not is_instance_valid(vessel):
+		return
+	_clock += delta
+	if _dirty:
+		_rebuild()
+	if vessel.design == null or vessel.is_derelict or weapons.is_empty():
+		# Still track slot edges so toggles do not fire spuriously after a rebuild.
+		_update_slot_prev(vessel.control.get("fire", {}))
+		return
+	var fire_v: Variant = vessel.control.get("fire", {})
+	var fire: Dictionary = fire_v if fire_v is Dictionary else {}
+
+	# Toggle parts flip on each press edge of their slot.
+	if _has_toggles:
+		for w: Dictionary in weapons:
+			if not bool(w["toggle"]):
+				continue
+			var key_t: String = str(w["key"])
+			if key_t == "":
+				continue
+			var cur: bool = bool(fire.get(key_t, false))
+			var prev: bool = bool(_slot_prev.get(key_t, false))
+			if cur and not prev:
+				var tuid: int = int(w["uid"])
+				_toggled[tuid] = not bool(_toggled.get(tuid, false))
+	_update_slot_prev(fire)
+
+	var proj: Projectiles = _get_projectiles()
+	if proj == null:
+		return
+	var design: ShipDesign = vessel.design
+	for w2: Dictionary in weapons:
+		var cd: float = float(w2["cooldown"]) - delta
+		if cd > 0.0:
+			w2["cooldown"] = cd
+			continue
+		w2["cooldown"] = 0.0
+		var uid: int = int(w2["uid"])
+		var key: String = str(w2["key"])
+		if key == "":
+			continue
+		var want: bool = false
+		if bool(w2["toggle"]):
+			want = bool(_toggled.get(uid, false))
+		else:
+			want = bool(fire.get(key, false))
+		if not want:
+			continue
+		if design == null or not design.parts.has(uid):
+			continue
+		var part: Dictionary = design.parts[uid]
+		if vessel.is_part_disabled(uid) or bool(vessel.is_derelict):
+			continue
+		var ch: String = str(part.get("channel", ""))
+		if ch != "" and not bool(vessel.channels.get(ch, false)):
+			continue
+		if float(vessel.hp.get(uid, 0.0)) <= 0.0:
+			continue
+		var pr: float = vessel.power_ratio
+		if pr <= 0.0001:
+			continue
+		var wdef: Dictionary = w2["def"]
+		var rate: float = float(wdef.get("rate", 1.0))
+		if rate <= 0.0:
+			continue
+
+		# Ammo (from cargo): no ammo, no shot.
+		var ammo_v: Variant = wdef.get("ammo", null)
+		var ammo_id: String = str(ammo_v) if (ammo_v is String or ammo_v is StringName) else ""
+		var ammo_cost: int = int(wdef.get("ammo_per_shot", 0))
+		var ammo_taken: int = 0
+		if ammo_id != "" and ammo_cost > 0:
+			ammo_taken = vessel.take_cargo(ammo_id, ammo_cost)
+			if ammo_taken < ammo_cost:
+				if ammo_taken > 0:
+					vessel.add_cargo(ammo_id, ammo_taken)
+				continue
+
+		# Power: if less than half is granted, skip the shot (and refund the ammo).
+		var e_cost: float = float(wdef.get("energy_per_shot", 0.0)) * float(w2["energy_mult"])
+		if e_cost > 0.0:
+			var granted: float = vessel.draw_power(e_cost)
+			if granted < 0.5:
+				if ammo_taken > 0:
+					vessel.add_cargo(ammo_id, ammo_taken)
+				continue
+
+		# Heat.
+		var h_amount: float = float(wdef.get("heat_per_shot", 0.0)) * float(w2["heat_mult"])
+		if h_amount > 0.0:
+			vessel.add_heat(h_amount)
+
+		# Muzzle, facing, inherit, spec.
+		var part_rot: int = posmod(int(part.get("rot", 0)), 4)
+		var local_dir: Vector2 = C.facing(part_rot)
+		var xf: Transform2D = vessel.global_transform
+		var aim_dir: Vector2 = xf.basis_xform(local_dir)
+		if aim_dir.length_squared() < 0.000001:
+			aim_dir = Vector2.RIGHT
+		aim_dir = aim_dir.normalized()
+		var muzzle: Vector2 = vessel.part_world_pos(uid)
+		var def_id: String = str(part.get("def", ""))
+		var psize: Vector2i = DB.part_size(def_id, part_rot)
+		var extent: float = float(psize.x) if (part_rot & 1) == 0 else float(psize.y)
+		var half_len: float = extent * float(C.PART) * 0.5
+		muzzle += aim_dir * half_len
+		var col: Color = Color(1.0, 0.85, 0.5, 1.0)
+		var col_v: Variant = wdef.get("color", null)
+		if col_v is Array and (col_v as Array).size() >= 3:
+			col = Color(float((col_v as Array)[0]), float((col_v as Array)[1]), float((col_v as Array)[2]), 1.0)
+		var spec: Dictionary = {
+			"dmg": float(wdef.get("dmg", 0.0)) * float(w2["dmg_mult"]),
+			"type": str(wdef.get("type", "kinetic")),
+			"speed": float(wdef.get("speed", 600.0)),
+			"life": float(wdef.get("life", 1.0)),
+			"size": float(wdef.get("size", 3.0)),
+			"color": col,
+			"effects": w2["effects"],
+			"weapon": str(w2["weapon_id"]),
+		}
+		if wdef.has("mining"):
+			spec["mining"] = wdef["mining"]
+		if wdef.has("gravity_pull"):
+			spec["gravity_pull"] = float(wdef["gravity_pull"])
+		var pellets: int = maxi(1, int(wdef.get("pellets", 1)))
+		var spread_rad: float = deg_to_rad(maxf(0.0, float(wdef.get("spread", 0.0))))
+		var inherit: Vector2 = vessel.linear_velocity
+		for pi in pellets:
+			var ang: float = 0.0
+			if spread_rad > 0.0:
+				ang = _rng.randf_range(-0.5, 0.5) * spread_rad
+			var d: Vector2 = aim_dir.rotated(ang)
+			proj.fire(spec, muzzle, d, vessel, vessel.team, inherit)
+
+		w2["cooldown"] = 1.0 / (rate * pr)
+		var recoil: float = float(wdef.get("recoil", 0.0))
+		if recoil > 0.0 and vessel.is_inside_tree():
+			vessel.apply_impulse(-aim_dir * recoil, muzzle - vessel.global_position)
+		shots_fired += 1
+		last_fired = _clock
+		last_fired_by_uid[uid] = _clock
+		Ev.emit("fx_muzzle", {"pos": muzzle, "dir": aim_dir, "color": col, "size": float(wdef.get("size", 3.0))})
+		var sfx_name: String = str(wdef.get("sfx", ""))
+		if sfx_name != "":
+			Sfx.play_at(sfx_name, muzzle, 1.0, 1.0)
+
+func _update_slot_prev(fire_v: Variant) -> void:
+	if not (fire_v is Dictionary):
+		if not _slot_prev.is_empty():
+			_slot_prev.clear()
+		return
+	var fire: Dictionary = fire_v
+	if _slot_prev.is_empty():
+		for key_v: Variant in fire:
+			_slot_prev[str(key_v)] = bool(fire[key_v])
+		return
+	if fire.is_empty():
+		_slot_prev.clear()
+		return
+	for key_v2: Variant in _slot_prev.keys():
+		var ks: String = str(key_v2)
+		if not fire.has(ks):
+			_slot_prev[ks] = false
+	for key_v3: Variant in fire:
+		_slot_prev[str(key_v3)] = bool(fire[key_v3])
