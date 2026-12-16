@@ -122,12 +122,7 @@ func _build() -> void:
 		return
 	_built = true
 
-	_dim = ColorRect.new()
-	_dim.name = "Dim"
-	_dim.color = UiTheme.DIM_OVERLAY
-	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(_dim)
+	_dim = UiTheme.add_crt_backdrop(self)
 
 	_build_setup_panel()
 	_build_running_banner()
@@ -144,7 +139,8 @@ func _build_setup_panel() -> void:
 	panel.name = "SetupPanel"
 	panel.custom_minimum_size = Vector2(760, 0)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), UiTheme.BORDER, 0, 1))
+	UiTheme.decorate(panel, UiTheme.BRACKET, true, 14.0)
 	_setup_center.add_child(panel)
 
 	var m := MarginContainer.new()
@@ -165,8 +161,7 @@ func _build_setup_panel() -> void:
 	tag_col.add_theme_constant_override("separation", 2)
 	head.add_child(tag_col)
 	tag_col.add_child(UiTheme.make_label("■  QUIETLOOM  //  DIAGNOSTICS", 12, UiTheme.AMBER_DEEP))
-	var title := UiTheme.make_label("PERFORMANCE BENCHMARK", 30, UiTheme.AMBER)
-	title.add_theme_font_override("font", UiTheme.font(true))
+	var title := UiTheme.make_title("PERFORMANCE BENCHMARK", 48, Color(1.0, 0.83, 0.58, 1.0))
 	tag_col.add_child(title)
 	_back_btn = UiTheme.make_button("Back  [Esc]")
 	_back_btn.name = "BackButton"
@@ -322,7 +317,8 @@ func _build_results_panel() -> void:
 	panel.name = "ResultsPanel"
 	panel.custom_minimum_size = Vector2(960, 680)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), UiTheme.BORDER, 0, 1))
+	UiTheme.decorate(panel, UiTheme.BRACKET, true, 14.0)
 	_results_center.add_child(panel)
 
 	var m := MarginContainer.new()
@@ -338,8 +334,7 @@ func _build_results_panel() -> void:
 
 	var head := HBoxContainer.new()
 	col.add_child(head)
-	var t_lbl := UiTheme.make_label("BENCHMARK RESULTS", 28, UiTheme.AMBER)
-	t_lbl.add_theme_font_override("font", UiTheme.font(true))
+	var t_lbl := UiTheme.make_title("BENCHMARK RESULTS", 45, Color(1.0, 0.83, 0.58, 1.0))
 	t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(t_lbl)
 
@@ -477,8 +472,7 @@ func _populate_results(report: Dictionary) -> void:
 	score_col.custom_minimum_size = Vector2(210, 0)
 	hrow.add_child(score_col)
 	score_col.add_child(UiTheme.make_label("QUIETLOOM SCORE", 12, UiTheme.TEXT_FAINT))
-	var score_lbl := UiTheme.make_label("%d" % int(ov.get("score", 0)), 42, UiTheme.AMBER)
-	score_lbl.add_theme_font_override("font", UiTheme.font(true))
+	var score_lbl := UiTheme.make_title("%d" % int(ov.get("score", 0)), 67, Color(1.0, 0.83, 0.58, 1.0))
 	score_col.add_child(score_lbl)
 	var grade_lbl := UiTheme.make_label(str(ov.get("grade", "OK")), 15, UiTheme.kind_color(str(ov.get("grade_kind", "info"))))
 	grade_lbl.add_theme_font_override("font", UiTheme.font(true))

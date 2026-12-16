@@ -56,7 +56,8 @@ func _build() -> void:
 	panel.name = "Panel"
 	panel.custom_minimum_size = Vector2(560.0, 0.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.55), 14, 1))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.55), 0, 1))
+	UiTheme.decorate(panel, Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.9), true, 14.0)
 	center.add_child(panel)
 
 	var margin := MarginContainer.new()
@@ -74,7 +75,7 @@ func _build() -> void:
 	var tag := UiTheme.make_label("QUIETLOOM  //  ON FOOT", 13, UiTheme.TEAL_SOFT)
 	col.add_child(tag)
 
-	var title := UiTheme.make_label("YOU DIED", 48, UiTheme.RED)
+	var title := UiTheme.make_title("YOU DIED", 77, UiTheme.RED)
 	title.name = "Title"
 	col.add_child(title)
 

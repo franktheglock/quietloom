@@ -67,11 +67,7 @@ func _build() -> void:
 	if _built:
 		return
 	_built = true
-	var dim := ColorRect.new()
-	dim.color = Color(UiTheme.DIM_OVERLAY.r, UiTheme.DIM_OVERLAY.g, UiTheme.DIM_OVERLAY.b, 0.84)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(dim)
+	UiTheme.add_crt_backdrop(self, {"darken": 0.28})
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -79,7 +75,8 @@ func _build() -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(900, 620)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.70), 1, 2))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.70), 0, 1))
+	UiTheme.decorate(panel, UiTheme.BRACKET, true, 14.0)
 	center.add_child(panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 44)
@@ -91,8 +88,7 @@ func _build() -> void:
 	col.add_theme_constant_override("separation", 14)
 	margin.add_child(col)
 	col.add_child(UiTheme.make_label("■  QUIETLOOM  //  THE LOOM AND THE QUIET", 13, UiTheme.AMBER_DEEP))
-	var title := UiTheme.make_label("EPILOGUE", 40, UiTheme.AMBER)
-	title.add_theme_font_override("font", UiTheme.font(true))
+	var title := UiTheme.make_title("EPILOGUE", 64, Color(1.0, 0.83, 0.58, 1.0))
 	col.add_child(title)
 	var sub := UiTheme.make_label("The last lighthouse turns at the rim. The thread is in your hand.", 17, UiTheme.TEXT_DIM)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

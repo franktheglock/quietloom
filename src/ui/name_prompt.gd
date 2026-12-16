@@ -72,12 +72,7 @@ func _pause_world() -> void:
 
 func _build_ui() -> void:
 	# Dim backdrop.
-	var dim := ColorRect.new()
-	dim.name = "Dim"
-	dim.color = UiTheme.DIM_OVERLAY
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(dim)
+	UiTheme.add_crt_backdrop(self)
 	var center := CenterContainer.new()
 	center.name = "Center"
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -86,7 +81,8 @@ func _build_ui() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
 	_panel.custom_minimum_size = Vector2(PANEL_W, 0.0)
-	_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
+	_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), UiTheme.BORDER, 0, 1))
+	UiTheme.decorate(_panel, UiTheme.BRACKET, true, 14.0)
 	center.add_child(_panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 28)
@@ -114,7 +110,7 @@ func _build_ui() -> void:
 	var kind_l := UiTheme.make_label("SURVEY LOG", 12, UiTheme.TEXT_FAINT)
 	head_row.add_child(kind_l)
 	vbox.add_child(UiTheme.make_label("You discovered:", 17, UiTheme.TEXT_DIM))
-	var gen := UiTheme.make_label(generated_name, 30, UiTheme.AMBER)
+	var gen := UiTheme.make_title(generated_name, 48, Color(1.0, 0.83, 0.58, 1.0))
 	gen.name = "GeneratedName"
 	gen.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	gen.custom_minimum_size = Vector2(PANEL_W - 56.0, 0.0)

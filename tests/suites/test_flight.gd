@@ -294,7 +294,7 @@ func _test_pause_menu(t: TestCtx) -> void:
 		var b := screen.find_child(btn_name, true, false) as Button
 		t.ok(b != null, "pause menu has %s" % btn_name)
 	var quit_btn := screen.find_child("QuitButton", true, false) as Button
-	t.ok(quit_btn != null and quit_btn.text == "Quit to Desktop", "quit button labelled Quit to Desktop")
+	t.ok(quit_btn != null and str(quit_btn.text).to_lower() == "quit to desktop", "quit button labelled Quit to Desktop")
 	t.ok(str(quit_btn.text).to_lower().find("settings") < 0, "no dead Settings button")
 
 	# Controls button shows the live bindings from Keys.

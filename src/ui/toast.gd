@@ -10,6 +10,9 @@ var text: String = ""
 var kind: String = "info"
 var age: float = 0.0
 var lines: int = 1
+var count: int = 1   # repeats of the same message fold into one line (xN)
+
+const TYPE_CPS := 90.0   # typed-in reveal speed, characters per second
 
 func _init(p_text: String = "", p_kind: String = "info") -> void:
 	text = p_text
@@ -43,3 +46,14 @@ func alpha() -> float:
 func slide_in() -> float:
 	var t := clampf(age / 0.22, 0.0, 1.0)
 	return 1.0 - (1.0 - t) * (1.0 - t)
+
+## Number of characters revealed so far (terminal type-in effect).
+func revealed_chars() -> int:
+	if count > 1 or UiTheme.motion() <= 0.0:
+		return text.length()
+	return mini(text.length(), int(age * TYPE_CPS) + 1)
+
+## Re-arms a repeated message: keeps the line, bumps the counter and restarts its hold time.
+func repeat() -> void:
+	count += 1
+	age = FADE_IN

@@ -366,7 +366,7 @@ func draw_chunk(ch: Chunk) -> void:
 	# Room name tags at each seen room centre (drawn only by the chunk that owns the centre tile).
 	var rfont: Font = ThemeDB.fallback_font
 	if rfont != null:
-		var fsize := 7
+		var fsize := 5
 		for rid_v: Variant in rooms_dict:
 			var room: Dictionary = rooms_dict[rid_v]
 			if not bool(room.get("seen", false)):
@@ -384,8 +384,12 @@ func draw_chunk(ch: Chunk) -> void:
 			if label == "":
 				continue
 			var w: float = rfont.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
+			# Only tag rooms wide enough to hold their name: tiny rooms would overlap neighbours.
+			var rb_v: Variant = room.get("bounds", null)
+			if rb_v is Rect2i and w + 4.0 > float((rb_v as Rect2i).size.x) * cs:
+				continue
 			var llocal: Vector2 = center - Vector2(float(ch.tx0) * cs, float(ch.ty0) * cs)
 			var is_vis := bool(visible_rooms.get(int(rid_v), false))
-			var alpha := 0.72 if is_vis else 0.34
+			var alpha := 0.6 if is_vis else 0.28
 			ch.draw_rect(Rect2(llocal.x - w * 0.5 - 1.5, llocal.y - fsize * 0.5 - 1.0, w + 3.0, float(fsize) + 2.0), Color(0.055, 0.046, 0.036, 0.55 * alpha))
-			ch.draw_string(rfont, Vector2(llocal.x - w * 0.5, llocal.y + float(fsize) * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.949, 0.918, 0.847, alpha))
+			ch.draw_string(rfont, Vector2(llocal.x - w * 0.5, llocal.y + float(fsize) * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(1.0, 0.80, 0.52, alpha))

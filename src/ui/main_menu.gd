@@ -71,89 +71,125 @@ func _main() -> Node:
 	return null
 
 # --- build ------------------------------------------------------------------------------------
+# Layout: the whole screen is a warm amber CRT showing a live feed of the Loom (lantern lattice,
+# drifting dust, the Quiet eating lanterns on the right). On the left, the title flickers on and the
+# rows follow. One row is lit at a time, with a block cursor blinking beside it. No other text.
+
+const FEED_SIZE := Vector2i(640, 360)
+const ROW_FONT := 34
+
+var _feed: SubViewport = null
+var _backdrop: TextureRect = null
+var _tube_mat: ShaderMaterial = null
+var _cursor: ColorRect = null
+var _anim_t: float = 0.0
+var _rows: Array[Control] = []
 
 func _draw() -> void:
-	# Deep galaxy backdrop with a subtle starfield and the Quiet's violet glow on the rim.
-	var sz := size
-	if sz.x < 10.0 or sz.y < 10.0:
-		return
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.035, 0.026, 0.020, 1.0))
-	# soft vertical gradient bands (warm ink horizon)
-	for i in 12:
-		var t := float(i) / 11.0
-		draw_rect(Rect2(0.0, sz.y * t, sz.x, sz.y / 11.0 + 1.0), Color(0.045 + 0.035 * (1.0 - t), 0.032 + 0.022 * (1.0 - t), 0.024 + 0.014 * (1.0 - t), 0.5))
-	var gs := Vector2(sz.x * 0.74, sz.y * 0.46)
-	for k in 7:
-		draw_circle(gs, 330.0 - float(k) * 42.0, Color(0.95, 0.62, 0.24, 0.012 + 0.006 * float(k)))
-	# the Quiet: violet vortex on the right horizon
-	var qp := Vector2(sz.x * 0.86, sz.y * 0.30)
-	for k2 in 9:
-		var rr := 70.0 + float(k2) * 34.0
-		draw_arc(qp, rr, 0.0, TAU, 72, Color(0.56, 0.34, 0.88, 0.20 - 0.018 * float(k2)), 2.0, true)
-	draw_circle(qp, 36.0, Color(0.04, 0.02, 0.08, 0.9))
-	# deterministic star dust
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 0x51A7F1E1
-	for i in 220:
-		var p := Vector2(rng.randf() * sz.x, rng.randf() * sz.y)
-		var r := rng.randf_range(0.6, 1.8)
-		var a := rng.randf_range(0.18, 0.70)
-		var tint := [Color(1.0, 0.93, 0.80), Color(1.0, 0.82, 0.62), Color(0.92, 0.86, 0.74)][rng.randi_range(0, 2)] as Color
-		draw_circle(p, r, Color(tint.r, tint.g, tint.b, a))
-	# dormant Loom thread lines: faint amber/bone arcs
-	for i3 in 5:
-		var t3 := float(i3) / 4.0
-		var a0 := -0.55 + t3 * 0.85
-		var rad := sz.y * (0.9 + t3 * 0.55)
-		draw_arc(Vector2(-sz.x * 0.05, sz.y * 0.95), rad, a0, a0 + 0.55, 48, Color(1.0, 0.702, 0.278, 0.055), 1.2, true)
-		draw_arc(Vector2(-sz.x * 0.05, sz.y * 0.95), rad + 10.0, a0 + 0.05, a0 + 0.5, 48, Color(0.949, 0.918, 0.847, 0.04), 1.0, true)
-	# bottom vignette
-	draw_rect(Rect2(0.0, sz.y * 0.86, sz.x, sz.y * 0.14), Color(0.020, 0.014, 0.010, 0.62))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.010, 0.008, 0.006, 1.0))
+
+func _process(delta: float) -> void:
+	_anim_t += delta
+	var mot := UiTheme.motion()
+	# Blinking block cursor beside the lit row.
+	if _cursor != null:
+		var fo := get_viewport().gui_get_focus_owner() if get_viewport() != null else null
+		var show_c := fo is Button and _main_panel != null and _main_panel.is_ancestor_of(fo) and (fo as Control).is_visible_in_tree()
+		if show_c:
+			var r := (fo as Control).get_global_rect()
+			_cursor.global_position = Vector2(r.position.x - 26.0, r.position.y + (r.size.y - _cursor.size.y) * 0.5)
+			_cursor.visible = mot <= 0.0 or fmod(_anim_t, 1.06) < 0.62
+		else:
+			_cursor.visible = false
+
+func _build_backdrop() -> void:
+	_feed = SubViewport.new()
+	_feed.name = "LoomFeed"
+	_feed.size = FEED_SIZE
+	_feed.disable_3d = true
+	_feed.transparent_bg = false
+	_feed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_feed.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_feed)
+	var field := ColorRect.new()
+	field.name = "LoomField"
+	field.size = Vector2(FEED_SIZE)
+	field.color = Color.WHITE
+	var fmat := UiTheme.crt_material(UiTheme.SHADER_LOOM_FIELD)
+	if fmat != null:
+		field.material = fmat
+	else:
+		field.color = Color(0.03, 0.02, 0.015, 1.0)
+	_feed.add_child(field)
+
+	_backdrop = TextureRect.new()
+	_backdrop.name = "Backdrop"
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_backdrop.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_backdrop.stretch_mode = TextureRect.STRETCH_SCALE
+	_backdrop.texture = _feed.get_texture()
+	_backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if UiTheme.crt_on():
+		_tube_mat = UiTheme.crt_material(UiTheme.SHADER_CRT_TUBE, {
+			"src_tex": _feed.get_texture(), "curvature": 0.085, "glow": 0.7, "vignette": 0.7,
+			"scan_strength": 0.5, "aberration": 0.0022, "brightness": 1.08})
+		if _tube_mat != null:
+			_backdrop.material = _tube_mat
+	add_child(_backdrop)
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+func _style_row(b: Button) -> void:
+	UiTheme.style_menu_row(b, ROW_FONT)
+	_rows.append(b)
+
+func _prompt_edit(edit: LineEdit, placeholder: String) -> void:
+	edit.placeholder_text = placeholder
+	edit.add_theme_font_override("font", UiTheme.font(false))
+	edit.add_theme_font_size_override("font_size", 15)
+	var sb := UiTheme.row_style(Color(0.03, 0.022, 0.016, 0.55), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.30), 0, 1, 10.0, 5.0)
+	var sbf := UiTheme.row_style(Color(0.06, 0.045, 0.03, 0.8), UiTheme.AMBER, 0, 2, 10.0, 5.0)
+	edit.add_theme_stylebox_override("normal", sb)
+	edit.add_theme_stylebox_override("focus", sbf)
 
 func _build() -> void:
 	if _built:
 		return
 	_built = true
-	var center := CenterContainer.new()
+	_build_backdrop()
+
+	var center := MarginContainer.new()
 	center.name = "Center"
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_theme_constant_override("margin_left", 168)
+	center.add_theme_constant_override("margin_top", 70)
+	center.add_theme_constant_override("margin_bottom", 70)
 	add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var col := VBoxContainer.new()
 	col.name = "Column"
-	col.custom_minimum_size = Vector2(640, 0)
-	col.add_theme_constant_override("separation", 10)
+	col.custom_minimum_size = Vector2(600, 0)
+	col.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	col.add_theme_constant_override("separation", 6)
 	center.add_child(col)
 
-	var tag := UiTheme.make_label("■  A QUIET GALAXY REMEMBERS  ■", 14, UiTheme.AMBER_DEEP)
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(tag)
-
-	var title := UiTheme.make_label("QUIETLOOM", 86, UiTheme.TEXT)
+	var title := UiTheme.make_title("QUIETLOOM", 156, Color(1.0, 0.83, 0.58, 1.0))
 	title.name = "Title"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override("font", UiTheme.font(true))
-	title.add_theme_color_override("font_shadow_color", Color(0.91, 0.58, 0.18, 0.42))
-	title.add_theme_constant_override("shadow_offset_x", 0)
-	title.add_theme_constant_override("shadow_offset_y", 4)
+	title.add_theme_constant_override("line_spacing", -18)
 	col.add_child(title)
 
-	var sub := UiTheme.make_label("Chart a seed-born galaxy.  Build.  Board.  Follow the signal the Lanternkeepers left burning.", 16, UiTheme.TEXT_DIM)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(sub)
-
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 18)
+	gap.custom_minimum_size = Vector2(0, 26)
 	col.add_child(gap)
 
 	_main_panel = VBoxContainer.new()
 	_main_panel.name = "MainPanel"
-	_main_panel.add_theme_constant_override("separation", 8)
+	_main_panel.custom_minimum_size = Vector2(560, 0)
+	_main_panel.add_theme_constant_override("separation", 4)
 	col.add_child(_main_panel)
 
-	_continue_btn = UiTheme.make_button("Continue", true)
+	_continue_btn = UiTheme.make_button("CONTINUE", true)
 	_continue_btn.name = "ContinueButton"
 	_continue_btn.pressed.connect(_on_continue)
 	var latest := _latest_slot()
@@ -161,62 +197,65 @@ func _build() -> void:
 	if latest != "":
 		var summary := _slot_summary(latest)
 		if summary != "" and summary != latest:
-			_continue_btn.text = "Continue  (%s)" % summary
-		else:
-			_continue_btn.text = "Continue"
+			_continue_btn.text = "CONTINUE   %s" % summary
+	_style_row(_continue_btn)
 	_main_panel.add_child(_continue_btn)
 
-	var new_btn := UiTheme.make_button("New Game")
+	var new_btn := UiTheme.make_button("NEW GAME")
 	new_btn.name = "NewGameButton"
 	new_btn.pressed.connect(_on_new_game_pressed)
+	_style_row(new_btn)
 	_main_panel.add_child(new_btn)
 
-	# New-game options (seed / starting system) tucked under New Game.
+	# New-game options (seed / starting system) as terminal prompts tucked under New Game.
 	var opt_row := HBoxContainer.new()
 	opt_row.name = "NewGameOptions"
-	opt_row.add_theme_constant_override("separation", 8)
+	opt_row.add_theme_constant_override("separation", 10)
 	_main_panel.add_child(opt_row)
+	var indent := Control.new()
+	indent.custom_minimum_size = Vector2(18, 0)
+	opt_row.add_child(indent)
 	_seed_edit = LineEdit.new()
 	_seed_edit.name = "SeedEdit"
-	_seed_edit.placeholder_text = "Seed (blank = 20261215)"
-	_seed_edit.custom_minimum_size = Vector2(280, 36)
+	_prompt_edit(_seed_edit, "seed > %d" % Galaxy.DEFAULT_SEED)
+	_seed_edit.custom_minimum_size = Vector2(250, 32)
 	_seed_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_seed_edit.add_theme_font_size_override("font_size", 14)
 	opt_row.add_child(_seed_edit)
 	_system_edit = LineEdit.new()
 	_system_edit.name = "SystemEdit"
-	_system_edit.placeholder_text = "Start system id (blank = home)"
-	_system_edit.custom_minimum_size = Vector2(220, 36)
+	_prompt_edit(_system_edit, "start system > home")
+	_system_edit.custom_minimum_size = Vector2(220, 32)
 	_system_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_system_edit.add_theme_font_size_override("font_size", 14)
 	opt_row.add_child(_system_edit)
+	_rows.append(opt_row)
 
-	var load_btn := UiTheme.make_button("Load Game")
+	var load_btn := UiTheme.make_button("LOAD GAME")
 	load_btn.name = "LoadButton"
 	load_btn.pressed.connect(_on_load_pressed)
+	_style_row(load_btn)
 	_main_panel.add_child(load_btn)
 
-	var settings_btn := UiTheme.make_button("Settings")
+	var settings_btn := UiTheme.make_button("SETTINGS")
 	settings_btn.name = "SettingsButton"
 	settings_btn.pressed.connect(_on_settings)
+	_style_row(settings_btn)
 	_main_panel.add_child(settings_btn)
 
-	var bench_btn := UiTheme.make_button("Benchmark")
+	var bench_btn := UiTheme.make_button("BENCHMARK")
 	bench_btn.name = "BenchmarkButton"
 	bench_btn.pressed.connect(_on_benchmark)
+	_style_row(bench_btn)
 	_main_panel.add_child(bench_btn)
 
-	var quit_btn := UiTheme.make_button("Quit to Desktop")
+	var quit_btn := UiTheme.make_button("QUIT TO DESKTOP")
 	quit_btn.name = "QuitButton"
-	quit_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.82, 1.0))
-	quit_btn.add_theme_stylebox_override("hover", UiTheme.button_style(UiTheme.RED_DIM, Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.9), 1))
-	quit_btn.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.19, 0.06, 0.05, 0.98), UiTheme.RED, 2))
 	quit_btn.pressed.connect(func() -> void: get_tree().quit())
+	_style_row(quit_btn)
+	UiTheme.make_danger(quit_btn)
 	_main_panel.add_child(quit_btn)
 
 	_notice = UiTheme.make_label("", 14, UiTheme.AMBER)
 	_notice.name = "Notice"
-	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_main_panel.add_child(_notice)
 
@@ -224,7 +263,8 @@ func _build() -> void:
 	_slots_panel = PanelContainer.new()
 	_slots_panel.name = "SlotsPanel"
 	_slots_panel.visible = false
-	_slots_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_DEEP, UiTheme.BORDER, 1, 1))
+	_slots_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.035, 0.027, 0.020, 0.92), UiTheme.BORDER, 0, 1))
+	UiTheme.decorate(_slots_panel)
 	_main_panel.add_child(_slots_panel)
 	var sm := MarginContainer.new()
 	sm.add_theme_constant_override("margin_left", 16)
@@ -237,13 +277,39 @@ func _build() -> void:
 	_slots_list.add_theme_constant_override("separation", 6)
 	sm.add_child(_slots_list)
 
-	var footer := UiTheme.make_label("WASD move  ·  LMB fire  ·  RMB aim  ·  F interact  ·  R scan  ·  J logbook  ·  I inventory  ·  M galaxy map  ·  T tactical  ·  Esc pause", 12, UiTheme.TEXT_FAINT)
-	footer.name = "Footer"
-	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	footer.offset_top = -34.0
-	add_child(footer)
+	_cursor = ColorRect.new()
+	_cursor.name = "Cursor"
+	_cursor.color = UiTheme.AMBER
+	_cursor.size = Vector2(12, 30)
+	_cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cursor.visible = false
+	add_child(_cursor)
+
+	UiTheme.add_scan_overlay(self, 0.10)
+	_play_boot(title)
 	queue_redraw()
+
+## Tube warm-up, boot log typing, title flicker-on and staggered rows. Skipped with reduce motion.
+func _play_boot(title: Label) -> void:
+	if UiTheme.motion() <= 0.0:
+		return
+	if _tube_mat != null:
+		_tube_mat.set_shader_parameter("power_on", 0.0)
+	var tw := create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	if _tube_mat != null:
+		tw.tween_method(func(v: float) -> void: _tube_mat.set_shader_parameter("power_on", v), 0.0, 1.0, 0.55).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	title.modulate.a = 0.0
+	for a: float in [0.9, 0.1, 0.7, 0.25, 1.0]:
+		tw.tween_property(title, "modulate:a", a, 0.045)
+	var rows_tw := create_tween()
+	rows_tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	rows_tw.set_parallel(true)
+	var delay := 0.7
+	for r: Control in _rows:
+		r.modulate.a = 0.0
+		rows_tw.tween_property(r, "modulate:a", 1.0, 0.16).set_delay(delay)
+		delay += 0.05
 
 func _slot_summary(slot: String) -> String:
 	for sl: Dictionary in Save.list_slots():
@@ -283,10 +349,10 @@ func _rebuild_slots() -> void:
 		var slot := str(sl.get("slot", ""))
 		var meta_v: Variant = sl.get("meta", {})
 		var meta: Dictionary = meta_v if meta_v is Dictionary else {}
-		var label := "%s   —   seed %s, %s" % [slot.capitalize(), str(meta.get("seed", "?")), str(meta.get("reason", "save"))]
+		var label := "%s   seed %s  ·  %s" % [slot.to_upper(), str(meta.get("seed", "?")), str(meta.get("reason", "save"))]
 		var b := UiTheme.make_button(label)
-		b.custom_minimum_size = Vector2(0, 40)
-		b.add_theme_font_size_override("font_size", 16)
+		b.custom_minimum_size = Vector2(0, 36)
+		b.add_theme_font_size_override("font_size", 15)
 		var slot_cap := slot
 		b.pressed.connect(func() -> void: _load_slot(slot_cap))
 		_slots_list.add_child(b)
