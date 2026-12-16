@@ -34,7 +34,14 @@ func _draw() -> void:
 		var hpmax := vessel.part_hp_max(uid)
 		var cur := vessel.part_hp(uid)
 		var frac := clampf(cur / hpmax, 0.0, 1.0)
-		var tint := base.lerp(damage_tint, (1.0 - frac) * 0.85)
+		# Per-part paint (edited in the builder) overrides the ship-level paint when set.
+		var part_base := base
+		var pp := int(p.get("paint", 0))
+		if pp > 0 and Art.has_method("paint_color"):
+			var pc2: Variant = Art.call("paint_color", pp)
+			if pc2 is Color:
+				part_base = pc2
+		var tint := part_base.lerp(damage_tint, (1.0 - frac) * 0.85)
 		if vessel.is_part_flashing(uid):
 			tint = Color(1.0, 1.0, 1.0, 1.0)
 		draw_texture_rect_region(tex, dst, src, tint)
