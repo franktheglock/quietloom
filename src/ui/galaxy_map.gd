@@ -474,7 +474,7 @@ func _draw() -> void:
 			var sp2 := to_screen(sys2["pos"] as Vector2)
 			if sp2.x < 0.0 or sp2.x > sz.x - PANEL_W - 30.0 or sp2.y < 70.0 or sp2.y > sz.y - 46.0:
 				continue
-			_draw_text(font, str(sys2["name"]), sp2 + Vector2(8.0, 4.0), 12, Color(0.66, 0.86, 0.92, 0.82))
+			_draw_text(font, _sys_name(rid2, sys2), sp2 + Vector2(8.0, 4.0), 12, Color(0.66, 0.86, 0.92, 0.82))
 	if zoom_level >= 2.0:
 		for i2 in n:
 			if not _galaxy.is_visited(i2) or reach.has(i2) or i2 == cur or i2 == selected_id or i2 == hover_id:
@@ -483,7 +483,7 @@ func _draw() -> void:
 			var sp3 := to_screen(sys3["pos"] as Vector2)
 			if sp3.x < 0.0 or sp3.x > sz.x - PANEL_W - 30.0 or sp3.y < 70.0 or sp3.y > sz.y - 46.0:
 				continue
-			_draw_text(font, str(sys3["name"]), sp3 + Vector2(7.0, 4.0), 11, Color(0.75, 0.82, 0.88, 0.62))
+			_draw_text(font, _sys_name(i2, sys3), sp3 + Vector2(7.0, 4.0), 11, Color(0.75, 0.82, 0.88, 0.62))
 
 	# Current system: double ring + in-system marker + label.
 	var cur_col := Color(0.92, 0.98, 1.0, 0.95)
@@ -494,7 +494,7 @@ func _draw() -> void:
 	draw_line(cur_screen + Vector2(0.0, 15.0), cur_screen + Vector2(0.0, 23.0), cur_col, 2.0, true)
 	draw_line(cur_screen + Vector2(0.0, -15.0), cur_screen + Vector2(0.0, -23.0), cur_col, 2.0, true)
 	draw_circle(cur_screen, 4.5, Color(0.95, 0.99, 1.0, 1.0))
-	var cur_name := str(_galaxy.system(cur)["name"])
+	var cur_name := _sys_name(cur, _galaxy.system(cur))
 	_draw_text(font, cur_name, cur_screen + Vector2(24.0, -8.0), 15, Color(0.92, 0.98, 1.0, 0.96))
 	_draw_text(font, "CURRENT", cur_screen + Vector2(24.0, 8.0), 11, Color(0.24, 0.86, 0.80, 0.85))
 
@@ -505,7 +505,7 @@ func _draw() -> void:
 		draw_arc(sel_sp, 11.0, 0.0, TAU, 28, UiTheme.FOCUS_RING, 2.2, true)
 		draw_arc(sel_sp, 14.0, 0.0, TAU, 28, Color(1.0, 0.78, 0.36, 0.35), 1.2, true)
 		if selected_id != cur and selected_id != hover_id:
-			_draw_text(font, str(sel_sys["name"]), sel_sp + Vector2(14.0, -10.0), 14, UiTheme.FOCUS_RING)
+			_draw_text(font, _sys_name(selected_id, sel_sys), sel_sp + Vector2(14.0, -10.0), 14, UiTheme.FOCUS_RING)
 
 	# Hover highlight.
 	if hover_id >= 0 and hover_id < n:
@@ -513,13 +513,25 @@ func _draw() -> void:
 		var hov_sp := to_screen(hov_sys["pos"] as Vector2)
 		draw_arc(hov_sp, 9.0, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.85), 1.6, true)
 		if hover_id != selected_id and hover_id != cur:
-			_draw_text(font, str(hov_sys["name"]), hov_sp + Vector2(13.0, -9.0), 14, Color(0.96, 0.99, 1.0, 0.95))
+			_draw_text(font, _sys_name(hover_id, hov_sys), hov_sp + Vector2(13.0, -9.0), 14, Color(0.96, 0.99, 1.0, 0.95))
 
 	_draw_header(sz, font, cur, st)
 	_draw_side_panel(sz, font, cur, st)
 	_draw_legend_and_controls(sz, font)
+	SignalTrail.draw_map_overlay(self, Callable(self, "to_screen"), _galaxy, cur)
 	if hover_id >= 0 and hover_id != selected_id:
 		_draw_tooltip(sz, font, hover_id, cur, reach.has(hover_id))
+
+## Player-chosen (logbook) name for a system when one exists, else the generated name.
+func _sys_name(sid: int, sys: Dictionary) -> String:
+	var mv: Variant = Game.main
+	if mv != null and is_instance_valid(mv):
+		var dv: Variant = (mv as Object).get("discoveries")
+		if dv is Discoveries and is_instance_valid(dv):
+			var nm: String = (dv as Discoveries).system_name(sid)
+			if nm != "":
+				return nm
+	return str(sys.get("name", "System"))
 
 func _draw_grid(sz: Vector2, scale: float) -> void:
 	var tl := to_world(Vector2(0.0, 0.0))
@@ -559,7 +571,7 @@ func _draw_quiet(_sz: Vector2, scale: float, font: Font) -> void:
 func _draw_header(_sz: Vector2, font: Font, cur: int, st: Dictionary) -> void:
 	var cur_sys: Dictionary = _galaxy.system(cur)
 	_draw_text(font, "GALAXY MAP", Vector2(30.0, 46.0), 30, UiTheme.TEAL)
-	_draw_text(font, "%s  ·  %s  ·  %d systems" % [str(cur_sys.get("name", "")), Galaxy.faction_display(str(cur_sys.get("faction", "none"))), _galaxy.systems.size()], Vector2(31.0, 68.0), 14, UiTheme.TEXT_DIM)
+	_draw_text(font, "%s  ·  %s  ·  %d systems" % [_sys_name(cur, cur_sys), Galaxy.faction_display(str(cur_sys.get("faction", "none"))), _galaxy.systems.size()], Vector2(31.0, 68.0), 14, UiTheme.TEXT_DIM)
 	# Right status chips.
 	var fuel := int(st.get("fuel", 0))
 	var rng_v := int(st.get("range", 0))
@@ -592,7 +604,7 @@ func _draw_side_panel(_sz: Vector2, font: Font, cur: int, _st: Dictionary) -> vo
 	var star_col := Color(1.0, 0.9, 0.7)
 	if sc_v is Array and (sc_v as Array).size() >= 3:
 		star_col = Color(float(sc_v[0]), float(sc_v[1]), float(sc_v[2]))
-	_draw_text(font, str(sys.get("name", "Unknown")), Vector2(x, y), 27, star_col.lightened(0.18))
+	_draw_text(font, _sys_name(show_id, sys), Vector2(x, y), 27, star_col.lightened(0.18))
 	y += 26.0
 	var faction := str(sys.get("faction", "none"))
 	var econ_id := str(sys.get("economy", "none"))
@@ -665,7 +677,7 @@ func _draw_side_panel(_sz: Vector2, font: Font, cur: int, _st: Dictionary) -> vo
 func _draw_tooltip(sz: Vector2, font: Font, id: int, cur: int, in_range: bool) -> void:
 	var sys: Dictionary = _galaxy.system(id)
 	var lines: Array = []
-	lines.append({"text": str(sys.get("name", "")), "size": 17, "col": Color(1.0, 0.95, 0.86)})
+	lines.append({"text": _sys_name(id, sys), "size": 17, "col": Color(1.0, 0.95, 0.86)})
 	var sc_v: Variant = sys.get("star_color", [1.0, 0.9, 0.7])
 	if sc_v is Array and (sc_v as Array).size() >= 3:
 		lines[0]["col"] = Color(float(sc_v[0]), float(sc_v[1]), float(sc_v[2])).lightened(0.25)

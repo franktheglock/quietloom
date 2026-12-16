@@ -302,6 +302,10 @@ func new_game(seed_value: int = 0, p_system_id: int = -1) -> void:
 		sd = DEFAULT_GALAXY_SEED
 	Game.galaxy_seed = sd
 	galaxy = Galaxy.generate(sd)
+	if discoveries != null:
+		discoveries.reset()
+	if scanner != null and scanner.has_method("cancel_scan"):
+		scanner.cancel_scan()
 	var sid := p_system_id if p_system_id >= 0 else Galaxy.HOME_ID
 	sid = clampi(sid, 0, maxi(galaxy.systems.size() - 1, 0))
 	_start_system = sid

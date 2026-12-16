@@ -339,6 +339,21 @@ func complete_story_step(index: int, step: Dictionary) -> bool:
 
 # --- persistence ------------------------------------------------------------------------------
 
+## Clears all logbook progress for a fresh game (new seed / new campaign). Player-chosen names,
+## story progress, entries and local credits reset; the credits provider (if any) is untouched.
+func reset() -> void:
+	entries.clear()
+	renamed.clear()
+	system_names.clear()
+	new_ids.clear()
+	story_step = 0
+	credits_earned = 0
+	if not credits_provider.is_valid():
+		credits = 0
+	if signals != null:
+		signals.reload()
+	Ev.emit("discoveries_loaded", {})
+
 func save_data() -> Dictionary:
 	var e_out: Dictionary = {}
 	for id_v: Variant in entries:
