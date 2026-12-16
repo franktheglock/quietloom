@@ -41,34 +41,37 @@ static func suit(key: String) -> Dictionary:
 		return _suit_cache[key]
 	var s: Dictionary
 	match key:
+		# Nimbatus-inspired material language: every part is a chunky dark steel / gunmetal
+		# casing with a restrained category-tinted bevel; only functional cores, glass and
+		# emissive accents are bright. This stops large hulls reading as white bathroom tiles.
 		"hull":
-			s = {"base": Color(0.835, 0.865, 0.895), "light": Color(0.965, 0.98, 0.99), "dark": Color(0.575, 0.635, 0.705), "deep": Color(0.30, 0.36, 0.45)}
+			s = {"base": Color(0.59, 0.64, 0.66), "light": Color(0.83, 0.87, 0.88), "dark": Color(0.33, 0.37, 0.39), "deep": Color(0.135, 0.16, 0.175)}
 		"dark":
-			s = {"base": Color(0.353, 0.4, 0.471), "light": Color(0.557, 0.612, 0.686), "dark": Color(0.227, 0.267, 0.333), "deep": Color(0.129, 0.157, 0.212)}
+			s = {"base": Color(0.25, 0.29, 0.35), "light": Color(0.42, 0.47, 0.54), "dark": Color(0.14, 0.17, 0.21), "deep": Color(0.065, 0.08, 0.11)}
 		"engine":
-			s = {"base": Color(0.95, 0.48, 0.14), "light": Color(1.0, 0.74, 0.38), "dark": Color(0.66, 0.27, 0.07), "deep": Color(0.36, 0.13, 0.04)}
+			s = {"base": Color(0.52, 0.35, 0.22), "light": Color(0.80, 0.58, 0.37), "dark": Color(0.28, 0.18, 0.105), "deep": Color(0.12, 0.075, 0.04)}
 		"power":
-			s = {"base": Color(1.0, 0.78, 0.17), "light": Color(1.0, 0.94, 0.56), "dark": Color(0.70, 0.49, 0.08), "deep": Color(0.38, 0.25, 0.03)}
+			s = {"base": Color(0.60, 0.46, 0.16), "light": Color(0.90, 0.74, 0.35), "dark": Color(0.34, 0.24, 0.07), "deep": Color(0.14, 0.095, 0.03)}
 		"defense":
-			s = {"base": Color(0.247, 0.494, 0.839), "light": Color(0.522, 0.725, 1.0), "dark": Color(0.141, 0.314, 0.604), "deep": Color(0.067, 0.165, 0.341)}
+			s = {"base": Color(0.27, 0.37, 0.54), "light": Color(0.50, 0.63, 0.83), "dark": Color(0.13, 0.19, 0.31), "deep": Color(0.055, 0.085, 0.15)}
 		"control":
-			s = {"base": Color(0.12, 0.76, 0.72), "light": Color(0.55, 0.97, 0.92), "dark": Color(0.05, 0.44, 0.44), "deep": Color(0.02, 0.23, 0.25)}
+			s = {"base": Color(0.14, 0.40, 0.42), "light": Color(0.42, 0.74, 0.76), "dark": Color(0.065, 0.21, 0.23), "deep": Color(0.03, 0.095, 0.11)}
 		"cargo":
-			s = {"base": Color(0.60, 0.68, 0.22), "light": Color(0.82, 0.89, 0.42), "dark": Color(0.36, 0.42, 0.11), "deep": Color(0.17, 0.21, 0.05)}
+			s = {"base": Color(0.37, 0.42, 0.21), "light": Color(0.60, 0.66, 0.37), "dark": Color(0.19, 0.23, 0.095), "deep": Color(0.085, 0.105, 0.04)}
 		"weapon":
-			s = {"base": Color(0.94, 0.25, 0.27), "light": Color(1.0, 0.56, 0.48), "dark": Color(0.58, 0.12, 0.15), "deep": Color(0.30, 0.05, 0.07)}
+			s = {"base": Color(0.48, 0.20, 0.21), "light": Color(0.80, 0.40, 0.38), "dark": Color(0.25, 0.085, 0.095), "deep": Color(0.115, 0.038, 0.045)}
 		"utility":
-			s = {"base": Color(0.298, 0.706, 0.357), "light": Color(0.608, 0.914, 0.561), "dark": Color(0.157, 0.443, 0.2), "deep": Color(0.071, 0.231, 0.106)}
+			s = {"base": Color(0.19, 0.40, 0.27), "light": Color(0.40, 0.66, 0.46), "dark": Color(0.085, 0.21, 0.125), "deep": Color(0.038, 0.095, 0.055)}
 		"crew":
-			s = {"base": Color(0.906, 0.863, 0.761), "light": Color(1.0, 0.973, 0.902), "dark": Color(0.639, 0.58, 0.451), "deep": Color(0.365, 0.322, 0.235)}
+			s = {"base": Color(0.44, 0.40, 0.33), "light": Color(0.66, 0.62, 0.51), "dark": Color(0.23, 0.20, 0.155), "deep": Color(0.095, 0.085, 0.065)}
 		"logic":
-			s = {"base": Color(0.812, 0.31, 0.816), "light": Color(1.0, 0.616, 0.949), "dark": Color(0.502, 0.153, 0.518), "deep": Color(0.259, 0.071, 0.271)}
+			s = {"base": Color(0.36, 0.21, 0.46), "light": Color(0.62, 0.43, 0.76), "dark": Color(0.17, 0.085, 0.23), "deep": Color(0.065, 0.03, 0.095)}
 		"station":
-			s = {"base": Color(0.455, 0.502, 0.604), "light": Color(0.667, 0.714, 0.8), "dark": Color(0.278, 0.318, 0.416), "deep": Color(0.145, 0.173, 0.235)}
+			s = {"base": Color(0.56, 0.61, 0.70), "light": Color(0.78, 0.83, 0.91), "dark": Color(0.31, 0.36, 0.44), "deep": Color(0.13, 0.16, 0.215)}
 		"glass":
-			s = {"base": Color(0.333, 0.788, 0.886), "light": Color(0.753, 0.957, 1.0), "dark": Color(0.145, 0.494, 0.6), "deep": Color(0.059, 0.255, 0.329)}
+			s = {"base": Color(0.16, 0.54, 0.66), "light": Color(0.58, 0.92, 1.0), "dark": Color(0.06, 0.27, 0.37), "deep": Color(0.02, 0.115, 0.17)}
 		_:
-			s = {"base": Color(0.612, 0.663, 0.722), "light": Color(0.878, 0.906, 0.937), "dark": Color(0.353, 0.4, 0.478), "deep": Color(0.176, 0.208, 0.267)}
+			s = {"base": Color(0.42, 0.47, 0.54), "light": Color(0.62, 0.68, 0.76), "dark": Color(0.24, 0.28, 0.34), "deep": Color(0.11, 0.13, 0.17)}
 	_suit_cache[key] = s
 	return s
 

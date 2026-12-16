@@ -104,7 +104,7 @@ static func paint(shape: String, def: Dictionary) -> PixelCanvas:
 static func frame(c: PixelCanvas, x: int, y: int, w: int, h: int, s: Dictionary, h_in: float = H_BASE, ring: int = 1) -> void:
 	c.fill(x, y, w, h, s["base"], h_in)
 	for k in ring:
-		var inset: int = k + 1
+		var inset: int = k + 2
 		var hi: Color = s["light"] if k == 0 else ArtStyle.lighten(s["base"], 0.2)
 		var lo: Color = s["dark"] if k == 0 else ArtStyle.darken(s["base"], 0.22)
 		var hg: float = H_BEZEL if k == 0 else H_PANEL
@@ -116,10 +116,12 @@ static func frame(c: PixelCanvas, x: int, y: int, w: int, h: int, s: Dictionary,
 		c.fill(x + inset + rw - 1, y + inset, 1, rh, lo, hg)
 		c.px(x + inset + rw - 1, y + inset, lo, hg)
 		c.px(x + inset, y + inset + rh - 1, lo, hg)
-	# The outermost outline pixel sits at the same height as the raised bezel ring, so the
-	# extruded atlas padding around every part is exactly flat (0.5, 0.5, 1) and the bevel
-	# happens just inside the frame.
-	c.outline(x, y, w, h, OUTLINE, H_BEZEL)
+	# Bold 2px ink outline (Nimbatus-style chunky borders). The outer ring sits at the raised
+	# bezel height so the extruded atlas padding stays perfectly flat.
+	c.fill(x, y, w, 2, OUTLINE, H_BEZEL)
+	c.fill(x, y + h - 2, w, 2, OUTLINE, H_BEZEL)
+	c.fill(x, y + 2, 2, h - 4, OUTLINE, H_BEZEL)
+	c.fill(x + w - 2, y + 2, 2, h - 4, OUTLINE, H_BEZEL)
 
 ## Filled rect with 1px top/left highlight and 1px bottom/right shadow (a raised block).
 static func block(c: PixelCanvas, x: int, y: int, w: int, h: int, s: Dictionary, hgt: float = H_RAISED, use_base: bool = true) -> void:
@@ -285,9 +287,8 @@ static func hot_bar(c: PixelCanvas, x: int, y: int, w: int, h: int, ramp: Array,
 static func _hull(c: PixelCanvas, key: String) -> void:
 	var s: Dictionary = ArtStyle.suit(key)
 	frame(c, 0, 0, 32, 32, s)
-	# Clean, calm hull plate: one recessed seam line, a flat ivory panel and small corner
-	# rivets. Deliberately less busy than the old nested circuit-plate so large hulls read as a
-	# smooth ship skin instead of repeated tiles (Nimbatus-style readable silhouettes).
+	# Nimbatus-style structural slab: a recessed bed, one chunky beveled top plate and a few
+	# panel cuts. Keeps contiguous hull cells readable as armour plates instead of blank tiles.
 	c.fill(4, 4, 24, 24, s["deep"], H_RECESS)
 	block(c, 5, 5, 22, 22, s, H_PANEL)
 	# Subtle panel shading: bright top-left bevel, soft shadow bottom-right.
@@ -986,15 +987,15 @@ static func _solar(c: PixelCanvas, key: String) -> void:
 	frame(c, 0, 0, 32, 32, s)
 	# silver inner bezel
 	c.outline(4, 4, 24, 24, OUTLINE, H_RECESS)
-	c.fill(5, 5, 22, 22, ArtStyle.METAL, H_RAISED)
-	c.fill(5, 5, 22, 1, ArtStyle.METAL_LIGHT, H_RAISED)
-	c.fill(5, 26, 22, 1, ArtStyle.METAL_DARK, H_RAISED)
-	c.fill(5, 5, 1, 22, ArtStyle.METAL_LIGHT, H_RAISED)
-	c.fill(26, 5, 1, 22, ArtStyle.METAL_DARK, H_RAISED)
+	c.fill(5, 5, 22, 22, ArtStyle.METAL_DARK, H_RAISED)
+	c.fill(5, 5, 22, 1, ArtStyle.METAL, H_RAISED)
+	c.fill(5, 26, 22, 1, ArtStyle.METAL_DEEP, H_RAISED)
+	c.fill(5, 5, 1, 22, ArtStyle.METAL, H_RAISED)
+	c.fill(26, 5, 1, 22, ArtStyle.METAL_DEEP, H_RAISED)
 	# photovoltaic cells 2 columns x 3 rows
-	var cell_dark := Color(0.07, 0.15, 0.38)
-	var cell_mid := Color(0.12, 0.26, 0.58)
-	var cell_hi := Color(0.2, 0.42, 0.8)
+	var cell_dark := Color(0.045, 0.14, 0.36)
+	var cell_mid := Color(0.08, 0.32, 0.68)
+	var cell_hi := Color(0.24, 0.62, 0.95)
 	for cx in 2:
 		for cy in 3:
 			var x0: int = 7 + cx * 9

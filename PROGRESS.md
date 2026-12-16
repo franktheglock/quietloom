@@ -84,3 +84,11 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - Merged franktheglock PR #1: built-in 4-stage BenchmarkRunner + BenchmarkScreen (JSON reports to user://benchmarks/), F3 PerfOverlay + Settings toggle, 60 Hz GI + UV reprojection, batched FX/plumes, flora batching/culling, chunk streaming budget + culling, Vulkan Forward+ default renderer (mobile fallback).
 - Verified windowed on Vulkan Forward+ (AMD RX 9070 XT): standard benchmark report saved, ~219.6 avg FPS / 88.7 1% low / EXCELLENT (Space 437, Combat 327, Interior 435, Surface 95).
 - Docs updated (README, FRIEND_GUI_BRIEF, DECISIONS, PROGRESS); full suite 48 suites / 17,421 checks / 0 failed.
+
+
+## Ship pass 3 — Nimbatus-inspired ship system redesign (from installed game inspection)
+- Analyzed Nimbatus Assembly-CSharp.dll metadata + resources.assets strings: free-form attachment tree/joints, part skins/coatings, part categories, weapon customization, templates, workshop tools/preconditions (no assets copied).
+- Rebuilt part material palette + 2px ink outlines + solar/glass tuning; rebaked parts atlas. Added ShipSilhouette merged-hull mask and new VesselHull 2.5D render (ink contour, world-space shadow, 3-layer extrusion); builder canvas uses silhouette too and teal blueprint colours.
+- Redesigned Pathfinder to 14x9 Kestrel (58 parts, 11 rooms, forked engine cluster, solar outrigger pods on trusses; accel 63.8, power 192/181, validate clean) and station to 16x10 orbital hub (47 parts, 13 rooms, 15 service props, turrets/sensors/cargo/medbay).
+- Start area: spawn 700px left of level Meridian Station, ship horizontal facing station; fixed planet surface-mode/CanvasModulate leak near planets; surface spawn escape preference; fixed asteroid blob radius-unit bug.
+- Full suite 48 suites / 17,421 checks / 0 failed; screenshots refreshed.

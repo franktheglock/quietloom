@@ -22,7 +22,7 @@ Godot 4.8 portable wrapper: `tools\godot.cmd`. After adding new `class_name` scr
 
 ## What changed in the redesign (so you don't undo it by accident)
 
-- **Fresh start**: 150 cr + small starter kit, roomy 13×7 `Wren-class Pathfinder`
+- **Fresh start**: 150 cr + small starter kit, roomy `Wren-class Pathfinder` (Kestrel layout: 14×9, 58 parts, 11 rooms)
   (`ExampleDesigns.pathfinder_ship()`), no ambient hostile waves in the home system.
 - **Progressive disclosure**: `TutorialGuide.feature_unlocked(feature)` gates HUD widgets and
   input shortcuts while the onboarding is running. Skipping/finishing unlocks everything.
@@ -58,6 +58,11 @@ Godot 4.8 portable wrapper: `tools\godot.cmd`. After adding new `class_name` scr
   rendering (the game canvas scales to the window; fullscreen on a 4K monitor renders at 4K).
 - **Adaptive performance safety net**: `Settings.auto_perf`; see `src/core/settings.gd` and
   `tools/perf_probe.tscn`. Drops GI/glow/lights/FX density if frame times stay high.
+- **Nimbatus-style ship pass (latest):** part art palette/material rewrite + 2px ink outlines,
+  merged-hull ink silhouette/shadow/extrusion (`ShipSilhouette`, `VesselHull`, builder canvas),
+  redesigned 14×9 "Kestrel" Pathfinder and 16×10 plus-shaped Meridian Station orbital hub,
+  horizontal home spawn left of the level station, teal blueprint builder canvas. The starter
+  ship starts 700 px left of Meridian Station facing it; interior is unchanged at 11 rooms.
 - **Performance tooling (merged from PR #1 / Frank):** built-in 4-stage benchmark
   (`BenchmarkRunner`, `BenchmarkScreen`; Main Menu / Pause Menu / Settings → Graphics → "Open
   Benchmark Suite" / `-- --benchmark`), live `F3` performance overlay (`PerfOverlay`,

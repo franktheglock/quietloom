@@ -297,6 +297,9 @@ func _build_stations() -> void:
 		design.set_meta("system_id", sid)
 		var pos := star_pos + Vector2(float(sdet.get("offset", 45000.0)), 0.0).rotated(float(sdet.get("angle", 0.0)))
 		var rot := float(sdet.get("angle", 0.0)) + PI
+		# The fixed home station is always shown level (long axis horizontal) beside the spawn.
+		if sid == Galaxy.HOME_ID and st_id == 0:
+			rot = 0.0
 		var v := Vessel.new()
 		v.name = "Station_%d" % st_id
 		_content.add_child(v)
@@ -532,7 +535,12 @@ func _process(_delta: float) -> void:
 		var near := dist <= rad + atmo + STREAM_NEAR_MARGIN or dist <= rad + half_diag
 		var mode := "orbit"
 		if near:
-			if zoom >= SURFACE_ZOOM or dist <= rad + atmo + STREAM_SURFACE_INSET:
+			# Surface mode (terrain chunks, flora, creatures and the day/night CanvasModulate)
+			# only activates once the camera actually enters the planet's atmosphere. The old
+			# "within 3000 px of the atmosphere" rule triggered surface mode while simply
+			# flying past a large nearby world and its global CanvasModulate tinted the whole
+			# star system (dark dusk colours over every ship and station).
+			if dist <= rad + atmo:
 				mode = "surface"
 			else:
 				mode = "approach"

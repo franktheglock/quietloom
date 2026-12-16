@@ -75,6 +75,9 @@ var _thr_lvl: PackedFloat32Array = PackedFloat32Array()
 # [uid, tex, dst_rect, src_rect, emissive_tex, part_paint]; _vis_emissive lists cache indices with glow.
 var _vis_cache: Array = []
 var _vis_emissive: PackedInt32Array = PackedInt32Array()
+# Merged ink/outline/shadow mask built from the part sprites (see ShipSilhouette).
+var _sil_tex: ImageTexture = null
+var _sil_rect: Rect2 = Rect2()
 var _overheat_vis_acc: float = 0.0
 var _gens: Array[Dictionary] = []
 var _consumers: Array[Dictionary] = []
@@ -601,6 +604,8 @@ func _refresh_systems() -> void:
 func _rebuild_vis_cache() -> void:
 	_vis_cache.clear()
 	_vis_emissive.resize(0)
+	_sil_tex = null
+	_sil_rect = Rect2()
 	if design == null:
 		return
 	var part_px := float(C.PART)
@@ -618,6 +623,24 @@ func _rebuild_vis_cache() -> void:
 		_vis_cache.append([uid, tex, dst, src, etex, int(p.get("paint", 0))])
 		if etex != null:
 			_vis_emissive.append(_vis_cache.size() - 1)
+	_rebuild_silhouette()
+
+## Builds the cached merged-hull silhouette used by VesselHull for the ink outline and 2.5D
+## shadow/extrusion passes.
+func _rebuild_silhouette() -> void:
+	_sil_tex = null
+	_sil_rect = Rect2()
+	if design == null or design.parts.is_empty():
+		return
+	var built: Dictionary = ShipSilhouette.build(design)
+	if built.is_empty():
+		return
+	var tex_v: Variant = built.get("tex", null)
+	if tex_v is ImageTexture:
+		_sil_tex = tex_v as ImageTexture
+	var rect_v: Variant = built.get("rect", Rect2())
+	if rect_v is Rect2:
+		_sil_rect = rect_v as Rect2
 
 # --- frame updates --------------------------------------------------------------------------
 

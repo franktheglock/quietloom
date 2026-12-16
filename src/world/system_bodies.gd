@@ -596,7 +596,7 @@ func _carve_blob(world_center: Vector2, br: float, ore_tile: int, blob_index: in
 			# Tile centre relative to the blob centre, in world pixels.
 			var lx := (float(tx) + 0.5) * float(TILE) - world_center.x
 			var ly := (float(ty) + 0.5) * float(TILE) - world_center.y
-			var d := sqrt(lx * lx + ly * ly)
+			var d := sqrt(lx * lx + ly * ly) / float(TILE)  # tile-space distance from blob centre
 			var ang := atan2(ly, lx)
 			var wobble := 0.86 + 0.14 * sin(ang * 3.0 + float(seed_value & 255) + float(blob_index)) * cos(ang * 2.0 + float(blob_index) * 1.7)
 			var lim := rt * wobble

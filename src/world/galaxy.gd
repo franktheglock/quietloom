@@ -17,7 +17,7 @@ const HOME_ID := 0
 const HOME_NAME := "Meridian Anchorage"
 const HOME_SYSTEM_SEED := 0x4D45524944414E21
 const HOME_HOMEWORLD_INDEX := 1
-const HOME_SPAWN_ORBIT := 820.0
+const HOME_SPAWN_ORBIT := 700.0
 const DEFAULT_SEED := 20261215
 const CORE_COUNT := 48
 const OUTLIER_COUNT := 68
@@ -843,6 +843,11 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 							break
 					if placed:
 						break
+		# Home station sits a little further in-system so the fixed left-of-station spawn point
+		# is clear of the verdant homeworld's atmosphere (opening view: Pathfinder horizontal,
+		# Meridian Station dead ahead on the right).
+		if is_home and i == 0:
+			s_off = maxf(30000.0, s_off - 2400.0)
 		s_ang = fposmod(s_ang, TAU)
 		var design := "independent"
 		match faction:
@@ -1052,7 +1057,9 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 		var outward := st_pos2.normalized()
 		if outward.length_squared() < 0.0001:
 			outward = Vector2.RIGHT
-		var base_ang := outward.angle() + 0.9
+		# Home: spawn directly to the left of Meridian Station so the opening view shows the
+		# Pathfinder horizontal (nose right) with the station dead ahead, not a diagonal pile.
+		var base_ang := PI if is_home else (outward.angle() + 0.9)
 		var home_rad := HOME_SPAWN_ORBIT if is_home else 2000.0
 		home = st_pos2 + Vector2(home_rad, 0.0).rotated(base_ang)
 		# Keep the home spawn in open space near the main station: clear of every planet

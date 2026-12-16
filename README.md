@@ -134,20 +134,90 @@ Merged `franktheglock/quietloom` PR #1 (commit `9f223f7`) on top of the redesign
   (`view_25d`), weather/hazard fairness and guided takeoff changes; full suite after merge:
   **48 suites, 17,421 checks, 0 failed** (includes new `test_benchmark`, 24 checks).
 
+### Ship pass 3: Nimbatus-style ship system, station and starting-area overhaul
+
+**What was studied in the installed Nimbatus (`A:\steam\steamapps\common\Nimbatus\Windows64`):**
+- `Assembly-CSharp.dll` metadata (extracted with `dnfile`) shows the drone builder is a free-form
+  attachment tree, not a fixed grid: `DronePart` has `ParentDronePart`, `Children`, `Joint`,
+  `AddChild`/`SetParent`/`PreviewParenting`, overlap checks (`ShouldBePlaced`, `IsOverlapping`,
+  `CheckOverlap`), `FlipVertically`/`FlipHorizontally`, rotate-left/right and per-part skins
+  (`DroneSkin`, `SkinRotation`, `SkinFlippedX/Y`, `SkinPivot`, `SkinZOrder`). Parts form the tree
+  categories `EDronePartType`: BasicPart, Weapon, Thruster, DefensePart, Battery, FuelTank,
+  MechanicalPart, SensorPart, LogicPart, HarvestingPart. `DronePartData` serialises a root part +
+  children with skins, and `DronePartTemplateManager`/`DronePartTemplateData` save reusable
+  sub-assemblies as zipped templates with an image.
+- `ECoating` adds per-component heat/cold/friction coatings; weapons are assembled from
+  emitters + ammunition + upgrades (`Weapon`, `Ammunition`, `WeaponPreset`, `EWeaponType`,
+  `EWeaponAttributeType`); the last two weapon slots/keys are bindable (`KeyBindingUi`); the
+  workshop has `UndoManager`, `DisplayGrid`, centre-of-mass, velocity/angular-velocity and
+  overlap overlays, test-drive toggles (gravity/enemies/air resistance) and preconditions such
+  as `DroneSize`, `DronePartCount`, `AffordDeployCost`.
+- Art direction from the installed reference screenshots and part atlas: dark slate/gunmetal
+  chunky plates with thick ink outlines, functional modules as dark casings with saturated
+  glowing cores (cyan solar/glass, amber reactors, green/cyan engine glow, red weapon parts),
+  exposed lattice trusses, and a teal blueprint drafting grid in the workshop.
+
+**How that was translated into QUIETLOOM (grid + interior simulation kept intact):**
+- **Material system:** `ArtStyle` part palettes were rewritten to the Nimbatus material language
+  (dark gunmetal/steel hull and armour, tinted engine/power/defense/control/cargo/weapon
+  casings, bright emissive cores and cyan solar/glass). `PartPainter.frame` now draws a bold
+  2px ink outline on every part; hull slabs are calmer and more beveled; solar arrays use dark
+  steel bezels with bright blue cells. Re-baked `assets/generated/parts*.png` (`bake_art --parts`).
+- **Merged-hull rendering (`ShipSilhouette`, `VesselHull`):** every vessel/enemy/station gets a
+  cached white silhouette mask built from its actual part alpha shapes and dilated 3px. VesselHull
+  draws a bold ink contour, a world-space cast shadow and a 3-layer extruded sidewall from that
+  mask (counter-rotated so the light stays top-left while the ship spins — real 2.5D depth).
+  The builder draws the same silhouette behind the blueprint so the design reads as one chunky
+  machine. Huge stress designs (>600 parts / >1200 cells) skip the pixel pass to keep the editor
+  fast (5000-part open: ~190 ms).
+- **Kestrel Pathfinder:** the starter exterior was rebuilt again as a genuinely modular 14×9
+  craft: forked 4-engine cluster (2 main + 2 small thrusters) around a central warp core, a
+  single-cell corridor spine with upper/lower quarters + medbay + cargo + reactor pods, dorsal
+  and ventral solar outrigger pods held off the hull by exposed `Light Strut` trusses, fuel
+  tank/battery/radiators, shield, gyro, cockpit + sensor + pulse laser nose, ventral airlock and
+  docking clamp. 58 parts (was 70), 11 rooms, mass 329, accel 63.8 px/s², turn 4.23 rad/s²,
+  power 192/181 (battery 200), heat cap/dissipation 120/36, HP 4765, 900 sensor, 150 shield,
+  validation clean with no warnings. `test_redesign` bounds/cargo/room checks still pass.
+- **Meridian Station / orbital hub:** `ExampleDesigns.station()` is no longer a filled 15×9
+  rectangle. It is now a 16×10 plus-shaped orbital hub: `st_core` inside a walkable hull ring,
+  `st_hangar` on the north arm flanked by solar wings, `st_market` + `st_missions` on the west
+  truss arm, `st_shipyard` + `st_reactor` on the east arm, `st_bar` + `st_crew` + `st_dock`
+  ports south, cargo/medbay rooms, solar wings and point-defence pulse turrets; 47 parts,
+  13 rooms, 15 service props. This also cut station draw/silhouette cost vs the old 135-part block.
+- **Starting view fixes:** home spawn is 700 px directly left of Meridian Station; home station is
+  level (rot 0) and the ship faces true station centre with rot 0, so the opening view is a clear
+  horizontal Pathfinder with the orbital hub dead ahead. Fixed a latent `StarSystem` bug where
+  merely being within 3 km of a planet's atmosphere switched the planet to surface mode and made
+  its global `CanvasModulate` dusk tint darken the whole star system (now surface mode only starts
+  inside the atmosphere). Fixed `ExampleDesigns.station()` so the home station stays clear of the
+  homeworld atmosphere at the new spawn.
+- **Other Nimbatus-inspired gameplay/visual fixes:** `SurfaceWalk.find_spawn` now prefers a hatch
+  tile with at least one open cardinal step (leaving the ship never drops you in a pocket); fixed
+  an asteroid-field radius unit bug in `AsteroidFieldNode._carve_blob` (pixel distance compared to
+  tile-space radius), so asteroid fields now contain real multi-tile rock blobs instead of
+  1-tile stubs.
+- **Builder:** Nimbatus-blueprint teal drafting field with brighter cyan grid lines, merged ink
+  silhouette + soft shadow behind the design, neutral-steel hull palette, all existing tools kept
+  (drag-move, paint, mirror, rotate, copy/pick, undo/redo, COM marker, stats, validation, test fly,
+  save/load/export/import). The grid/interior architecture was kept instead of adopting Nimbatus's
+  free-form fragile-joint tree because QUIETLOOM's walkable ship interiors, rooms, crew and
+  docking/boarding tests depend on cell occupancy; the free-form tree/skins/coatings/templates are
+  documented as the reference model, while the merged-hull silhouette acts as our visual "skin".
+- **Tests:** full suite after this pass: **48 suites, 17,421 checks, 0 failed**. Screenshots
+  refreshed: `tests/reports/redesign_builder.png`, `tests/reports/redesign_start.png`.
+
 ### Latest pass: persistent start, Nimbatus-inspired exterior/art, guided takeoff and 2.5D depth
 
 - **Persistent starting area ("Meridian Anchorage"):** every galaxy seed starts in the same
   handcrafted home system — fixed name, sun, station names/positions, planet orbits, asteroid
-  fields, homeworld and spawn point. Your loaner Pathfinder spawns 820 px from **Meridian Station**
-  (visible on screen, nose already pointed at it) beside **Kade's Yard**. Only the planets
+  fields, homeworld and spawn point. Your loaner Pathfinder spawns 700 px directly left of **Meridian Station**
+  (visible on screen, level nose pointing at the station) beside **Kade's Yard**. Only the planets
   themselves vary with the seed: terrain seeds always differ, non-homeworld biomes/descriptions
   vary, while planet II is always the safe **verdant homeworld** used by the first landing lesson.
   Pre-onboarding saves are treated as already onboarded instead of being forced back into Chapter 0.
-- **Nimbatus-inspired Pathfinder exterior:** the starter is now a shaped 15×7 "manta" craft with
-  forked twin engine pods around a central warp core, twin-hull central corridor hall, dorsal and
-  ventral wing lines of distinct modules (quarters, medbay, cargo pods, solar/battery, 2×2 reactor
-  block, radiators, fuel tank), a sharp cockpit/gun nose and a ventral docking-clamp arm. Same 11
-  interior rooms, 70 parts, powered/cooled with clear headroom and ~71 px/s² acceleration.
+- **Nimbatus-inspired Pathfinder exterior (superseded by ship pass 3):** the starter was first
+  reshaped into a modular multi-room craft and has since been rebuilt as the 14×9 Kestrel
+  Pathfinder (58 parts, 11 rooms, forked engine cluster, solar outrigger pods on trusses).
 - **Art/readability pass:** cleaner Nimbatus-style hull plates (no repeated circuit-plate motif),
   punchier saturated module palette, colour-correct faction station paint (Meridian blue, Rust
   red, Vael green, Korrun violet), baked into the part atlas (`tools/bake_art.gd --parts`).
@@ -174,7 +244,7 @@ Merged `franktheglock/quietloom` PR #1 (commit `9f223f7`) on top of the redesign
 The current build starts with a **guided, NPC-driven onboarding** instead of dropping you into a
 hostile fleet:
 
-- **Fresh start:** 150 cr, a small starter kit and a roomy 13×7 **Wren-class Pathfinder** with
+- **Fresh start:** 150 cr, a small starter kit and a roomy 13×7 **Wren-class Pathfinder** (Kestrel layout, 14×9, 58 parts) with
   11 interior rooms (corridor, cockpit/helm, quarters, medbays, cargo holds, reactor rooms,
   airlock). Home space is calm: no ambient pirate/fleet waves until the combat chapters unlock
   them in dangerous systems.

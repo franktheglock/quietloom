@@ -86,6 +86,8 @@ var _tex: Dictionary = {}
 var _part_rects: Dictionary = {}       # def_id -> Array[Rect2] (4 entries, rot 0..3)
 var _part_glow: Dictionary = {}        # def_id -> bool (has emissive content)
 var _parts_canvas: CanvasTexture = null
+var _parts_data: PackedByteArray = PackedByteArray()
+var _parts_data_w: int = 0
 var _emissive_canvas: CanvasTexture = null
 var atlas_size: Vector2i = Vector2i.ZERO
 var interior_size: Vector2i = Vector2i.ZERO
@@ -153,6 +155,13 @@ func part_tex(def_id: String, _rot: int) -> CanvasTexture:
 
 ## Region of `def_id` at rotation `rot` inside the part atlas, in atlas pixels.
 ## Unknown parts (or a missing atlas) return a 32x32 rect matching the fallback plate.
+## Raw RGBA8 bytes + width of the part albedo atlas, used to build per-vessel ink silhouettes.
+func parts_data() -> PackedByteArray:
+	return _parts_data
+
+func parts_data_width() -> int:
+	return _parts_data_w
+
 func part_rect(def_id: String, rot: int) -> Rect2:
 	if _part_rects.has(def_id):
 		var arr: Array = _part_rects[def_id]
@@ -216,6 +225,8 @@ func reload() -> void:
 	_part_rects.clear()
 	_part_glow.clear()
 	_parts_canvas = null
+	_parts_data = PackedByteArray()
+	_parts_data_w = 0
 	_emissive_canvas = null
 	atlas_size = Vector2i.ZERO
 	_load_all()
@@ -249,6 +260,14 @@ func _load_parts() -> void:
 	var albedo: Texture2D = _load_tex(GEN_DIR + "parts.png")
 	if albedo == null:
 		return
+	_parts_data = PackedByteArray()
+	_parts_data_w = 0
+	var alb_img: Image = albedo.get_image()
+	if alb_img != null:
+		if alb_img.get_format() != Image.FORMAT_RGBA8:
+			alb_img.convert(Image.FORMAT_RGBA8)
+		_parts_data = alb_img.get_data()
+		_parts_data_w = alb_img.get_width()
 	var normal: Texture2D = _load_tex(GEN_DIR + "parts_n.png")
 	var emissive: Texture2D = _load_tex(GEN_DIR + "parts_e.png")
 	_parts_canvas = CanvasTexture.new()

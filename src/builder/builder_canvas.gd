@@ -47,6 +47,11 @@ var _move_rot: int = 0
 var _move_grab: Vector2i = Vector2i.ZERO
 var _move_target: Vector2i = Vector2i.ZERO
 var _moving: bool = false
+# Cached merged-hull silhouette (Nimbatus-style ink contour behind the design).
+var _sil_tex: ImageTexture = null
+var _sil_rect: Rect2 = Rect2()
+var _sil_sig: int = 0
+var _sil_sig_valid: bool = false
 ## True while the view should keep re-fitting the design whenever the canvas is resized
 ## (until the player pans or zooms it manually).
 var _auto_fit: bool = true
@@ -408,8 +413,10 @@ func _draw() -> void:
 	var d: ShipDesign = model.design
 	var font: Font = get_theme_default_font()
 	var view_rect := Rect2(Vector2.ZERO, size)
-	draw_rect(view_rect, Color(0.024, 0.035, 0.058, 0.97))
+	# Nimbatus-blueprint canvas: deep teal drafting field with brighter cyan grid lines.
+	draw_rect(view_rect, Color(0.068, 0.155, 0.195, 0.99))
 	_draw_grid()
+	_draw_ship_silhouette(d)
 	var part_px := float(C.PART)
 	var cull := Rect2(-96.0, -96.0, size.x + 192.0, size.y + 192.0)
 	var parts: Dictionary = d.parts
@@ -607,6 +614,40 @@ func _draw() -> void:
 				draw_texture_rect_region(mtex, mdest, Art.part_rect(mdef, _move_rot), mtint)
 			draw_rect(mdest.grow(1.0), BuilderTheme.GREEN if ok_move else BuilderTheme.RED, false, 2.0)
 
+func _design_sig(d: ShipDesign) -> int:
+	var acc: int = 17
+	for uid_v: Variant in d.parts:
+		var p: Dictionary = d.parts[uid_v]
+		var cell: Vector2i = p.get("cell", Vector2i.ZERO)
+		acc = (acc * 31 + int(uid_v) * 7 + str(p.get("def", "")).hash() + cell.x * 131 + cell.y * 977 + int(p.get("rot", 0)) * 13) & 0x3fffffff
+	return acc
+
+## Draws the merged ink silhouette behind the placed parts so the blueprint reads as one chunky
+## object (shared ShipSilhouette mask with the flying vessel). Rebuilt only when parts change.
+func _draw_ship_silhouette(d: ShipDesign) -> void:
+	var sig := _design_sig(d)
+	if not _sil_sig_valid or sig != _sil_sig:
+		_sil_sig = sig
+		_sil_sig_valid = true
+		var built: Dictionary = ShipSilhouette.build(d)
+		_sil_tex = null
+		_sil_rect = Rect2()
+		if not built.is_empty():
+			var tv: Variant = built.get("tex", null)
+			if tv is ImageTexture:
+				_sil_tex = tv as ImageTexture
+			var rv: Variant = built.get("rect", Rect2())
+			if rv is Rect2:
+				_sil_rect = rv as Rect2
+	if _sil_tex == null:
+		return
+	var dest := Rect2(world_to_screen(_sil_rect.position), _sil_rect.size * zoom)
+	if not dest.grow(32.0).intersects(Rect2(Vector2.ZERO, size)):
+		return
+	var o := Vector2(4.0, 6.0) * zoom
+	draw_texture_rect(_sil_tex, Rect2(dest.position + o, dest.size), false, Color(0.0, 0.02, 0.03, 0.32))
+	draw_texture_rect(_sil_tex, dest, false, Color(0.012, 0.026, 0.038, 0.98))
+
 func _draw_grid() -> void:
 	var part_px := float(C.PART)
 	var step_px := part_px * zoom
@@ -618,9 +659,9 @@ func _draw_grid() -> void:
 	var x1 := int(floor(w1.x / part_px))
 	var y0 := int(floor(w0.y / part_px))
 	var y1 := int(floor(w1.y / part_px))
-	var minor_col := Color(0.135, 0.185, 0.255, 0.5)
-	var major_col := Color(0.20, 0.285, 0.38, 0.72)
-	var axis_col := Color(0.24, 0.5, 0.53, 0.85)
+	var minor_col := Color(0.20, 0.42, 0.50, 0.55)
+	var major_col := Color(0.30, 0.58, 0.66, 0.82)
+	var axis_col := Color(0.46, 0.86, 0.86, 0.90)
 	var minor_w := 1.0
 	# Guard against absurd line counts (should never happen with zoom >= 0.25).
 	if float(x1 - x0) > 4000.0:

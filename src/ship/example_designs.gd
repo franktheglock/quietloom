@@ -80,37 +80,38 @@ static func starter_ship() -> ShipDesign:
 
 # --- pathfinder (roomy campaign starter) ----------------------------------------------------
 
-## The campaign's loaner Pathfinder, redesigned in a Nimbatus-inspired modular "manta" silhouette:
-## 15x7 cells (y=2..8) with a forked twin engine pod tail around a central warp core, a wide
-## twin-hull central corridor hall, a dorsal/ventral wing of distinct readable modules (quarters,
-## medbay, cargo pods, solar/battery, reactor block, radiators), a sharp cockpit/gun nose and a
-## ventral docking-clamp arm. Exactly the same functional parts (all Tier-1 apart from the warp
-## drive) keep it powered, cool and quick to fly.
+## "Kestrel" Pathfinder: a Nimbatus-inspired modular build with a forked engine cluster around
+## a central warp core, a low single-cell corridor spine, swept solar outrigger pods held off
+## the hull by exposed trusses, a glass-cockpit nose with sensor + pulse laser, ventral airlock
+## and docking clamp arms, and compact reactor/cargo/quarters pods.
 static func pathfinder_ship() -> ShipDesign:
 	var d := _design("Wren-class Pathfinder", "ship", 0)
-	# --- dorsal engine pod + dorsal wing line (y=2) ---
-	_put(d, "thruster_m", 0, 2, 0)
-	_put(d, "armor", 1, 2)
-	_put(d, "hull_wedge", 2, 2)
-	_put(d, "rcs", 3, 2, 0)
-	_put(d, "hull_wedge", 4, 2)
-	_put(d, "radiator", 5, 2)
-	_put(d, "solar", 6, 2)
-	_put(d, "battery", 7, 2)
-	_put(d, "hull_wedge", 8, 2)
-	# --- upper module row (y=3): quarters, roof solar, medbay, cargo pod, shoulder ---
-	_put(d, "hull_wedge", 0, 3)
-	_put(d, "radiator", 1, 3)
+	# --- dorsal solar outrigger pod (y=0..1) held off the hull by two trusses (y=2) ---
+	_put(d, "fuel_tank", 3, 0)
+	_put(d, "solar", 4, 0)
+	_put(d, "solar", 5, 0)
+	_put(d, "solar", 6, 0)
+	_put(d, "armor", 7, 0)
+	_put(d, "armor", 3, 1)
+	_put(d, "battery", 4, 1)
+	_put(d, "radiator", 5, 1)
+	_put(d, "strut", 6, 1)
+	_put(d, "armor", 7, 1)
+	_put(d, "strut", 4, 2)
+	_put(d, "strut", 6, 2)
+	# --- upper fuselage (y=3) ---
+	_put(d, "thruster_s", 0, 3, 0)
+	_put(d, "armor", 1, 3)
 	_put(d, "armor", 2, 3)
-	_put(d, "armor", 3, 3)
+	_put(d, "hull", 3, 3)
 	_put(d, "quarters", 4, 3)
-	_put(d, "solar", 6, 3)
+	_put(d, "hull", 6, 3)
 	_put(d, "medbay", 7, 3)
-	_put(d, "cargo_s", 8, 3)
-	_put(d, "cargo_s", 9, 3)
-	_put(d, "shield_s", 10, 3)
-	# --- center spine (y=4..5): warp core, corridor hall, cockpit, gun/sensor nose ---
-	_put(d, "thruster_s", 0, 4, 0)
+	_put(d, "reactor_s", 8, 3)
+	_put(d, "radiator", 9, 3)
+	_put(d, "hull_wedge", 10, 3, 0)
+	# --- main spine (y=4): forked main engines, warp core, corridor, cockpit, sensor, gun ---
+	_put(d, "thruster_m", 0, 4, 0)
 	_put(d, "warp_drive", 1, 4)
 	_put(d, "hull", 3, 4)
 	_put(d, "hull", 4, 4)
@@ -119,54 +120,38 @@ static func pathfinder_ship() -> ShipDesign:
 	_put(d, "hull", 7, 4)
 	_put(d, "hull", 8, 4)
 	_put(d, "hull", 9, 4)
-	_put(d, "hull", 10, 4)
-	_put(d, "cockpit", 11, 4)
-	_put(d, "hull_wedge", 12, 4)
-	_put(d, "sensor", 13, 4)
-	var gun_uid := _put(d, "wpn_pulse", 14, 4, 0)
+	_put(d, "cockpit", 10, 4)
+	_put(d, "hull", 11, 4)
+	_put(d, "sensor", 12, 4)
+	var gun_uid := _put(d, "wpn_pulse", 13, 4, 0)
 	if gun_uid > 0:
 		d.parts[gun_uid]["key"] = "part_1"
-	_put(d, "thruster_s", 0, 5, 0)
+	# --- lower fuselage (y=5) ---
+	_put(d, "thruster_m", 0, 5, 0)
 	_put(d, "hull", 3, 5)
-	_put(d, "hull", 4, 5)
-	_put(d, "hull", 5, 5)
+	_put(d, "quarters", 4, 5)
 	_put(d, "hull", 6, 5)
-	_put(d, "hull", 7, 5)
-	_put(d, "hull", 8, 5)
-	_put(d, "hull", 9, 5)
-	_put(d, "hull", 10, 5)
-	_put(d, "gyro", 11, 5)
-	_put(d, "hull_wedge", 12, 5)
-	_put(d, "armor", 13, 5)
-	_put(d, "hull_wedge", 14, 5)
-	# --- lower module row (y=6): quarters, airlock, cargo pod, reactor block, radiator ---
-	_put(d, "hull_wedge", 0, 6)
-	_put(d, "radiator", 1, 6)
+	_put(d, "cargo_s", 7, 5)
+	_put(d, "reactor_s", 8, 5)
+	_put(d, "reactor_s", 9, 5)
+	_put(d, "gyro", 10, 5)
+	_put(d, "shield_s", 11, 5)
+	_put(d, "hull_wedge", 12, 5, 1)
+	# --- ventral engines, hatches, trusses (y=6) ---
+	_put(d, "thruster_s", 0, 6, 0)
+	_put(d, "armor", 1, 6)
 	_put(d, "armor", 2, 6)
-	_put(d, "armor", 3, 6)
-	_put(d, "quarters", 4, 6)
-	_put(d, "hull", 6, 6)
-	_put(d, "cargo_s", 7, 6)
-	_put(d, "reactor_s", 8, 6)
-	_put(d, "reactor_s", 9, 6)
-	_put(d, "fuel_tank", 10, 6)
-	_put(d, "solar", 11, 6)
-	# --- ventral engine pod + ventral wing line (y=7) ---
-	_put(d, "thruster_m", 0, 7, 0)
-	_put(d, "armor", 1, 7)
-	_put(d, "hull_wedge", 2, 7)
-	_put(d, "rcs", 3, 7, 0)
-	_put(d, "hull_wedge", 4, 7)
-	_put(d, "radiator", 5, 7)
-	_put(d, "hull", 6, 7)
-	_put(d, "hull_wedge", 7, 7)
-	_put(d, "reactor_s", 8, 7)
-	_put(d, "reactor_s", 9, 7)
-	_put(d, "hull_wedge", 10, 7)
-	# --- docking clamp arm (y=8) ---
-	_put(d, "hull_wedge", 5, 8)
-	_put(d, "docking_clamp", 6, 8, 1)
-	_put(d, "hull_wedge", 7, 8)
+	_put(d, "airlock", 3, 6, 1)
+	_put(d, "strut", 4, 6)
+	_put(d, "strut", 6, 6)
+	_put(d, "docking_clamp", 8, 6, 1)
+	# --- ventral solar outrigger pod (y=7..8) ---
+	_put(d, "armor", 4, 7)
+	_put(d, "solar", 5, 7)
+	_put(d, "radiator", 6, 7)
+	_put(d, "armor", 7, 7)
+	_put(d, "solar", 5, 8)
+	_put(d, "solar", 6, 8)
 	return d
 
 # --- starter drone --------------------------------------------------------------------------
@@ -336,42 +321,67 @@ static func mothership() -> ShipDesign:
 
 static func station() -> ShipDesign:
 	var d := _design("Lantern Station", "station", 7)
-	# power
-	_put(d, "st_solar", 0, 2, 0)
-	_put(d, "st_solar", 0, 4, 0)
-	_put(d, "st_solar", 0, 6, 0)
-	_put(d, "st_reactor", 2, 5)
-	_put(d, "radiator", 2, 3)
-	_put(d, "radiator", 2, 4)
-	# services
-	_put(d, "st_market", 4, 1)
-	_put(d, "st_missions", 4, 4)
-	_put(d, "st_core", 7, 3)
-	_put(d, "st_hangar", 9, 1)
-	_put(d, "st_shipyard", 12, 1)
-	_put(d, "medbay", 7, 5)
-	_put(d, "cargo_s", 8, 5)
-	_put(d, "st_crew", 6, 6)
-	_put(d, "st_bar", 9, 5)
-	_put(d, "shield_l", 4, 7)
-	# sensors
-	_put(d, "sensor_l", 11, 4, 0)
-	_put(d, "sensor", 13, 4)
-	# turrets
-	_put(d, "wpn_pulse", 6, 0, 3)
-	_put(d, "wpn_pulse", 10, 0, 3)
-	_put(d, "wpn_pulse", 7, 1, 0)
-	_put(d, "wpn_pulse", 14, 5, 0)
-	_put(d, "wpn_pulse", 2, 8, 1)
-	_put(d, "wpn_pulse", 12, 8, 1)
-	# docking ports around the rim
-	_put(d, "st_dock", 12, 0, 3)
-	_put(d, "st_dock", 13, 0, 3)
-	_put(d, "st_dock", 14, 4, 0)
-	_put(d, "st_dock", 0, 0, 2)
-	_put(d, "st_dock", 8, 8, 1)
-	_put(d, "st_dock", 10, 8, 1)
-	_fill_hull(d, 0, 0, 14, 8)
+	# Nimbatus-style orbital hub: a compact ring around the station core with service pods on
+	# four arms, solar wings fanned around the outside and docking ports on the rim.
+	# --- central hub: core inside a walkable hull ring (x6..9, y3..6) ---
+	_put(d, "hull", 6, 3)
+	_put(d, "hull", 7, 3)
+	_put(d, "hull", 8, 3)
+	_put(d, "hull", 9, 3)
+	_put(d, "hull", 6, 4)
+	_put(d, "st_core", 7, 4)
+	_put(d, "hull", 9, 4)
+	_put(d, "hull", 6, 5)
+	_put(d, "hull", 9, 5)
+	_put(d, "hull", 6, 6)
+	_put(d, "hull", 7, 6)
+	_put(d, "hull", 8, 6)
+	_put(d, "hull", 9, 6)
+	# --- north arm: hangar flanked by solar wings ---
+	_put(d, "st_hangar", 7, 0)
+	_put(d, "st_solar", 5, 1, 0)
+	_put(d, "st_solar", 10, 1, 0)
+	# --- west arm: market hall on a truss bridge + mission board below ---
+	_put(d, "st_market", 0, 4)
+	_put(d, "hull", 3, 4)
+	_put(d, "hull", 4, 4)
+	_put(d, "hull", 5, 4)
+	_put(d, "hull", 3, 5)
+	_put(d, "hull", 4, 5)
+	_put(d, "hull", 5, 5)
+	_put(d, "st_solar", 1, 3, 0)
+	_put(d, "st_solar", 1, 7, 0)
+	_put(d, "hull", 3, 6)
+	_put(d, "hull", 4, 6)
+	_put(d, "st_missions", 3, 7)
+	# --- east arm: shipyard bridge + reactor stack above it ---
+	_put(d, "st_shipyard", 13, 4)
+	_put(d, "hull", 10, 4)
+	_put(d, "hull", 11, 4)
+	_put(d, "hull", 12, 4)
+	_put(d, "hull", 10, 5)
+	_put(d, "hull", 11, 5)
+	_put(d, "hull", 12, 5)
+	_put(d, "hull", 13, 3)
+	_put(d, "st_reactor", 13, 1)
+	_put(d, "st_solar", 13, 0, 0)
+	# --- south arm: bar + crew office with docking ports on the rim ---
+	_put(d, "st_bar", 6, 7)
+	_put(d, "st_crew", 8, 7)
+	_put(d, "st_dock", 3, 9, 1)
+	_put(d, "st_dock", 6, 9, 1)
+	_put(d, "st_dock", 9, 9, 1)
+	# --- exposed ribs / bevels around the hub corners ---
+	_put(d, "armor", 5, 3)
+	_put(d, "cargo_s", 10, 3)
+	_put(d, "armor", 5, 6)
+	_put(d, "medbay", 10, 6)
+	# --- point-defence turrets on the hub corners + long-range sensor mast on the east arm ---
+	_put(d, "wpn_pulse", 4, 3, 0)
+	_put(d, "wpn_pulse", 11, 3, 0)
+	_put(d, "wpn_pulse", 11, 6, 0)
+	_put(d, "sensor_l", 10, 7, 0)
+	_put(d, "sensor", 11, 8, 0)
 	return d
 
 # --- wreck ----------------------------------------------------------------------------------

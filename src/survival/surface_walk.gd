@@ -172,6 +172,8 @@ static func find_spawn(planet: Planet, vessel: Vessel, radius: float) -> Vector2
 	for ring in range(1, 90):
 		var best := Vector2.INF
 		var best_d := INF
+		var open_best := Vector2.INF
+		var open_d := INF
 		for dy in range(-ring, ring + 1):
 			for dx in range(-ring, ring + 1):
 				if maxi(absi(dx), absi(dy)) != ring:
@@ -183,6 +185,19 @@ static func find_spawn(planet: Planet, vessel: Vessel, radius: float) -> Vector2
 				if d < best_d:
 					best_d = d
 					best = pos
+				# Prefer a hatch spot with at least one open cardinal step so the player never
+				# exits the ship into a pocket walled in by hull, rock or water.
+				if d < open_d and _has_open_step(planet, vessel, pos, radius):
+					open_d = d
+					open_best = pos
+		if open_best.is_finite():
+			return open_best
 		if best.is_finite():
 			return best
 	return Vector2.INF
+
+static func _has_open_step(planet: Planet, vessel: Vessel, pos: Vector2, radius: float) -> bool:
+	for d: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
+		if is_clear(planet, vessel, pos + d * 24.0, radius):
+			return true
+	return false

@@ -872,7 +872,16 @@ func _spawn_galaxy_starter(player: Player) -> void:
 			old_v.pilot = null
 		player.set_vessel(null)
 		old_v.queue_free()
-	var rot := (system.main_station_pos - system.spawn_point).angle()
+	# Face the station's true centre (main_station_pos is the node origin, offset by the
+	# station's centre of mass), so the home Pathfinder opens level, nose toward the station.
+	var face_pos := system.main_station_pos
+	if not system.station_list.is_empty():
+		var st0 := system.station_list[0] as Vessel
+		if st0 != null and is_instance_valid(st0):
+			face_pos = Targeting.center(st0)
+	var rot := (face_pos - system.spawn_point).angle()
+	if _start_system == Galaxy.HOME_ID:
+		rot = 0.0
 	var v := player.spawn_ship(_galaxy_starter_design(), system.spawn_point, rot)
 	if v != null:
 		v.add_cargo("warp_fuel", STARTING_WARP_FUEL)
