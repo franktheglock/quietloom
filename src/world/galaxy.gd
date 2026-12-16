@@ -286,42 +286,50 @@ func _connect_components(positions: Array[Vector2], rng: RandomNumberGenerator) 
 	if n <= 1:
 		return true
 	var link_range := 24.0
+	var inv_r := 1.0 / link_range
 	var parent: Array[int] = []
 	parent.resize(n)
 	for i in n:
 		parent[i] = i
+	# Spatial grid keyed by integer cell ids (cell coords are small: disc radius 260 ly).
 	var grid: Dictionary = {}
 	for i in n:
 		var p := positions[i]
-		var key := Vector2i(floori(p.x / link_range), floori(p.y / link_range))
-		if not grid.has(key):
-			grid[key] = []
-		(grid[key] as Array).append(i)
+		var key := (floori(p.x * inv_r) + 256) * 4096 + (floori(p.y * inv_r) + 256)
+		var b_v: Variant = grid.get(key)
+		if b_v == null:
+			grid[key] = [i]
+		else:
+			(b_v as Array).append(i)
+	var r2 := link_range * link_range
 	for i in n:
 		var p2 := positions[i]
-		var cx := floori(p2.x / link_range)
-		var cy := floori(p2.y / link_range)
-		for dy in range(-1, 2):
-			for dx in range(-1, 2):
-				var bucket_v: Variant = grid.get(Vector2i(cx + dx, cy + dy), null)
-				if bucket_v == null:
+		var base := (floori(p2.x * inv_r) + 256) * 4096 + (floori(p2.y * inv_r) + 256)
+		for off: int in [-4097, -4096, -4095, -1, 0, 1, 4095, 4096, 4097]:
+			var bucket_v: Variant = grid.get(base + off)
+			if bucket_v == null:
+				continue
+			for j_v: Variant in (bucket_v as Array):
+				var j: int = int(j_v)
+				if j <= i:
 					continue
-				for j_v: Variant in (bucket_v as Array):
-					var j: int = int(j_v)
-					if j <= i:
-						continue
-					if p2.distance_to(positions[j]) <= link_range:
-						_uf_union(parent, i, j)
+				var dx := p2.x - positions[j].x
+				var dy := p2.y - positions[j].y
+				if dx * dx + dy * dy <= r2:
+					_uf_union(parent, i, j)
 	var comps: Dictionary = {}
 	for i in n:
 		var r := _uf_find(parent, i)
-		if not comps.has(r):
-			comps[r] = []
-		(comps[r] as Array).append(i)
+		var c_v: Variant = comps.get(r)
+		if c_v == null:
+			comps[r] = [i]
+		else:
+			(c_v as Array).append(i)
 	if comps.size() <= 1:
 		return true
 	var main_root := _uf_find(parent, 0)
 	var main_list: Array = comps[main_root]
+	var all_attached := true
 	for root_v: Variant in comps.keys():
 		if int(root_v) == main_root:
 			continue
@@ -331,14 +339,19 @@ func _connect_components(positions: Array[Vector2], rng: RandomNumberGenerator) 
 		var best_b := -1
 		for ai_v: Variant in comp:
 			var ai: int = int(ai_v)
+			var pa := positions[ai]
 			for bi_v: Variant in main_list:
 				var bi: int = int(bi_v)
-				var dd: float = positions[ai].distance_squared_to(positions[bi])
+				var pb := positions[bi]
+				var dx := pa.x - pb.x
+				var dy := pa.y - pb.y
+				var dd := dx * dx + dy * dy
 				if dd < best_d:
 					best_d = dd
 					best_a = ai
 					best_b = bi
 		if best_a < 0:
+			all_attached = false
 			continue
 		var apos := positions[best_a]
 		var bpos := positions[best_b]
@@ -365,7 +378,6 @@ func _connect_components(positions: Array[Vector2], rng: RandomNumberGenerator) 
 						break
 				if fits2:
 					delta = delta2
-					fits = true
 					break
 		for ai5_v: Variant in comp:
 			var ai5: int = int(ai5_v)
@@ -373,8 +385,13 @@ func _connect_components(positions: Array[Vector2], rng: RandomNumberGenerator) 
 			if np.length() > DISC_RADIUS - 0.5:
 				np = np.normalized() * (DISC_RADIUS - 0.5)
 			positions[ai5] = np
+		# The island is connected to the main component when its anchor still lies within one
+		# link range of the main system it was moved toward (clamping at the disc edge or an
+		# overlapping island can break this, in which case the next pass repairs it).
+		if positions[best_a].distance_squared_to(positions[best_b]) > r2:
+			all_attached = false
 		main_list.append_array(comp)
-	return false
+	return all_attached
 
 static func _uf_find(parent: Array[int], i: int) -> int:
 	var r := i
