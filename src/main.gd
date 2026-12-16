@@ -1,17 +1,27 @@
 extends Node
 ## Bootstrap. Owns the world SubViewport (resolution scale and post FX), plus the HUD and UI layers.
 ## The world (Game.world, Game.camera) lives inside world_viewport; HUD and screens live in the root.
-## Start order: Arena -> CameraRig -> Player -> HUD -> ScreenManager, then the starter ship spawns.
-## User argument: `--arena=<variant>` (default | empty | dense).
+## Start order: world (StarSystem in galaxy mode, Arena with `--arena=<variant>`) -> AIDirector ->
+## CombatManager -> CrewSpawner -> CameraRig -> Fx -> Player -> Hud -> ScreenManager, then the
+## starter ship spawns.
+##
+## User arguments: `--arena=<variant>` (default | empty | dense) starts the arena sandbox instead of
+## the galaxy; `--seed=<int>` picks the galaxy seed; `--system=<id|name>` picks the starting system.
+## When main is instanced by the test runner without arguments it boots the arena (legacy suites);
+## tests pass `forced_mode = "galaxy"` before adding it to the tree to boot the galaxy path.
 
 ## Screens registered with the ScreenManager on start: screen name -> script path.
 ## Guarded by ResourceLoader.exists(), so screens not present in this build are skipped.
 const SCREENS: Dictionary = {
 	"pause": "res://src/ui/pause_menu.gd",
 	"builder": "res://src/builder/builder_screen.gd",
+	"galaxy_map": "res://src/ui/galaxy_map.gd",
 }
 
 const DEFAULT_ARENA := "default"
+const DEFAULT_GALAXY_SEED := Galaxy.DEFAULT_SEED
+const STARTING_WARP_FUEL := 4
+const TEST_RUNNER_SCENE := "res://tests/run.tscn"
 
 var world_viewport: SubViewport
 var world_tex: TextureRect
@@ -19,9 +29,31 @@ var hud_layer: CanvasLayer
 var ui_layer: CanvasLayer
 var arena_variant: String = DEFAULT_ARENA
 
+## Test / tool hook: set before adding main to the tree: "" = auto, "arena", "galaxy".
+var forced_mode: String = ""
+var is_galaxy: bool = false
+var galaxy: Galaxy = null
+var system: StarSystem = null
+var warp_overlay: WarpOverlay = null
+
+var _save_provider: Galaxy.SaveProvider = null
+var _start_system: int = Galaxy.HOME_ID
+
 func _ready() -> void:
 	Game.main = self
-	arena_variant = _parse_arena_arg()
+	var arena_arg := _parse_arena_arg()
+	if forced_mode == "galaxy":
+		arena_arg = ""
+	elif forced_mode == "arena":
+		if arena_arg == "":
+			arena_arg = DEFAULT_ARENA
+	elif arena_arg == "" and _under_test_runner():
+		arena_arg = DEFAULT_ARENA
+	if arena_arg != "":
+		arena_variant = arena_arg
+		is_galaxy = false
+	else:
+		is_galaxy = true
 	_build()
 	Ev.on("settings_changed", _apply_settings)
 	get_window().size_changed.connect(_apply_resolution)
@@ -29,11 +61,18 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Ev.off("settings_changed", _apply_settings)
+	Ev.off("save_request", _on_save_request)
+	if _save_provider != null:
+		var cur: Variant = Save.providers.get("galaxy", null)
+		if cur == _save_provider:
+			Save.unregister("galaxy")
+		_save_provider = null
 	if is_inside_tree():
 		get_tree().paused = false
 	if Game.main == self:
 		Game.main = null
 		Game.world = null
+		Game.system = null
 		Game.camera = null
 		Game.player = null
 		Game.hud = null
@@ -43,6 +82,7 @@ func _exit_tree() -> void:
 		Game.combat = null
 		Game.projectiles = null
 		Game.crew = null
+		Game.remove_meta("planet")
 
 func _build() -> void:
 	# --- world viewport and root-viewport display (structure kept from the bootstrap) ---
@@ -80,12 +120,19 @@ func _build() -> void:
 	ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui_layer)
 
-	# --- world contents (order matters: Arena, CameraRig, Player, HUD, ScreenManager) ---
-	var arena := Arena.new()
-	arena.name = "Arena"
-	arena.variant = arena_variant
-	world_viewport.add_child(arena)
-	Game.world = arena
+	# --- world contents (order matters: world, CameraRig, Player, HUD, ScreenManager) ---
+	var world_node: Node2D = null
+	if is_galaxy:
+		world_node = _build_galaxy_world()
+	else:
+		var arena := Arena.new()
+		arena.name = "Arena"
+		arena.variant = arena_variant
+		world_viewport.add_child(arena)
+		system = null
+		Game.system = null
+		Game.world = arena
+		world_node = arena
 
 	# Encounter director: procedural pirate waves and neutral traders around the player. Ambient
 	# spawning is off for the empty sandbox and in headless runs (tests drive it explicitly).
@@ -94,17 +141,17 @@ func _build() -> void:
 	var ambient := arena_variant != "empty" and DisplayServer.get_name() != "headless"
 	director.auto_waves = ambient
 	director.ambient_traders = ambient
-	arena.add_child(director)
+	world_node.add_child(director)
 	Game.director = director
 
 	# Combat: projectiles, weapon controllers attached to every vessel, salvage pickups.
 	var cm := CombatManager.new()
 	cm.name = "CombatManager"
-	arena.add_child(cm)
+	world_node.add_child(cm)
 	Game.combat = cm
 
 	# Crew: patrols, guards, stealth vision and internal turrets for every crewed vessel. Lives in
-	# the world viewport (not under Arena) so Arena.clear() does not remove it.
+	# the world viewport (not under the world content) so system rebuilds do not remove it.
 	var crew := CrewSpawner.new()
 	crew.name = "CrewSpawner"
 	world_viewport.add_child(crew)
@@ -117,7 +164,7 @@ func _build() -> void:
 	Game.camera = cam
 
 	# Effects layer: pooled particles, explosions, debris, flashes, shake and the glow environment.
-	# Lives directly in the world viewport (not under Arena, whose clear() removes everything).
+	# Lives directly in the world viewport (not under the world content).
 	var fx := Fx.new()
 	fx.name = "Fx"
 	world_viewport.add_child(fx)
@@ -144,8 +191,280 @@ func _build() -> void:
 		if ResourceLoader.exists(screen_path):
 			ui.register(screen_name, screen_path)
 
-	# --- the player's starter ship at the arena spawn ---
-	player.spawn_ship(ExampleDesigns.starter_ship(), arena.spawn_point)
+	# --- the player's starter ship ---
+	if is_galaxy and system != null:
+		_spawn_galaxy_starter(player as Player)
+	else:
+		var arena2 := Game.world as Arena
+		player.spawn_ship(ExampleDesigns.starter_ship(), arena2.spawn_point)
+
+# --- galaxy mode -----------------------------------------------------------------------------
+
+func _build_galaxy_world() -> Node2D:
+	var sd := _parse_seed_arg()
+	if sd == 0:
+		sd = int(Game.galaxy_seed)
+	if sd == 0:
+		sd = DEFAULT_GALAXY_SEED
+	Game.galaxy_seed = sd
+	galaxy = Galaxy.generate(sd)
+	var sid := _parse_system_arg()
+	if sid < 0:
+		sid = Galaxy.HOME_ID
+	sid = clampi(sid, 0, maxi(galaxy.systems.size() - 1, 0))
+	_start_system = sid
+	var sys := StarSystem.new()
+	sys.name = "StarSystem"
+	world_viewport.add_child(sys)
+	sys.setup(galaxy, sid)
+	system = sys
+	Game.system = sys
+	Game.world = sys
+
+	warp_overlay = WarpOverlay.new()
+	warp_overlay.name = "WarpOverlay"
+	add_child(warp_overlay)
+
+	_save_provider = Galaxy.SaveProvider.new()
+	_save_provider.save_cb = Callable(self, "_save_galaxy_data")
+	_save_provider.load_cb = Callable(self, "_load_galaxy_data")
+	Save.register(_save_provider, "galaxy")
+	Ev.on("save_request", _on_save_request)
+	return sys
+
+## Starter ship for galaxy play: the regular Wren-class refitted with a Warp Drive and two extra
+## fission reactors to power it, plus a few warp fuel cells in the cargo hold.
+func _galaxy_starter_design() -> ShipDesign:
+	var d := ExampleDesigns.starter_ship()
+	d.name = "Wren-class Pathfinder"
+	d.add_part("warp_drive", Vector2i(0, 3))
+	d.add_part("reactor_s", Vector2i(2, 3))
+	d.add_part("reactor_s", Vector2i(3, 3))
+	return d
+
+func _spawn_galaxy_starter(player: Player) -> void:
+	if player == null or system == null or galaxy == null:
+		return
+	var rot := (system.main_station_pos - system.spawn_point).angle()
+	var v := player.spawn_ship(_galaxy_starter_design(), system.spawn_point, rot)
+	if v != null:
+		v.add_cargo("warp_fuel", STARTING_WARP_FUEL)
+	player.system_id = _start_system
+	galaxy.mark_visited(_start_system)
+	galaxy.record_known_stations(_start_system, system.details, true)
+
+## Starts a fresh galaxy game (new seed and/or starting system) in the running galaxy-mode main.
+func new_game(seed_value: int = 0, p_system_id: int = -1) -> void:
+	if not is_galaxy or system == null:
+		return
+	var sd := seed_value
+	if sd == 0:
+		sd = int(Game.galaxy_seed)
+	if sd == 0:
+		sd = DEFAULT_GALAXY_SEED
+	Game.galaxy_seed = sd
+	galaxy = Galaxy.generate(sd)
+	var sid := p_system_id if p_system_id >= 0 else Galaxy.HOME_ID
+	sid = clampi(sid, 0, maxi(galaxy.systems.size() - 1, 0))
+	_start_system = sid
+	system.setup(galaxy, sid)
+	var player := Game.player as Player
+	if player != null:
+		player.system_id = sid
+		_spawn_galaxy_starter(player)
+
+# --- save provider ---------------------------------------------------------------------------
+
+func _on_save_request(data: Dictionary) -> void:
+	if not is_galaxy or galaxy == null:
+		return
+	var reason := str(data.get("reason", "auto"))
+	call_deferred("_autosave_now", reason)
+
+func _autosave_now(reason: String) -> void:
+	if not is_galaxy or galaxy == null:
+		return
+	Save.autosave(reason)
+
+func _save_galaxy_data() -> Dictionary:
+	if galaxy == null or system == null:
+		return {}
+	var p := Game.player as Player
+	var sid := system.sid
+	if p != null and is_instance_valid(p) and p.system_id >= 0:
+		sid = p.system_id
+	var data := {
+		"galaxy_seed": str(Game.galaxy_seed),
+		"system_id": sid,
+		"pos": Save.v2(Vector2.ZERO),
+		"rot": 0.0,
+		"landed": false,
+		"landed_key": "",
+		"landed_planet_id": -1,
+		"landed_moon_id": -1,
+		"warp_fuel": 0,
+		"warp_range": 0,
+		"visited": [],
+		"known_stations": {},
+	}
+	var vis: Array = []
+	for vid_v: Variant in galaxy.visited:
+		vis.append(int(vid_v))
+	vis.sort()
+	data["visited"] = vis
+	var ks: Dictionary = {}
+	for ksid_v: Variant in galaxy.known_stations:
+		var names: Array = []
+		var names_v: Variant = galaxy.known_stations[ksid_v]
+		if names_v is Array:
+			for n_v: Variant in (names_v as Array):
+				names.append(str(n_v))
+		ks[str(int(ksid_v))] = names
+	data["known_stations"] = ks
+	if p != null and is_instance_valid(p):
+		var st := p.warp_stats()
+		data["warp_fuel"] = int(st.get("fuel", 0))
+		data["warp_range"] = int(st.get("range", 0))
+		if p._vessel_valid():
+			var v: Vessel = p.vessel
+			data["pos"] = Save.v2(p.vessel_center())
+			data["rot"] = v.rotation
+			data["landed"] = p.is_landed()
+			if p.is_landed():
+				data["landed_key"] = p.landed_key()
+				data["landed_planet_id"] = p.landed_planet_id()
+				data["landed_moon_id"] = p.landed_moon_id()
+				# Store the ship position relative to the (orbiting) planet's centre.
+				data["landed_offset"] = Save.v2(p.vessel_center() - p.landed_planet_center())
+	return data
+
+func _load_galaxy_data(d: Dictionary) -> void:
+	if not is_galaxy or system == null:
+		return
+	var seed_saved := int(str(d.get("galaxy_seed", "0")))
+	if seed_saved <= 0:
+		seed_saved = int(Game.galaxy_seed)
+	if seed_saved <= 0:
+		seed_saved = DEFAULT_GALAXY_SEED
+	if galaxy == null or galaxy.seed_value != seed_saved or int(Game.galaxy_seed) != seed_saved:
+		Game.galaxy_seed = seed_saved
+		galaxy = Galaxy.generate(seed_saved)
+		system.galaxy = galaxy
+		# Force a rebuild even if the id happens to match the old system.
+		system.sid = -1
+		system.details = {}
+	var sid_v: Variant = d.get("system_id", null)
+	var sid := 0
+	if sid_v == null:
+		var p0 := Game.player as Player
+		if p0 != null and is_instance_valid(p0):
+			sid = p0.system_id
+	else:
+		var sid_f := float(sid_v)
+		sid = int(sid_f) if is_finite(sid_f) else 0
+	sid = clampi(sid, 0, maxi(galaxy.systems.size() - 1, 0))
+	_start_system = sid
+
+	galaxy.visited.clear()
+	var vis_v: Variant = d.get("visited", [])
+	if vis_v is Array:
+		for id_v: Variant in (vis_v as Array):
+			var vid := int(id_v)
+			if vid >= 0 and vid < galaxy.systems.size():
+				galaxy.visited[vid] = true
+	galaxy.known_stations.clear()
+	var ks_v: Variant = d.get("known_stations", {})
+	if ks_v is Dictionary:
+		for k_v: Variant in (ks_v as Dictionary):
+			var ksid := int(str(k_v))
+			var arr_v: Variant = (ks_v as Dictionary)[k_v]
+			if arr_v is Array and ksid >= 0 and ksid < galaxy.systems.size():
+				var names: Array = []
+				for n_v: Variant in (arr_v as Array):
+					names.append(str(n_v))
+				galaxy.known_stations[ksid] = names
+
+	var p := Game.player as Player
+	var pos := Vector2.INF
+	var pos_v: Variant = d.get("pos", null)
+	if pos_v is Array:
+		pos = Save.to_v2(pos_v, Vector2.INF)
+	if not pos.is_finite():
+		pos = Vector2.INF
+	var rot := 0.0
+	var rot_v: Variant = d.get("rot", 0.0)
+	if rot_v is float or rot_v is int:
+		rot = float(rot_v)
+	if p != null and is_instance_valid(p):
+		p.enter_system(sid, pos, rot)
+	else:
+		if system.sid != sid or system.details.is_empty():
+			system.setup(galaxy, sid)
+	# Restore cargo fuel and the landed state.
+	if p == null or not is_instance_valid(p):
+		return
+	if p._vessel_valid():
+		var v: Vessel = p.vessel
+		var fuel_saved := 0
+		var fv: Variant = d.get("warp_fuel", 0)
+		if fv is float or fv is int:
+			fuel_saved = maxi(0, int(fv))
+		v.cargo.erase("warp_fuel")
+		if fuel_saved > 0:
+			var cap := int(v.stats.get("cargo_cap", 0.0))
+			var space := maxi(0, cap - v.cargo_used())
+			if space > 0:
+				v.cargo["warp_fuel"] = mini(fuel_saved, space)
+		if bool(d.get("landed", false)):
+			var lpos := pos
+			var lp_v: Variant = d.get("landed_pos", null)
+			if lp_v is Array:
+				lpos = Save.to_v2(lp_v, pos)
+			if not lpos.is_finite():
+				lpos = pos
+			if not lpos.is_finite():
+				lpos = system.spawn_point
+			var lkey := str(d.get("landed_key", ""))
+			var lpid := int(d.get("landed_planet_id", -1))
+			var lmid := int(d.get("landed_moon_id", -1))
+			var body := _find_body_by_key(lkey, lpid, lmid)
+			if not body.is_empty():
+				# Landed: position is saved relative to the planet centre, which may have moved
+				# along its orbit since the save was written.
+				var off_v: Variant = d.get("landed_offset", null)
+				if off_v is Array:
+					var bc_v: Variant = body.get("center", Vector2.ZERO)
+					var bc: Vector2 = bc_v if bc_v is Vector2 else Vector2.ZERO
+					var off := Save.to_v2(off_v, Vector2.ZERO)
+					if bc.is_zero_approx():
+						var bn_v: Variant = body.get("node", null)
+						if bn_v is Node2D and is_instance_valid(bn_v):
+							bc = (bn_v as Node2D).position
+					lpos = bc + off
+				p.restore_landed_state(body, lpos, rot)
+
+func _find_body_by_key(key: String, planet_id: int, moon_id: int) -> Dictionary:
+	if system == null:
+		return {}
+	for entry: Dictionary in system.body_entries:
+		if key != "" and str(entry.get("key", "")) == key:
+			return entry
+	for entry2: Dictionary in system.body_entries:
+		if moon_id < 0 and str(entry2.get("kind", "")) == "planet" and int(entry2.get("id", -1)) == planet_id:
+			return entry2
+		if moon_id >= 0 and str(entry2.get("kind", "")) == "moon" and int(entry2.get("parent_planet_id", -1)) == planet_id and int(entry2.get("moon_id", -1)) == moon_id:
+			return entry2
+	return {}
+
+# --- arguments / helpers ---------------------------------------------------------------------
+
+func _under_test_runner() -> bool:
+	if not is_inside_tree():
+		return false
+	var tree := get_tree()
+	if tree == null or tree.current_scene == null:
+		return false
+	return tree.current_scene.scene_file_path == TEST_RUNNER_SCENE
 
 func _parse_arena_arg() -> String:
 	for a: String in OS.get_cmdline_user_args():
@@ -153,7 +472,29 @@ func _parse_arena_arg() -> String:
 			var v := a.substr(8).strip_edges()
 			if v != "":
 				return v
-	return DEFAULT_ARENA
+	return ""
+
+func _parse_seed_arg() -> int:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--seed="):
+			var v := a.substr(7).strip_edges()
+			if v.is_valid_int():
+				return v.to_int()
+	return 0
+
+func _parse_system_arg() -> int:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--system="):
+			var v := a.substr(9).strip_edges()
+			if v == "":
+				continue
+			if v.is_valid_int():
+				return v.to_int()
+			if galaxy != null:
+				var id := galaxy.find_by_name(v)
+				if id >= 0:
+					return id
+	return -1
 
 func _apply_settings(_data: Dictionary = {}) -> void:
 	_apply_resolution()

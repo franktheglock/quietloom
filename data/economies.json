@@ -1,0 +1,98 @@
+{
+	"core": {
+		"id": "core",
+		"name": "Core World",
+		"desc": "Wealthy heartland of the Compact: banks, embassies and shipyards.",
+		"price_modifiers": {"buy": 0.92, "sell": 1.08},
+		"exports": ["circuits", "titanium_alloy", "lumen_lens", "glass"],
+		"imports": ["ferrite_ore", "water_ice", "biomass", "copper_ore"]
+	},
+	"industrial": {
+		"id": "industrial",
+		"name": "Industrial",
+		"desc": "Foundries and assembly lines that never sleep.",
+		"price_modifiers": {"buy": 1.0, "sell": 1.0},
+		"exports": ["ferrite_plate", "titanium_alloy", "circuits", "carbon_fiber"],
+		"imports": ["ferrite_ore", "titanium_ore", "carbon", "copper_ore"]
+	},
+	"agricultural": {
+		"id": "agricultural",
+		"name": "Agrarian",
+		"desc": "Terraced farm-worlds and orbital greenhouses feeding the sector.",
+		"price_modifiers": {"buy": 1.05, "sell": 0.95},
+		"exports": ["biomass", "water_ice", "medkit"],
+		"imports": ["ferrite_plate", "circuits", "fuel_cell"]
+	},
+	"mining": {
+		"id": "mining",
+		"name": "Mining Colony",
+		"desc": "A hard frontier of rock-crackers and ore barges.",
+		"price_modifiers": {"buy": 1.08, "sell": 0.92},
+		"exports": ["ferrite_ore", "copper_ore", "titanium_ore", "silicate", "carbon"],
+		"imports": ["ferrite_plate", "fuel_cell", "medkit", "circuits"]
+	},
+	"refining": {
+		"id": "refining",
+		"name": "Refinery",
+		"desc": "Cracking towers and smelters refining raw ore into parts.",
+		"price_modifiers": {"buy": 0.98, "sell": 1.02},
+		"exports": ["ferrite_plate", "copper_wire", "fuel_cell", "glass"],
+		"imports": ["ferrite_ore", "copper_ore", "carbon", "sulfur"]
+	},
+	"trade": {
+		"id": "trade",
+		"name": "Trade Hub",
+		"desc": "A crossroads of freight lanes where everything is for sale.",
+		"price_modifiers": {"buy": 0.97, "sell": 1.03},
+		"exports": ["circuits", "carbon_fiber", "fuel_cell", "glass"],
+		"imports": ["biomass", "ferrite_ore", "titanium_ore", "water_ice"]
+	},
+	"research": {
+		"id": "research",
+		"name": "Research Enclave",
+		"desc": "Quiet campuses studying the Loom and the things the Vael left behind.",
+		"price_modifiers": {"buy": 1.04, "sell": 1.0},
+		"exports": ["lumen_lens", "circuits", "lumen_crystal"],
+		"imports": ["relic_shard", "lumen_crystal", "biomass"]
+	},
+	"military": {
+		"id": "military",
+		"name": "Garrison",
+		"desc": "A fortified fleet anchorage with strict customs and deep armories.",
+		"price_modifiers": {"buy": 1.03, "sell": 1.0},
+		"exports": ["ammo_rounds", "ammo_slugs", "ammo_missiles", "shield_up"],
+		"imports": ["ferrite_plate", "fuel_cell", "titanium_alloy"]
+	},
+	"frontier": {
+		"id": "frontier",
+		"name": "Frontier Outpost",
+		"desc": "A rough waystation at the edge of charted space.",
+		"price_modifiers": {"buy": 1.14, "sell": 0.88},
+		"exports": ["fuel_cell", "water_ice", "medkit"],
+		"imports": ["ferrite_plate", "circuits", "ammo_rounds", "warp_fuel"]
+	},
+	"salvage": {
+		"id": "salvage",
+		"name": "Salvage Yard",
+		"desc": "Scrap-cranes and breaker docks chewing through dead hulls.",
+		"price_modifiers": {"buy": 1.06, "sell": 0.96},
+		"exports": ["ferrite_plate", "copper_wire", "circuits"],
+		"imports": ["ferrite_ore", "copper_ore", "titanium_ore"]
+	},
+	"resort": {
+		"id": "resort",
+		"name": "Resort World",
+		"desc": "Luminous cities built for leisure, with prices to match.",
+		"price_modifiers": {"buy": 1.10, "sell": 0.94},
+		"exports": ["medkit", "oxygen_can", "pearl"],
+		"imports": ["biomass", "circuits", "lumen_lens"]
+	},
+	"none": {
+		"id": "none",
+		"name": "Uninhabited",
+		"desc": "No settled economy: only what passing ships carry.",
+		"price_modifiers": {"buy": 1.0, "sell": 1.0},
+		"exports": [],
+		"imports": []
+	}
+}

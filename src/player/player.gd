@@ -11,17 +11,55 @@ extends Node
 ## / "Hold F: Undock" (hold); else -> "F: Leave cockpit". On foot at your own helm: "F: Sit at
 ## helm". Sitting sets vessel.pilot = character; standing clears it.
 
-enum State { PILOT, MENU, BUILDER, ON_FOOT, DEAD }
+enum State { PILOT, MENU, BUILDER, ON_FOOT, DEAD, LANDED, WARPING }
 
 const EV_SCREEN_OPENED := "screen_opened"
 const EV_SCREEN_CLOSED := "screen_closed"
 const UNDOCK_HOLD_TIME := 0.45
 const ON_FOOT_CAMERA_RADIUS := 24.0
 
+# --- galaxy / planets / warp tuning -----------------------------------------------------------
+const ATMO_ZOOM := 1.15            # target zoom inside a planet's disc (small ships a bit closer)
+const ATMO_ZOOM_SMALL_BONUS := 0.12
+const LAND_MAX_ALT := 0.35         # must be at least this low in the atmosphere ring to land
+const LAND_MAX_SPEED := 140.0      # px/s
+const LAND_MIN_CLEARANCE := 24.0
+const TAKEOFF_SPEED := 40.0        # px/s away from the surface
+const WARP_DURATION := 2.2         # seconds
+const WARP_MIDPOINT := 0.5
+const DEEP_SPACE_FALLBACK_ZOOM := 0.75
+const NO_DRIVE_REASON := "No warp drive installed — fit a Warp Drive to jump between systems."
+
 var vessel: Vessel = null
 var state: int = State.PILOT
 var character: Character = null
 var seated: bool = false
+
+## Current star system id (galaxy mode). Kept across warps and saved by the main save provider.
+var system_id: int = 0
+
+# --- landing / atmosphere state ---------------------------------------------------------------
+var _atmo_planet: Node2D = null
+var _atmo_name: String = ""
+var _atmo_alt: float = 1.0
+var _atmo_zoom: float = 0.0
+var _landed_vessel: Vessel = null
+var _landed_planet: Node2D = null
+var _landed_pos: Vector2 = Vector2.ZERO
+var _landed_name: String = ""
+var _landed_key: String = ""
+var _landed_planet_id: int = -1
+var _landed_moon_id: int = -1
+var _landed_planet_center: Vector2 = Vector2.ZERO
+
+# --- warp state -------------------------------------------------------------------------------
+var _warp_target: int = -1
+var _warp_from: int = -1
+var _warp_cost: int = 0
+var _warp_time: float = 0.0
+var _warp_switched: bool = false
+var _warp_paused_tree: bool = false
+var _map_block_frame: int = -1
 
 var onfoot: OnFootPlayer = null
 var boarding: Boarding = null
@@ -58,6 +96,13 @@ func _exit_tree() -> void:
 		if tree != null:
 			tree.paused = false
 	_death_paused_by_us = false
+	if _warp_paused_tree and is_inside_tree():
+		var tree2 := get_tree()
+		if tree2 != null:
+			tree2.paused = false
+	_warp_paused_tree = false
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	_clear_landed_refs()
 	if death_screen != null and is_instance_valid(death_screen):
 		death_screen.queue_free()
 	death_screen = null
@@ -110,6 +155,10 @@ func _set_state(s: int) -> void:
 			Game.set_player_mode(C.PM_ON_FOOT)
 		State.DEAD:
 			Game.set_player_mode(C.PM_MENU)
+		State.LANDED:
+			Game.set_player_mode(C.PM_PILOT)
+		State.WARPING:
+			Game.set_player_mode(C.PM_PILOT)
 
 func _on_screen_opened(d: Dictionary) -> void:
 	var nm := str(d.get("name", ""))
@@ -119,11 +168,17 @@ func _on_screen_opened(d: Dictionary) -> void:
 				pause_aim.cancel_all()
 			_pre_menu_state = State.ON_FOOT
 			_set_state(State.MENU)
-		elif state != State.BUILDER and state != State.DEAD:
+		elif state != State.BUILDER and state != State.DEAD and state != State.WARPING:
 			_pre_menu_state = State.PILOT
 			_set_state(State.MENU)
 	elif nm == "builder":
 		_set_state(State.BUILDER)
+	elif nm == "galaxy_map":
+		if state == State.PILOT:
+			_pre_menu_state = State.PILOT
+			_set_state(State.MENU)
+			Game.set_player_mode(C.PM_GALAXY_MAP)
+		_map_block_frame = Engine.get_physics_frames() + 2
 
 func _on_screen_closed(d: Dictionary) -> void:
 	var nm := str(d.get("name", ""))
@@ -148,6 +203,16 @@ func _on_screen_closed(d: Dictionary) -> void:
 			if bool(data.get("saved", false)) and dv is ShipDesign:
 				rebuild_vessel(dv as ShipDesign)
 			_set_state(State.PILOT)
+	elif nm == "galaxy_map":
+		_map_block_frame = Engine.get_physics_frames() + 2
+		if state == State.MENU:
+			var restore := _pre_menu_state
+			if restore == State.ON_FOOT and (character == null or not is_instance_valid(character) or not character.alive or character.vessel == null):
+				restore = State.PILOT
+			if restore != State.ON_FOOT:
+				restore = State.PILOT
+			_pre_menu_state = State.PILOT
+			_set_state(restore)
 
 # --- vessel management ----------------------------------------------------------------------
 
@@ -172,13 +237,22 @@ func set_vessel(v: Vessel) -> void:
 	_free_character()
 	character = null
 	seated = false
+	var landed_cleared := false
+	if _landed_vessel != null and v != _landed_vessel:
+		# The vessel was replaced (death, rebuild, boarding another ship): the landed state belongs
+		# to the old hull and must not carry over to the new one.
+		_clear_landed_refs()
+		landed_cleared = true
 	if new_ok:
 		vessel = v
 		vessel.pilot = self
 	else:
 		vessel = null
-	if state == State.ON_FOOT or state == State.DEAD:
+	if state == State.ON_FOOT or state == State.DEAD or (state == State.LANDED and landed_cleared):
 		_set_state(State.PILOT)
+	if _atmo_planet != null and not is_instance_valid(_atmo_planet):
+		_atmo_planet = null
+		_atmo_name = ""
 	var cam := Game.camera as CameraRig
 	if cam != null and is_instance_valid(cam):
 		if _vessel_valid():
@@ -458,12 +532,19 @@ func _on_vessel_destroyed(d: Dictionary) -> void:
 		else:
 			_pilot_visible.erase(v)
 		return
-	if state == State.PILOT or state == State.MENU or state == State.BUILDER:
+	if state == State.WARPING:
+		_abort_warp_and_recover()
+		if _vessel_valid():
+			return
+	if state == State.PILOT or state == State.MENU or state == State.BUILDER or state == State.LANDED or state == State.WARPING:
+		_clear_landed_refs()
 		_die("ship destroyed")
 
 func _die(cause: String) -> void:
 	if state == State.DEAD:
 		return
+	_clear_landed_refs()
+	_end_warp_freeze()
 	_last_death_cause = cause
 	if pause_aim != null and is_instance_valid(pause_aim):
 		pause_aim.cancel_all()
@@ -520,6 +601,9 @@ func respawn() -> void:
 		return
 	_ensure_helpers()
 	_close_death_screen()
+	_clear_landed_refs()
+	_exit_atmosphere(false)
+	_end_warp_freeze()
 	pause_aim.cancel_all()
 	if boarding != null and is_instance_valid(boarding):
 		boarding.abort_dock()
@@ -595,6 +679,8 @@ func open_builder() -> Node:
 
 ## Primary interaction prompt for the HUD ("" when there is nothing to do).
 func prompt_text() -> String:
+	if state == State.LANDED:
+		return "%s: Take off" % Keys.label("land")
 	if state == State.ON_FOOT:
 		return onfoot.prompt if (onfoot != null and is_instance_valid(onfoot)) else ""
 	if state == State.PILOT:
@@ -663,12 +749,19 @@ func _unhandled_input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 
 func _physics_process(delta: float) -> void:
+	if state == State.WARPING:
+		_update_warp(delta)
+		return
 	if state == State.ON_FOOT:
 		if character == null or not is_instance_valid(character) or character.is_queued_for_deletion():
 			_die("ship destroyed")
 			return
 		if Input.is_action_just_pressed("pause"):
 			open_pause()
+		return
+	if state == State.LANDED:
+		_write_neutral()
+		_update_landed(delta)
 		return
 	if state != State.PILOT:
 		_write_neutral()
@@ -681,10 +774,15 @@ func _physics_process(delta: float) -> void:
 		_write_neutral()
 		open_builder()
 		return
+	if Input.is_action_just_pressed("map") and Engine.get_physics_frames() > _map_block_frame:
+		_write_neutral()
+		if open_galaxy_map() != null:
+			return
 	if _vessel_valid():
 		_write_pilot_controls(vessel)
 		_handle_pilot_interact(delta)
 		_update_pilot_visibility()
+		_update_pilot_atmosphere(delta)
 	else:
 		_write_neutral()
 		_f_hold_active = false
@@ -773,3 +871,618 @@ func _write_neutral_to(v: Vessel) -> void:
 func _write_neutral() -> void:
 	if _vessel_valid():
 		_write_neutral_to(vessel)
+
+# --- galaxy, atmosphere, landing and warp ----------------------------------------------------
+
+func is_landed() -> bool:
+	return state == State.LANDED
+
+func is_warping() -> bool:
+	return state == State.WARPING
+
+func current_galaxy() -> Galaxy:
+	var main := Game.main
+	if main != null and is_instance_valid(main):
+		var gv: Variant = main.get("galaxy")
+		if gv is Galaxy:
+			return gv as Galaxy
+	var w := Game.world
+	if w is StarSystem:
+		return (w as StarSystem).galaxy
+	return null
+
+## Moves the piloted vessel's centre of mass to `pos` with rotation `rot`, zeroing velocities.
+func place_ship(pos: Vector2, rot: float = 0.0) -> void:
+	if not _vessel_valid():
+		return
+	_exit_atmosphere(true)
+	_clear_landed_refs()
+	if state == State.LANDED:
+		_set_state(State.PILOT)
+	var v: Vessel = vessel
+	v.freeze = false
+	var com_v: Variant = v.stats.get("com", Vector2.ZERO)
+	var com: Vector2 = com_v if com_v is Vector2 else Vector2.ZERO
+	v.rotation = rot
+	v.global_position = pos - com.rotated(rot)
+	v.linear_velocity = Vector2.ZERO
+	v.angular_velocity = 0.0
+	v.reset_physics_interpolation()
+
+## Enters a star system: rebuilds the StarSystem if it is not already set up for `sid`, moves the
+## player's vessel to `arrival_pos` (default: the system's arrival point) and resets the camera.
+func enter_system(sid: int, arrival_pos: Vector2 = Vector2.INF, rot: float = 0.0) -> bool:
+	return _enter_system_internal(sid, arrival_pos, rot)
+
+func _enter_system_internal(sid: int, arrival_pos: Vector2, rot: float) -> bool:
+	var galaxy := current_galaxy()
+	var w := Game.world
+	if galaxy == null or not (w is StarSystem):
+		system_id = maxi(0, sid)
+		return false
+	var sys := w as StarSystem
+	if sys.galaxy == null:
+		sys.galaxy = galaxy
+	var target := clampi(sid, 0, maxi(galaxy.systems.size() - 1, 0))
+	_exit_atmosphere(true)
+	_clear_landed_refs()
+	if sys.sid != target or sys.details.is_empty():
+		sys.setup(galaxy, target)
+	system_id = target
+	galaxy.mark_visited(target)
+	galaxy.record_known_stations(target, sys.details, true)
+	var pos: Vector2 = arrival_pos
+	if not pos.is_finite():
+		pos = sys.arrival_point
+	_place_vessel_in_system(sys, pos, rot)
+	return true
+
+func _place_vessel_in_system(sys: StarSystem, pos: Vector2, rot: float) -> void:
+	if not _vessel_valid():
+		return
+	var v: Vessel = vessel
+	if v.get_parent() != sys:
+		var oldp := v.get_parent()
+		if oldp != null:
+			oldp.remove_child(v)
+		sys.add_child(v)
+	v.freeze_mode = RigidBody2D.FREEZE_MODE_STATIC
+	v.freeze = false
+	v.pilot = self
+	var com_v: Variant = v.stats.get("com", Vector2.ZERO)
+	var com: Vector2 = com_v if com_v is Vector2 else Vector2.ZERO
+	v.rotation = rot
+	v.global_position = pos - com.rotated(rot)
+	v.linear_velocity = Vector2.ZERO
+	v.angular_velocity = 0.0
+	v.reset_physics_interpolation()
+	var cam := Game.camera as CameraRig
+	if cam != null and is_instance_valid(cam):
+		cam.set_zoom_goal(0.0)
+		cam.reset_zoom_nudge()
+		cam.set_target(v, _vessel_radius(v))
+
+func open_galaxy_map() -> Node:
+	if state != State.PILOT:
+		return null
+	if not (Game.world is StarSystem):
+		return null
+	var ui := Game.ui as ScreenManager
+	if ui == null or not is_instance_valid(ui):
+		return null
+	_map_block_frame = Engine.get_physics_frames() + 2
+	if ui.is_open("galaxy_map"):
+		return ui.open("galaxy_map", {})
+	if not ui.has_screen("galaxy_map"):
+		Ev.toast("Galaxy map is not available.", "warn")
+		return null
+	_write_neutral()
+	return ui.open("galaxy_map", {})
+
+# --- atmosphere / landing --------------------------------------------------------------------
+
+func _warp_overlay() -> WarpOverlay:
+	var main := Game.main
+	if main != null and is_instance_valid(main):
+		var ov_v: Variant = main.get("warp_overlay")
+		if ov_v is WarpOverlay and is_instance_valid(ov_v):
+			return ov_v as WarpOverlay
+	return null
+
+func _body_atmo_color(p: Node2D) -> Color:
+	if p != null and is_instance_valid(p):
+		var cv: Variant = p.get("atmo_color")
+		if cv is Color:
+			return cv as Color
+		if cv is Array and (cv as Array).size() >= 3:
+			var a: Array = cv as Array
+			return Color(float(a[0]), float(a[1]), float(a[2]))
+		# The real Planet exposes its biome dictionary; atmo_color lives there.
+		var bi: Variant = p.get("biome")
+		if bi is Dictionary:
+			var bc: Variant = (bi as Dictionary).get("atmo_color")
+			if bc is Color:
+				return bc as Color
+			if bc is Array and (bc as Array).size() >= 3:
+				var b: Array = bc as Array
+				return Color(float(b[0]), float(b[1]), float(b[2]))
+	return Color(0.42, 0.68, 1.0)
+
+## Turns a landing_check reason (short token from the real Planet or a full sentence) into a
+## player-facing message.
+static func _landing_reason_text(reason: String) -> String:
+	match reason.strip_edges().to_lower():
+		"outside":
+			return "No solid ground below — fly further over the disc."
+		"edge":
+			return "Too close to the edge — find solid ground further in."
+		"liquid":
+			return "Liquid below — cannot land here."
+		"wall":
+			return "Too rough to land — rocks below."
+		"uninitialised":
+			return "Cannot land here."
+		"":
+			return "Cannot land here."
+		_:
+			return reason
+
+func _deep_space_zoom() -> float:
+	var r := _vessel_radius(vessel) if _vessel_valid() else CameraRig.SMALL_RADIUS
+	var t := clampf((r - CameraRig.SMALL_RADIUS) / (CameraRig.HUGE_RADIUS - CameraRig.SMALL_RADIUS), 0.0, 1.0)
+	return lerpf(CameraRig.PILOT_ZOOM_SMALL, CameraRig.PILOT_ZOOM_HUGE, t)
+
+func _atmo_zoom_goal() -> float:
+	var r := _vessel_radius(vessel) if _vessel_valid() else CameraRig.SMALL_RADIUS
+	var t := clampf((r - CameraRig.SMALL_RADIUS) / (CameraRig.HUGE_RADIUS - CameraRig.SMALL_RADIUS), 0.0, 1.0)
+	return ATMO_ZOOM + (1.0 - t) * ATMO_ZOOM_SMALL_BONUS
+
+func _landing_footprint(v: Vessel) -> float:
+	return maxf(24.0, _vessel_radius(v) * 0.72)
+
+func _update_pilot_atmosphere(_delta: float) -> void:
+	var world := Game.world
+	var cam := Game.camera as CameraRig
+	var cam_ok := cam != null and is_instance_valid(cam)
+	if world == null or not is_instance_valid(world) or not world.has_method("atmosphere_at"):
+		_exit_atmosphere(true)
+		if cam_ok:
+			cam.set_zoom_goal(0.0)
+		if Input.is_action_just_pressed("land"):
+			request_land()
+		return
+	if not _vessel_valid():
+		return
+	var atmo_v: Variant = world.call("atmosphere_at", vessel.global_position)
+	var atmo: Dictionary = atmo_v if atmo_v is Dictionary else {}
+	var overlay := _warp_overlay()
+	if atmo.is_empty():
+		_exit_atmosphere(true)
+		if cam_ok:
+			cam.set_zoom_goal(0.0)
+		if overlay != null:
+			overlay.set_atmo_tint(Color(0.0, 0.0, 0.0), 0.0)
+		if Input.is_action_just_pressed("land"):
+			request_land()
+		return
+	var pv: Variant = atmo.get("planet", null)
+	var p: Node2D = pv as Node2D if pv is Node2D else null
+	var alt := float(atmo.get("altitude", 1.0))
+	var bname := str(atmo.get("name", "planet"))
+	var acol := _body_atmo_color(p)
+	if p != _atmo_planet:
+		if _atmo_planet != null and is_instance_valid(_atmo_planet):
+			Ev.emit("planet_left", {"planet": _atmo_planet, "name": _atmo_name})
+		_atmo_planet = p
+		_atmo_name = bname
+		Ev.emit("planet_entered", {"planet": p, "name": bname})
+		Ev.emit("fx_atmo_entry", {"pos": vessel.global_position, "color": acol})
+		Sfx.play("takeoff", 0.4, 1.25)
+	_atmo_alt = alt
+	var k := clampf(1.0 - maxf(alt, 0.0), 0.0, 1.0)
+	if alt <= 0.0:
+		k = 1.0
+	var goal := lerpf(_deep_space_zoom(), _atmo_zoom_goal(), k)
+	_atmo_zoom = goal
+	if cam_ok:
+		cam.set_zoom_goal(goal)
+	if overlay != null:
+		# Alpha up to 0.12 at the rim, fading to 0 at the surface.
+		overlay.set_atmo_tint(acol, 0.12 * clampf(alt, 0.0, 1.0))
+	if Input.is_action_just_pressed("land"):
+		request_land()
+
+## Public test/scenario hook: tries to land right now (same checks as pressing the land action).
+func request_land() -> bool:
+	if state != State.PILOT or not _vessel_valid():
+		return false
+	var world := Game.world
+	if world == null or not is_instance_valid(world) or not world.has_method("atmosphere_at"):
+		return false
+	return _try_land_on(world)
+
+func _try_land_on(world: Node) -> bool:
+	if boarding != null and is_instance_valid(boarding) and boarding.is_docked(vessel):
+		Ev.toast("Undock before landing.", "warn")
+		return false
+	var atmo_v: Variant = world.call("atmosphere_at", vessel.global_position)
+	var atmo: Dictionary = atmo_v if atmo_v is Dictionary else {}
+	if atmo.is_empty():
+		Ev.toast("No planet below to land on.", "warn")
+		return false
+	var alt := float(atmo.get("altitude", 1.0))
+	if alt >= LAND_MAX_ALT:
+		Ev.toast("Too high to land — descend closer to the surface.", "warn")
+		return false
+	if vessel.linear_velocity.length() >= LAND_MAX_SPEED:
+		Ev.toast("Too fast to land — slow below %d." % int(LAND_MAX_SPEED), "warn")
+		return false
+	var pv: Variant = atmo.get("planet", null)
+	if not (pv is Node2D):
+		return false
+	var p := pv as Node2D
+	if not p.has_method("landing_check"):
+		return false
+	var chk_v: Variant = p.call("landing_check", vessel.global_position, _landing_footprint(vessel))
+	var chk: Dictionary = chk_v if chk_v is Dictionary else {}
+	if not bool(chk.get("ok", false)):
+		Ev.toast(_landing_reason_text(str(chk.get("reason", ""))), "warn")
+		return false
+	_complete_landing(world, atmo, p)
+	return true
+
+func _complete_landing(world: Node, atmo: Dictionary, p: Node2D, silent: bool = false) -> void:
+	if not _vessel_valid():
+		return
+	var v: Vessel = vessel
+	v.linear_velocity = Vector2.ZERO
+	v.angular_velocity = 0.0
+	_write_neutral_to(v)
+	v.freeze_mode = RigidBody2D.FREEZE_MODE_STATIC
+	v.freeze = true
+	_landed_vessel = v
+	_landed_planet = p
+	_landed_pos = v.global_position
+	_landed_planet_center = _planet_center_of(p)
+	_landed_name = str(atmo.get("name", "planet"))
+	var body_v: Variant = atmo.get("body", {})
+	if body_v is Dictionary:
+		var bd: Dictionary = body_v
+		_landed_key = str(bd.get("key", ""))
+		_landed_planet_id = int(bd.get("parent_planet_id", bd.get("id", -1)))
+		_landed_moon_id = int(bd.get("moon_id", -1))
+	if world is StarSystem:
+		(world as StarSystem).current_planet = p
+	Game.set("planet", p)
+	Game.set_meta("planet", p)
+	_set_state(State.LANDED)
+	var cam := Game.camera as CameraRig
+	if cam != null and is_instance_valid(cam):
+		cam.set_zoom_goal(_atmo_zoom_goal())
+	var overlay := _warp_overlay()
+	if overlay != null:
+		overlay.set_atmo_tint(_body_atmo_color(p), 0.0)
+	if silent:
+		return
+	Sfx.play("land")
+	Ev.toast("Landed on %s — %s to take off" % [_landed_name, Keys.label("land")], "good")
+	Ev.emit("player_landed", {"planet": p, "pos": _landed_pos, "name": _landed_name})
+	Ev.emit("save_request", {"reason": "landed"})
+
+## Restores a saved landed state without running landing checks (used by load).
+func restore_landed_state(body_info: Dictionary, center_pos: Vector2, rot: float = 0.0) -> bool:
+	if not _vessel_valid():
+		return false
+	var pv: Variant = body_info.get("node", body_info.get("planet", null))
+	if not (pv is Node2D):
+		return false
+	var p := pv as Node2D
+	var v: Vessel = vessel
+	var com_v: Variant = v.stats.get("com", Vector2.ZERO)
+	var com: Vector2 = com_v if com_v is Vector2 else Vector2.ZERO
+	_exit_atmosphere(false)
+	_clear_landed_refs()
+	v.rotation = rot
+	v.global_position = center_pos - com.rotated(rot)
+	v.linear_velocity = Vector2.ZERO
+	v.angular_velocity = 0.0
+	v.reset_physics_interpolation()
+	_atmo_planet = p
+	_atmo_name = str(body_info.get("name", "planet"))
+	_atmo_alt = 0.0
+	_complete_landing(Game.world, {"name": _atmo_name, "body": body_info}, p, true)
+	var cam := Game.camera as CameraRig
+	if cam != null and is_instance_valid(cam):
+		cam.set_target(v, _vessel_radius(v))
+	return true
+
+## World position of the piloted vessel's centre of mass (the point the camera follows).
+func vessel_center() -> Vector2:
+	if not _vessel_valid():
+		return Vector2.ZERO
+	var com_v: Variant = vessel.stats.get("com", Vector2.ZERO)
+	var com: Vector2 = com_v if com_v is Vector2 else Vector2.ZERO
+	return vessel.global_transform * com
+
+func landed_key() -> String:
+	return _landed_key
+
+func landed_planet_id() -> int:
+	return _landed_planet_id
+
+func landed_moon_id() -> int:
+	return _landed_moon_id
+
+func landed_planet_center() -> Vector2:
+	return _landed_planet_center
+
+## World centre of a planet/moon node (Planet.center keeps up with its orbit).
+static func _planet_center_of(p: Node2D) -> Vector2:
+	if p == null or not is_instance_valid(p):
+		return Vector2.ZERO
+	var cv: Variant = p.get("center")
+	if cv is Vector2:
+		return cv as Vector2
+	return p.global_position
+
+func _update_landed(_delta: float) -> void:
+	if vessel == null or not is_instance_valid(vessel) or vessel != _landed_vessel:
+		_clear_landed_refs()
+		if _vessel_valid():
+			_set_state(State.PILOT)
+		else:
+			_die("ship destroyed")
+		return
+	# Planets orbit: carry the landed ship along with the surface it sits on.
+	if _landed_planet != null and is_instance_valid(_landed_planet):
+		var cur_c := _planet_center_of(_landed_planet)
+		var shift := cur_c - _landed_planet_center
+		if shift.length_squared() > 0.000001:
+			vessel.global_position += shift
+			_landed_pos = vessel.global_position
+			_landed_planet_center = cur_c
+	var cam := Game.camera as CameraRig
+	if cam != null and is_instance_valid(cam):
+		cam.set_zoom_goal(_atmo_zoom_goal())
+	var overlay := _warp_overlay()
+	if overlay != null and _landed_planet != null:
+		overlay.set_atmo_tint(_body_atmo_color(_landed_planet), 0.0)
+	if Input.is_action_just_pressed("land"):
+		request_take_off()
+
+## Public test/scenario hook: takes off if landed. Returns true when it did.
+func request_take_off() -> bool:
+	if state != State.LANDED:
+		return false
+	var planet := _landed_planet
+	var pname := _landed_name
+	if _vessel_valid():
+		var v: Vessel = vessel
+		v.freeze = false
+		var dir := Vector2.UP
+		if planet != null and is_instance_valid(planet):
+			var off := v.global_position - planet.global_position
+			if off.length_squared() > 1.0:
+				dir = off.normalized()
+		v.linear_velocity = dir * TAKEOFF_SPEED
+		v.angular_velocity = 0.0
+		_write_neutral_to(v)
+		v.reset_physics_interpolation()
+		Sfx.play("takeoff")
+	_clear_landed_refs()
+	_set_state(State.PILOT)
+	Ev.emit("player_took_off", {"planet": planet, "name": pname})
+	Ev.toast("Lifted off %s" % pname, "info")
+	return true
+
+func _clear_landed_refs() -> void:
+	if _landed_planet != null and is_instance_valid(_landed_planet):
+		var w := Game.world
+		if w is StarSystem and (w as StarSystem).current_planet == _landed_planet:
+			(w as StarSystem).current_planet = null
+	if Game.has_meta("planet"):
+		Game.remove_meta("planet")
+	Game.set("planet", null)
+	_landed_vessel = null
+	_landed_planet = null
+	_landed_pos = Vector2.ZERO
+	_landed_name = ""
+	_landed_key = ""
+	_landed_planet_id = -1
+	_landed_moon_id = -1
+	_landed_planet_center = Vector2.ZERO
+
+func _exit_atmosphere(emit_event: bool) -> void:
+	if _atmo_planet != null:
+		if emit_event and is_instance_valid(_atmo_planet):
+			Ev.emit("planet_left", {"planet": _atmo_planet, "name": _atmo_name})
+		_atmo_planet = null
+		_atmo_name = ""
+	_atmo_alt = 1.0
+	_atmo_zoom = 0.0
+	var overlay := _warp_overlay()
+	if overlay != null:
+		overlay.set_atmo_tint(Color(0.0, 0.0, 0.0), 0.0)
+
+# --- warp ------------------------------------------------------------------------------------
+
+## Warp capability of the piloted vessel: {range, fuel, can_warp, has_drive, reason}.
+func warp_stats() -> Dictionary:
+	var range_v := 0
+	var fuel := 0
+	var has_drive := false
+	if _vessel_valid() and vessel.design != null:
+		for uid_v: Variant in vessel.design.parts:
+			var uid := int(uid_v)
+			if float(vessel.hp.get(uid, 0.0)) <= 0.0:
+				continue
+			var p: Dictionary = vessel.design.parts[uid_v]
+			var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+			var wr := int(def.get("warp_range", 0))
+			if wr > 0:
+				has_drive = true
+				range_v = maxi(range_v, wr)
+		fuel = int(vessel.cargo.get("warp_fuel", 0))
+	var can := false
+	var reason := ""
+	if not _vessel_valid():
+		reason = "No ship"
+	elif not has_drive:
+		reason = NO_DRIVE_REASON
+	elif fuel <= 0:
+		reason = "No warp fuel aboard — buy or refine warp fuel to jump."
+	else:
+		can = true
+	return {"range": range_v, "fuel": fuel, "can_warp": can, "has_drive": has_drive, "reason": reason}
+
+## Checks whether the player can warp to `target_id`: {ok, cost, distance, range_ly, reason}.
+func can_warp_to(target_id: int) -> Dictionary:
+	if not _vessel_valid():
+		return {"ok": false, "cost": 0, "distance": 0.0, "range_ly": 0.0, "reason": "No ship"}
+	var galaxy := current_galaxy()
+	if galaxy == null:
+		return {"ok": false, "cost": 0, "distance": 0.0, "range_ly": 0.0, "reason": "The galaxy is out of reach."}
+	if target_id < 0 or target_id >= galaxy.systems.size():
+		return {"ok": false, "cost": 0, "distance": 0.0, "range_ly": 0.0, "reason": "Unknown system."}
+	var st := warp_stats()
+	var max_ly := Galaxy.warp_range_ly(int(st["range"]))
+	if target_id == system_id:
+		return {"ok": false, "cost": 0, "distance": 0.0, "range_ly": max_ly, "reason": "You are already in this system."}
+	var dist := galaxy.distance_ly(system_id, target_id)
+	var cost := galaxy.fuel_cost(system_id, target_id)
+	if int(st["range"]) <= 0:
+		return {"ok": false, "cost": cost, "distance": dist, "range_ly": 0.0, "reason": NO_DRIVE_REASON}
+	if dist > max_ly + 0.0001:
+		return {
+			"ok": false, "cost": cost, "distance": dist, "range_ly": max_ly,
+			"reason": "Out of range — needs a stronger warp drive (%.1f ly, drive range %d ly)." % [dist, int(max_ly)],
+		}
+	if int(st["fuel"]) < cost:
+		return {
+			"ok": false, "cost": cost, "distance": dist, "range_ly": max_ly,
+			"reason": "Not enough warp fuel — need %d, have %d." % [cost, int(st["fuel"])],
+		}
+	return {"ok": true, "cost": cost, "distance": dist, "range_ly": max_ly, "reason": ""}
+
+## Starts a warp jump to `target_id`. Consumes warp fuel, enters WARPING for ~2.2 s (world frozen,
+## overlay drawn above everything), rebuilds the system at the midpoint and returns to PILOT.
+func begin_warp(target_id: int) -> bool:
+	var from_map: bool = state == State.MENU and Game.player_mode == C.PM_GALAXY_MAP
+	if state != State.PILOT and not from_map:
+		return false
+	var chk := can_warp_to(target_id)
+	if not bool(chk.get("ok", false)):
+		Ev.toast(str(chk.get("reason", "Cannot warp.")), "warn")
+		return false
+	if not _vessel_valid():
+		return false
+	var cost := int(chk.get("cost", 1))
+	# Close the galaxy map first (ScreenManager unpauses the tree), then pause for the warp itself.
+	var ui := Game.ui as ScreenManager
+	if ui != null and is_instance_valid(ui) and ui.is_open("galaxy_map"):
+		var scr := ui.open("galaxy_map")
+		if scr != null:
+			ui.close(scr)
+	_exit_atmosphere(true)
+	_clear_landed_refs()
+	if not Game.is_creative():
+		vessel.take_cargo("warp_fuel", cost)
+	_warp_from = system_id
+	_warp_target = target_id
+	_warp_cost = cost
+	_warp_time = 0.0
+	_warp_switched = false
+	_write_neutral()
+	_warp_paused_tree = true
+	get_tree().paused = true
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_set_state(State.WARPING)
+	Sfx.play("warp")
+	var overlay := _warp_overlay()
+	if overlay != null:
+		var galaxy := current_galaxy()
+		var title := "Unknown"
+		var faction_id := "none"
+		var econ_id := "none"
+		if galaxy != null and target_id >= 0 and target_id < galaxy.systems.size():
+			var sys := galaxy.system(target_id)
+			title = str(sys.get("name", "Unknown")).to_upper()
+			faction_id = str(sys.get("faction", "none"))
+			econ_id = str(sys.get("economy", "none"))
+		var econ_name := str(galaxy.economy_info(econ_id).get("name", econ_id.capitalize())) if galaxy != null else ""
+		var subtitle := "%s space  ·  %s" % [Galaxy.faction_display(faction_id), econ_name]
+		overlay.begin_warp(WARP_DURATION, title, subtitle)
+	return true
+
+func _update_warp(delta: float) -> void:
+	_warp_time += delta
+	if not _warp_switched and _warp_time >= WARP_DURATION * WARP_MIDPOINT:
+		_warp_switched = true
+		_warp_midpoint()
+		if state != State.WARPING:
+			return
+	if _warp_time >= WARP_DURATION:
+		_finish_warp()
+
+func _warp_midpoint() -> void:
+	var target := _warp_target
+	var galaxy := current_galaxy()
+	if galaxy == null or target < 0 or target >= galaxy.systems.size():
+		_abort_warp_and_recover()
+		return
+	if not _vessel_valid():
+		_abort_warp_and_recover()
+		return
+	var from_id := system_id
+	_enter_system_internal(target, Vector2.INF, 0.0)
+	Ev.emit("save_request", {"reason": "warp"})
+	Ev.emit("warp", {"from": from_id, "to": target})
+
+func _finish_warp() -> void:
+	_end_warp_freeze()
+	var overlay := _warp_overlay()
+	if overlay != null:
+		overlay.finish_warp()
+	_warp_target = -1
+	_warp_time = 0.0
+	_warp_switched = false
+	if not _vessel_valid():
+		if not _recover_vessel():
+			_die("ship destroyed")
+			return
+	_set_state(State.PILOT)
+	_write_neutral()
+
+func _abort_warp_and_recover() -> void:
+	_end_warp_freeze()
+	var overlay := _warp_overlay()
+	if overlay != null:
+		overlay.finish_warp()
+	_warp_target = -1
+	_warp_time = 0.0
+	_warp_switched = false
+	if not _vessel_valid():
+		if not _recover_vessel():
+			_die("ship destroyed")
+			return
+	_set_state(State.PILOT)
+	_write_neutral()
+
+func _end_warp_freeze() -> void:
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	if _warp_paused_tree:
+		_warp_paused_tree = false
+		if is_inside_tree():
+			var tree := get_tree()
+			if tree != null:
+				tree.paused = false
+
+func _recover_vessel() -> bool:
+	var pos := Vector2.ZERO
+	var world := Game.world
+	if world != null and is_instance_valid(world):
+		var spv: Variant = world.get("spawn_point")
+		if spv is Vector2:
+			pos = spv as Vector2
+	var nv := spawn_ship(ExampleDesigns.starter_ship(), pos, 0.0)
+	return nv != null
