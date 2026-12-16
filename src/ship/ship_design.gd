@@ -310,6 +310,27 @@ func validate() -> Dictionary:
 	if has_drive and not has_fuel:
 		warnings.append("%s at %s has no fuel tank" % [drive_name, _cell_text(drive_cell)])
 
+	# Airlocks and docking clamps need an open cell in front of them to be usable.
+	for uid_v: Variant in parts:
+		var p2: Dictionary = parts[uid_v]
+		var d2: Dictionary = DB.parts.get(str(p2.get("def", "")), {})
+		if not (bool(d2.get("dock", false)) or bool(d2.get("airlock", false))):
+			continue
+		var rot2 := posmod(int(p2.get("rot", 0)), 4)
+		var f2 := C.facing(rot2)
+		var dv := Vector2i(roundi(f2.x), roundi(f2.y))
+		var own2: Dictionary = {}
+		var cells2: Array[Vector2i] = footprint(str(p2.get("def", "")), p2.get("cell", Vector2i.ZERO), rot2)
+		for c2: Vector2i in cells2:
+			own2[c2] = true
+		for c2: Vector2i in cells2:
+			var front := c2 + dv
+			if own2.has(front):
+				continue
+			if int(_cell_index.get(front, 0)) != 0:
+				warnings.append("%s at %s is blocked by another part in front of it" % [str(d2.get("name", "")), _cell_text(p2.get("cell", Vector2i.ZERO))])
+				break
+
 	return {"ok": errors.is_empty(), "errors": errors, "warnings": warnings}
 
 static func _cell_text(cell: Vector2i) -> String:
