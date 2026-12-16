@@ -46,7 +46,7 @@ static func _mod(id: String, n: int = 1) -> Dictionary:
 # --- starter ship ---------------------------------------------------------------------------
 
 static func starter_ship() -> ShipDesign:
-	var d := _design("Wren-class Starter", "ship", 2)
+	var d := _design("Wren-class Starter", "ship", 0)
 	_put(d, "radiator", 0, 0)
 	_put(d, "hull_wedge", 1, 0)
 	_put(d, "battery", 2, 0)
