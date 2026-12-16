@@ -202,9 +202,10 @@ func move_local(dir: Vector2, speed: float, delta: float) -> void:
 	var spd: float = maxf(speed, 0.0)
 	vel = d * spd
 	var start_pos: Vector2 = interior_pos
-	var p: Vector2 = interior.resolve_circle(interior_pos + vel * delta, radius)
+	var open_rects: Array = _dock_open_rects(interior)
+	var p: Vector2 = interior.resolve_circle(interior_pos + vel * delta, radius, open_rects)
 	p = _separate_from_others(interior, p)
-	p = interior.resolve_circle(p, radius)
+	p = interior.resolve_circle(p, radius, open_rects)
 	interior_pos = p
 	position = p
 	var moved: bool = p.distance_squared_to(start_pos) > 1e-6
@@ -241,6 +242,69 @@ func _separate_from_others(interior: Variant, pos: Vector2) -> Vector2:
 			var dist: float = sqrt(d2)
 			pos += diff / dist * (min_d - dist)
 	return pos
+
+## Own-local rectangles covering the open dock doorways of every vessel docked to ours. Tiles
+## outside our own hull map whose centres fall inside them are passable, so a body can walk
+## through the doorway band that lies beyond the edge of our interior grid.
+func _dock_open_rects(interior: Variant) -> Array:
+	var out: Array = []
+	if vessel == null or not is_instance_valid(vessel) or vessel.docked_to == null and not _has_docked_targets(vessel):
+		return out
+	var partners: Array = []
+	var targets_v: Variant = vessel.get("_docked_targets")
+	if targets_v is Array:
+		for t_v: Variant in targets_v:
+			if t_v is Vessel and t_v != vessel and is_instance_valid(t_v):
+				partners.append(t_v)
+	var lead: Vessel = vessel.docked_to
+	if lead != null and lead != vessel and is_instance_valid(lead):
+		partners.append(lead)
+	if partners.is_empty():
+		return out
+	var own_xf: Transform2D = vessel.global_transform
+	for other_v: Vessel in partners:
+		if not other_v.has_method("get_interior"):
+			continue
+		var oi_v: Variant = other_v.get_interior()
+		if oi_v == null:
+			continue
+		for d_v: Variant in oi_v.doors:
+			if not (d_v is Object):
+				continue
+			var dr: Variant = d_v
+			if str(dr.kind) != "dock":
+				continue
+			if not (bool(dr.open) or bool(dr.broken)):
+				continue
+			var tiles_v: Variant = dr.tiles
+			if not (tiles_v is Array) or (tiles_v as Array).is_empty():
+				continue
+			var min_x := 1 << 30
+			var min_y := 1 << 30
+			var max_x := -(1 << 30)
+			var max_y := -(1 << 30)
+			var ts := float(C.ITILE)
+			for tv: Variant in tiles_v:
+				var t: Vector2i = tv
+				min_x = mini(min_x, t.x)
+				min_y = mini(min_y, t.y)
+				max_x = maxi(max_x, t.x + 1)
+				max_y = maxi(max_y, t.y + 1)
+			var r := Rect2(float(min_x) * ts, float(min_y) * ts, float(max_x - min_x) * ts, float(max_y - min_y) * ts)
+			# World-space corners mapped into our own local frame, then made an axis-aligned rect.
+			var o_lo := Vector2(INF, INF)
+			var o_hi := Vector2(-INF, -INF)
+			for corner: Vector2 in [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]:
+				var wpt: Vector2 = other_v.to_global(corner)
+				var lp: Vector2 = own_xf.affine_inverse() * wpt
+				o_lo = Vector2(minf(o_lo.x, lp.x), minf(o_lo.y, lp.y))
+				o_hi = Vector2(maxf(o_hi.x, lp.x), maxf(o_hi.y, lp.y))
+			out.append(Rect2(o_lo, o_hi - o_lo).grow(0.01))
+	return out
+
+func _has_docked_targets(v: Vessel) -> bool:
+	var tv: Variant = v.get("_docked_targets")
+	return tv is Array and not (tv as Array).is_empty()
 
 func _try_docked_transfer() -> bool:
 	if vessel == null or not is_instance_valid(vessel):

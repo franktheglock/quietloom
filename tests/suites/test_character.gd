@@ -761,10 +761,14 @@ func _find_wall_shot(interior: Variant, room_id: int) -> Dictionary:
 				return {"pos": _tile_center(t), "dir": Vector2(d), "tile": t, "wall": w}
 	return {}
 
-## Finds a room door and floor spots 14 px on either side of it along its normal.
-func _find_door_span(interior: Variant) -> Dictionary:
+## Finds a room door and floor spots 14 px on either side of it along its normal, with a clear
+## shot line from the first spot through the doorway (no prop or other obstruction in between).
+## `exclude` skips one particular door (used to look for a second, intact door).
+func _find_door_span(interior: Variant, exclude: Variant = null) -> Dictionary:
 	for d_v: Variant in interior.doors:
 		var d: Variant = d_v
+		if exclude != null and d == exclude:
+			continue
 		if str(d.kind) != "door" or int(d.room_a) < 0 or int(d.room_b) < 0:
 			continue
 		var line := Vector2(0.0, 1.0) if bool(d.horizontal) else Vector2(1.0, 0.0)
@@ -775,8 +779,13 @@ func _find_door_span(interior: Variant) -> Dictionary:
 			if interior.room_at(pa) >= 0 and interior.room_at(pb) >= 0:
 				var ta := Vector2i(floori(pa.x / 8.0), floori(pa.y / 8.0))
 				var tb := Vector2i(floori(pb.x / 8.0), floori(pb.y / 8.0))
-				if not interior.is_solid(ta) and not interior.is_solid(tb) and interior.door_near(pa, 6.0) == null and interior.door_near(pb, 6.0) == null and not _is_prop_tile(interior, ta) and not _is_prop_tile(interior, tb):
-					return {"door": d, "normal": n, "pos_a": pa, "pos_b": pb, "room_a": interior.room_at(pa), "room_b": interior.room_at(pb)}
+				# The real interior's door tiles are 16x16 px, so a spot 14 px from the centre is
+				# 6 px clear of the doorway rect: allow "not inside / touching" checks with radius 5.
+				if not interior.is_solid(ta) and not interior.is_solid(tb) and interior.door_near(pa, 5.0) == null and interior.door_near(pb, 5.0) == null and not _is_prop_tile(interior, ta) and not _is_prop_tile(interior, tb):
+					# Muzzle when facing the door is 3 px ahead of the shooter; the ray must reach the door.
+					var rc: Dictionary = interior.raycast(pa - n * 3.0, pb)
+					if bool(rc.get("hit", false)) and rc.get("door", null) == d:
+						return {"door": d, "normal": n, "pos_a": pa, "pos_b": pb, "room_a": interior.room_at(pa), "room_b": interior.room_at(pb)}
 	return {}
 
 ## Tile-direction helpers: returns the floor tile at the low end of the widest room axis and the
@@ -1420,23 +1429,7 @@ func _test_weapons(t: TestCtx) -> void:
 		pist.free()
 
 		# fresh door for the rifle test
-		var span2: Dictionary = {}
-		for d_v2: Variant in interior.doors:
-			var d2: Variant = d_v2
-			if str(d2.kind) != "door" or bool(d2.broken) or bool(d2.open) or int(d2.room_a) < 0 or int(d2.room_b) < 0:
-				continue
-			var line2 := Vector2(0.0, 1.0) if bool(d2.horizontal) else Vector2(1.0, 0.0)
-			for sign2: float in [1.0, -1.0]:
-				var n2: Vector2 = line2 * sign2
-				var pa2: Vector2 = d2.pos + n2 * 14.0
-				var pb2: Vector2 = d2.pos - n2 * 14.0
-				var ta2 := Vector2i(floori(pa2.x / 8.0), floori(pa2.y / 8.0))
-				var tb2 := Vector2i(floori(pb2.x / 8.0), floori(pb2.y / 8.0))
-				if interior.room_at(pa2) >= 0 and interior.room_at(pb2) >= 0 and not interior.is_solid(ta2) and not interior.is_solid(tb2) and interior.door_near(pa2, 6.0) == null and interior.door_near(pb2, 6.0) == null and not _is_prop_tile(interior, ta2) and not _is_prop_tile(interior, tb2):
-					span2 = {"door": d2, "normal": n2, "pos_a": pa2, "pos_b": pb2}
-					break
-			if not span2.is_empty():
-				break
+		var span2: Dictionary = _find_door_span(interior, d)
 		t.ok(not span2.is_empty(), "found a second intact door for rifle test")
 		if not span2.is_empty():
 			var rd: Variant = span2["door"]

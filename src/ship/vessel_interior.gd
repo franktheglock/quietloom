@@ -2307,13 +2307,17 @@ func _blocks_circle(t: Vector2i) -> bool:
 		return true
 	return (_tile_flags[tile_id] & C.T_SOLID) != 0
 
-func resolve_circle(local_pos: Vector2, radius: float) -> Vector2:
+## Pushes a circle out of solid tiles. `open_rects` (own-local Rect2s, optional) make out-of-bounds
+## tiles whose centre lies inside one of them passable: used when crossing a dock doorway between
+## two docked vessels, where the doorway region lies outside both hull tile maps.
+func resolve_circle(local_pos: Vector2, radius: float, open_rects: Array = []) -> Vector2:
 	_ensure_fresh()
 	if _tiles.is_empty() or radius <= 0.0:
 		return local_pos
 	var pos := local_pos
 	var r := radius
 	var ts := float(C.ITILE)
+	var has_open := not open_rects.is_empty()
 	for _pass in 4:
 		var moved := false
 		var min_tx := floori((pos.x - r) / ts)
@@ -2323,7 +2327,14 @@ func resolve_circle(local_pos: Vector2, radius: float) -> Vector2:
 		for ty in range(min_ty, max_ty + 1):
 			for tx in range(min_tx, max_tx + 1):
 				var t := Vector2i(tx, ty)
-				if not _blocks_circle(t):
+				var blocked := _blocks_circle(t)
+				if blocked and has_open and _idx(t) < 0:
+					var tc := Vector2((float(tx) + 0.5) * ts, (float(ty) + 0.5) * ts)
+					for or_v: Variant in open_rects:
+						if (or_v as Rect2).has_point(tc):
+							blocked = false
+							break
+				if not blocked:
 					continue
 				var min_x := float(tx) * ts
 				var max_x := min_x + ts
