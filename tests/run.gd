@@ -59,7 +59,11 @@ func _process(_delta: float) -> void:
 func _suites(wanted: String) -> Array[String]:
 	var out: Array[String] = []
 	if wanted != "":
+		# "--suite=ship" runs tests/suites/test_ship.gd; "--suite=breaker/builder/fuzz" runs
+		# res://tests/breaker/builder/fuzz.gd (the breaker passes keep their scripts there).
 		var p := SUITE_DIR + "test_" + wanted + ".gd"
+		if wanted.contains("/"):
+			p = "res://tests/" + wanted + ".gd"
 		if ResourceLoader.exists(p):
 			out.append(p)
 		else:
