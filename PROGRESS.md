@@ -10,10 +10,10 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 | 2. Combat, weapon mods, part damage | Done | FX, combat core, enemy AI, HUD targeting merged. Combat breaker: 17 findings (2 crash, 5 major, 10 minor) all fixed; all combat breaker suites green. |
 | 3. Docking and boarding | Done | Interiors, character, crew AI, on-foot play merged and wired. Boarding/transitions breaker (5 major, 2 minor): all 7 fixed; all 8 suites green. |
 | 4. Procedural galaxy and planets | Done | Terrain, galaxy/systems/warp/landing and galaxy map, discovery/logbook/logbook, naming and signal trail merged and wired. Generation breaker: 10 findings all fixed; all generation breaker suites green; full project suite 29 suites ~14,757 checks green. |
-| 5. Mining, crafting, bases | In progress | Survival worker (inventory, crafting, planet surface walking/mining/harvest, inventory screen) running. Bases brief ready to launch after survival merges. |
-| 6. Drones, mothership, fleet commands | Brief ready | `briefs/fleet.md` written; launch after survival merges. |
-| 7. Economy, factions, missions, discoveries, story | Brief ready | `briefs/economy.md` written; launch after survival merges (bases parallel if file ownership kept disjoint). |
-| 8. Lighting, settings, menus, audio, polish | Not started | GI wiring, settings screen, main menu, polish, README, breakers. |
+| 5. Mining, crafting, bases | In progress | 5a survival merged (Inventory bank + credits provider, 22 recipes, 8 upgrades, Crafting API, EconomyAdapter builder economy, InventoryScreen, planet-surface walking/mining/harvest/loot, HUD; tests 139+145+164). 5b bases worker running. |
+| 6. Drones, mothership, fleet commands | Running | `briefs/fleet.md` worker running (FleetManager, drone orders, mothership services, tactical map, enemy fleets/boarding). |
+| 7. Economy, factions, missions, discoveries, story | Running | `briefs/economy.md` worker running (reputation, markets, missions, scrapping, language/mystery, death rules). |
+| 8. Lighting, settings, menus, audio, polish | Running | Settings screen + main menu already wired (tests 21+32 green). `briefs/polish.md` worker running (GI bridge/wiring, graphics settings apply, audio integration, POLISH items, README, screenshots). |
 
 ## Lead integration queue (wiring to do in `src/main.gd` / merged files)
 
