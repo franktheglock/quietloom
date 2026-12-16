@@ -65,3 +65,10 @@ Autonomous calls made by the lead (MiniMax) while building QUIETLOOM. Newest las
 - Starting area: HOME_SPAWN_ORBIT 700, home station offset -2400 for homeworld atmosphere clearance, home station rot=0, ship faces station centre (Targeting.center) and home rot=0. Fixed StarSystem planet view mode: "surface" (and DayNight CanvasModulate) only when inside the planet atmosphere, not within 3000px of it (was dusk-tinting the entire home system when flying near the homeworld).
 - SurfaceWalk.find_spawn prefers a hatch tile with an open cardinal step. Fixed AsteroidFieldNode._carve_blob tile-space distance bug (was 1-tile blobs). Builder canvas Nimbatus teal drafting colours.
 - Full suite: 48 suites, 17,421 checks, 0 failed. Screenshots refreshed redesign_builder.png/redesign_start.png.
+
+
+## Merge PR #2 (franktheglock): CRT terminal UI redesign
+- Merged origin/pr/2 (aa72d07) with --no-ff as 0d80aa2 on top of ship pass 3 (c4680f7); clean merge, no conflicts (PR based on aad6a6d, touched UI files disjoint from ship pass 3).
+- Adds CRT shader suite (crt_common/fead/tube, loom_field, ui_scan), VT323 OFL font, Settings.crt_effects + Settings.reduce_motion defaults, amber-phosphor menus (main/pause/settings/inventory/services/market/missions/logbook/maps/death/epilogue/name prompt/benchmark/decipher/base/onboarding), vector HUD icons + typed/folded toasts + amber radar. CRT auto-disabled at perf tier >= 2.
+- Kept ship pass 3 features alongside: Settings has crt_effects + reduce_motion + view_25d + show_perf_overlay; settings screen shows CRT/motion toggles and 2.5D depth / perf overlay / benchmark button.
+- Full suite post-merge: 48 suites, 17,421 checks, 0 failed. Windowed Vulkan Forward+ checks: screenshots tests/reports/crt_menu.png, crt_settings.png, crt_start.png.

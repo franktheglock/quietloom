@@ -134,6 +134,33 @@ Merged `franktheglock/quietloom` PR #1 (commit `9f223f7`) on top of the redesign
   (`view_25d`), weather/hazard fairness and guided takeoff changes; full suite after merge:
   **48 suites, 17,421 checks, 0 failed** (includes new `test_benchmark`, 24 checks).
 
+### Friend PR #2 merged: CRT terminal UI redesign (amber phosphor menus, CRT backdrops, icon HUD)
+
+Merged `franktheglock/quietloom` PR #2 (commit `aa72d07`) on top of the Nimbatus-style ship pass 3:
+
+- **Menus/modals as a salvaged ship console:** shared CRT shader include (curvature, scanlines,
+  aperture mask, bloom, rolling hum band, flicker/power-on warm-up), `crt_feed` shows the paused
+  game tinted/dimmed behind modals, `crt_tube` + procedural `loom_field` render the animated title
+  backdrop at 640×360. Bundled OFL **VT323** display font for titles; menu rows are inverse-video
+  amber terminal rows with a blinking block cursor.
+- **Restyled screens:** main menu, pause, settings, inventory, services, market, missions,
+  logbook, galaxy/tactical maps, death, epilogue, name prompt, benchmark, decipher, base panel
+  and onboarding cards. Filler text removed (no boot log/status bar/footers/key-hint lines).
+- **New settings:** *CRT screen effects* (`Settings.crt_effects`, default on) and *Reduce motion*
+  (`Settings.reduce_motion`, default off). CRT auto-disables at perf tier ≥ 2. Both toggles live
+  alongside the existing *2.5D depth* and *Performance overlay [F3]* in Settings → Graphics.
+- **Gameplay HUD:** unified vector icon set (`src/ui/hud_icons.gd`) for hull/shield/power/heat/
+  fuel/health/O2/hazard/cargo/credits/fleet/contracts/speed; toasts are typed terminal log lines
+  that fold repeats into xN counters; amber radar with rotating sweep and flare blips; key-cap
+  prompts (`[F] LEAVE COCKPIT`, `HOLD [F] HACK REACTOR`); binding bar shows only bound slots;
+  meter label/bar overlap fixed; interior room tags shrink/skip when they don't fit.
+- **Compatibility with ship pass 3:** merged cleanly with the persistent home start, Kestrel
+  Pathfinder, orbital-hub station, merged-hull silhouette/2.5D depth, weather/hazard fairness,
+  F3 overlay and benchmark. Full suite after merge: **48 suites, 17,421 checks, 0 failed**
+  (all 48 suites unchanged in count; PR updated `test_flight` quit label to case-insensitive).
+- Verified windowed on Vulkan Forward+: title screen, settings panel and start HUD screenshots
+  captured to `tests/reports/crt_menu.png`, `crt_settings.png`, `crt_start.png`.
+
 ### Ship pass 3: Nimbatus-style ship system, station and starting-area overhaul
 
 **What was studied in the installed Nimbatus (`A:\steam\steamapps\common\Nimbatus\Windows64`):**

@@ -92,3 +92,8 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - Redesigned Pathfinder to 14x9 Kestrel (58 parts, 11 rooms, forked engine cluster, solar outrigger pods on trusses; accel 63.8, power 192/181, validate clean) and station to 16x10 orbital hub (47 parts, 13 rooms, 15 service props, turrets/sensors/cargo/medbay).
 - Start area: spawn 700px left of level Meridian Station, ship horizontal facing station; fixed planet surface-mode/CanvasModulate leak near planets; surface spawn escape preference; fixed asteroid blob radius-unit bug.
 - Full suite 48 suites / 17,421 checks / 0 failed; screenshots refreshed.
+
+
+## Merge PR #2 — Frank's CRT terminal UI redesign
+- Merged franktheglock PR #2 aa72d07 (merge 0d80aa2): CRT shaders + VT323 font, amber-phosphor terminal menus/modals/title feed, restyled 18 UI screens, CRTs/reduce-motion settings, vector-icon HUD, folded terminal toasts, amber radar, key-cap prompts.
+- Verified windowed Vulkan Forward+: title/settings/start captures (tests/reports/crt_menu.png, crt_settings.png, crt_start.png); full suite 48 suites / 17,421 checks / 0 failed.

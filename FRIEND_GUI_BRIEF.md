@@ -58,6 +58,13 @@ Godot 4.8 portable wrapper: `tools\godot.cmd`. After adding new `class_name` scr
   rendering (the game canvas scales to the window; fullscreen on a 4K monitor renders at 4K).
 - **Adaptive performance safety net**: `Settings.auto_perf`; see `src/core/settings.gd` and
   `tools/perf_probe.tscn`. Drops GI/glow/lights/FX density if frame times stay high.
+- **CRT terminal UI pass merged (PR #2):** amber-phosphor CRT menus/modals (`UiTheme.add_crt_backdrop`,
+  `src/ui/shaders/crt_*` + `loom_field.gdshader`), bundled VT323 display font, menu rows as
+  inverse-video terminal rows with blinking cursor, vector icon HUD (`src/ui/hud_icons.gd`),
+  typed/folded toasts and amber radar. Settings gained `crt_effects` and `reduce_motion`;
+  keep those hooks and the existing `view_25d` / `show_perf_overlay` / benchmark paths when
+  iterating on the GUI. Reference captures: `tests/reports/crt_menu.png`, `crt_settings.png`,
+  `crt_start.png`.
 - **Nimbatus-style ship pass (latest):** part art palette/material rewrite + 2px ink outlines,
   merged-hull ink silhouette/shadow/extrusion (`ShipSilhouette`, `VesselHull`, builder canvas),
   redesigned 14×9 "Kestrel" Pathfinder and 16×10 plus-shaped Meridian Station orbital hub,
