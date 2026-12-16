@@ -43,10 +43,11 @@ func _pick_target(p: ProjEffect.Ctx, from_pos: Vector2, range_px: float, other_v
 	var best_d2: float = range_px * range_px
 	var range2: float = best_d2
 	for vv: Variant in other_vessels:
-		if not (vv is Vessel) or not is_instance_valid(vv):
+		if not is_instance_valid(vv) or not (vv is Vessel):
 			continue
 		var v: Vessel = vv
-		if v == p.shooter_vessel or v == hit_vessel or v.design == null:
+		var sid: int = p.shooter_id()
+		if (sid >= 0 and v.get_instance_id() == sid) or v == hit_vessel or v.design == null:
 			continue
 		if not C.hostile(p.team, v.team):
 			continue

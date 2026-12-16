@@ -42,11 +42,51 @@ var _owned: Array[Vessel] = []      # armed / hostile vessels spawned by the dir
 var _traders: Array[Vessel] = []    # neutral trader vessels spawned by the director
 var _trader_timer: float = 0.5
 var _seed_counter: int = 1
+var _spawning_owned: bool = false
+var _frags: Array[Vessel] = []        # split fragments under cleanup (bounded by age/distance)
+var _frag_age: Dictionary = {}        # vessel instance id -> seconds since spawn
+var frag_lifetime: float = 45.0
 
 func _ready() -> void:
 	_rng.randomize()
 	_seed_counter = _rng.randi_range(1, 0x3FFFFFFF)
 	wave_timer = first_wave_delay
+	Ev.on("vessel_spawned", _on_vessel_spawned)
+
+func _exit_tree() -> void:
+	Ev.off("vessel_spawned", _on_vessel_spawned)
+
+## Tracks split fragments (created by Vessel._split_after_loss outside spawn_ship) in a bounded
+## cleanup list: they are freed when far from the player or once their wreck lifetime expires,
+## so derelicts never accumulate wave after wave.
+func _on_vessel_spawned(data: Dictionary) -> void:
+	if _spawning_owned:
+		return
+	var vv: Variant = data.get("vessel", null)
+	if not (vv is Vessel) or not is_instance_valid(vv):
+		return
+	var v: Vessel = vv
+	if not bool(v.get_meta("fragment", false)) or _frags.has(v):
+		return
+	_frags.append(v)
+	_frag_age[v.get_instance_id()] = 0.0
+
+func _update_frags(delta: float, player_pos: Vector2) -> void:
+	var i: int = _frags.size() - 1
+	while i >= 0:
+		var v: Vessel = _frags[i]
+		if not is_instance_valid(v) or v.is_queued_for_deletion():
+			_frags.remove_at(i)
+			i -= 1
+			continue
+		var vid: int = v.get_instance_id()
+		var age: float = float(_frag_age.get(vid, 0.0)) + delta
+		_frag_age[vid] = age
+		if age >= frag_lifetime or Targeting.center(v).distance_to(player_pos) > despawn_distance:
+			_frag_age.erase(vid)
+			_frags.remove_at(i)
+			v.queue_free()
+		i -= 1
 
 static func team_paint(team: int) -> int:
 	return int(TEAM_PAINTS.get(team, C.TEAM_NEUTRAL))
@@ -140,8 +180,12 @@ func spawn_ship(design: ShipDesign, pos: Vector2, team: int, opts: Dictionary = 
 	var derelict := bool(opts.get("derelict", false))
 	var v := Vessel.new()
 	v.name = "Ship"
+	_spawning_owned = true
 	world.add_child(v)
 	v.setup(d, {"team": team, "pos": pos, "rot": rot, "derelict": derelict, "vel": vel})
+	_spawning_owned = false
+	if not v.is_derelict:
+		_stock_ammo(v)
 	var pacifist := bool(opts.get("pacifist", false))
 	if not v.is_derelict and bool(opts.get("brain", true)):
 		var b := AIBrain.new()
@@ -168,6 +212,30 @@ func spawn_ship(design: ShipDesign, pos: Vector2, team: int, opts: Dictionary = 
 			_owned.append(v)
 	return v
 
+## Gives a freshly spawned non-derelict ship a starting stock of every ammo type its weapons
+## need, split evenly across the available cargo space (so AI ships are not spawned dry).
+func _stock_ammo(v: Vessel) -> void:
+	if v == null or v.design == null:
+		return
+	var ids: Array[String] = []
+	for uid_v: Variant in v.design.parts:
+		var p: Dictionary = v.design.parts[uid_v]
+		var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+		if not def.has("weapon"):
+			continue
+		var wdef: Dictionary = DB.weapons.get(str(def.get("weapon", "")), {})
+		var av: Variant = wdef.get("ammo", null)
+		if av is String and str(av) != "" and not ids.has(str(av)):
+			ids.append(str(av))
+	if ids.is_empty():
+		return
+	var cap: int = int(v.stats.get("cargo_cap", 0.0))
+	if cap <= 0:
+		return
+	var per: int = maxi(4, cap / ids.size())
+	for id: String in ids:
+		v.add_cargo(id, per)
+
 ## Number of waves that still have at least one living, non-derelict vessel.
 func active_wave_count() -> int:
 	var n := 0
@@ -186,6 +254,7 @@ func _physics_process(delta: float) -> void:
 	var player_pos := _player_pos()
 	_update_waves()
 	_despawn_far(player_pos)
+	_update_frags(delta, player_pos)
 	if auto_waves:
 		wave_timer -= delta
 		if wave_timer <= 0.0:

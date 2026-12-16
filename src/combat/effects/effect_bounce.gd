@@ -23,5 +23,6 @@ func on_hit(p: ProjEffect.Ctx, hit: Dictionary) -> bool:
 	if str(hit.get("kind", "")) == "vessel":
 		var uid: int = int(hit.get("uid", 0))
 		if uid != 0:
-			p.hit_set[uid] = true
+			var hv: Variant = hit.get("vessel", null)
+			p.mark_hit(hv if (hv is Vessel and is_instance_valid(hv)) else null, uid)
 	return true

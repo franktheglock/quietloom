@@ -11,6 +11,10 @@ const MIN_STEP := 4.0
 const PART_PX := 32.0
 const GRID_STEP := 16.0
 const MAX_HIT_LOOP := 24
+const MAX_WELLS := 48                 # live gravity wells are capped (oldest is dropped first)
+const MAX_SPEED := 40000.0
+const MAX_LIFE := 120.0
+const SPLIT_CHILDREN_PER_SHOT := 12
 
 # --- flat projectile storage (indexed by slot id) -------------------------------------------
 # Hot simulation state lives in packed arrays (several times faster to read/write from GDScript
@@ -52,6 +56,8 @@ var _hit_providers: Array = []            # Array[Callable]
 
 # --- per-tick spatial hash of vessels -------------------------------------------------------
 var _vessels: Array[Vessel] = []
+var _v_ids: PackedInt64Array = PackedInt64Array()   # vessel instance id per _vessels index
+var _target_cache: Dictionary = {}                   # per-tick cache for find_target_for
 var _v_centre: PackedVector2Array = PackedVector2Array()
 var _v_radius: PackedFloat32Array = PackedFloat32Array()
 var _geo: Dictionary = {}                 # vessel instance id -> Vector3(local centre x, y, radius)
@@ -121,27 +127,39 @@ func fire(spec: Dictionary, pos: Vector2, dir: Vector2, shooter: Node = null, te
 	if tm < 0:
 		tm = _infer_team(shooter, sv)
 	var dirv: Vector2 = dir
-	if dirv.length_squared() < 0.000001:
+	if dirv.length_squared() < 0.000001 or not (is_finite(dirv.x) and is_finite(dirv.y)):
 		dirv = Vector2.RIGHT
 	else:
 		dirv = dirv.normalized()
-	var speed: float = float(spec.get("speed", 600.0))
-	var vel: Vector2 = dirv * speed + inherit
-	var dmg: float = float(spec.get("dmg", 0.0))
-	var life: float = float(spec.get("life", 1.0))
-	var size: float = float(spec.get("size", 3.0))
+	# Malformed / non-finite spec values are sanitised here so no NaN or INF can enter the pools.
+	# Negative finite speeds are legal (a backwards-firing shot); magnitude is clamped.
+	var speed: float = _num(spec.get("speed", 600.0), 600.0, -MAX_SPEED, MAX_SPEED)
+	var inh: Vector2 = inherit if (inherit is Vector2 and is_finite(inherit.x) and is_finite(inherit.y)) else Vector2.ZERO
+	var vel: Vector2 = dirv * speed + inh
+	var dmg: float = _num(spec.get("dmg", 0.0), 0.0, 0.0, 1.0e9)
+	var life: float = _num(spec.get("life", 1.0), 1.0, 0.01, MAX_LIFE)
+	var size: float = _num(spec.get("size", 3.0), 3.0, 0.5, 48.0)
 	var col: Color = _spec_color(spec.get("color", Color.WHITE))
 	var type: String = str(spec.get("type", "kinetic"))
 	var weapon: String = str(spec.get("weapon", ""))
-	var grav: float = float(spec.get("gravity_pull", 1.0))
+	var grav: float = _num(spec.get("gravity_pull", 1.0), 1.0, -10.0, 10.0)
 	var id: int = _alloc_slot()
 	if id < 0:
 		return -1
-	var ctx: ProjEffect.Ctx = _init_ctx(id, spec, pos, vel, dmg, life, tm, shooter, sv, effs, size, col, type, weapon, grav, 12)
+	var ctx: ProjEffect.Ctx = _init_ctx(id, spec, pos, vel, dmg, life, tm, shooter, sv, effs, size, col, type, weapon, grav, SPLIT_CHILDREN_PER_SHOT, [SPLIT_CHILDREN_PER_SHOT])
 	for i in effs.size():
 		ctx.effect_idx = i
 		(effs[i] as ProjEffect).on_fire(ctx)
 	return id
+
+## Finite number clamped to [lo, hi], or `fallback` when the input is missing / NaN / INF.
+static func _num(v: Variant, fallback: float, lo: float, hi: float) -> float:
+	if not (v is float or v is int):
+		return fallback
+	var f: float = float(v)
+	if not is_finite(f):
+		return fallback
+	return clampf(f, lo, hi)
 
 ## Spawns a child of an active projectile (used by split). `overrides` replace child spec keys
 ## (dmg, effects, speed, life, size, color, ...); optional "pos" sets the spawn position.
@@ -149,6 +167,13 @@ func spawn_child(parent_id: int, dir: Vector2, overrides: Dictionary = {}) -> in
 	if parent_id < 0 or parent_id >= CAPACITY or _slot_index[parent_id] < 0:
 		return -1
 	var pctx: ProjEffect.Ctx = _ctx[parent_id]
+	# Every spawned descendant (split child or explicit spawn_child) consumes one unit of the
+	# shot family's shared 12-descendant budget; no descendants are created once it is spent.
+	if pctx.split_shared.is_empty():
+		pctx.split_shared = [pctx.split_budget]
+	var shared: Array = pctx.split_shared
+	if int(shared[0]) <= 0:
+		return -1
 	var pos_v: Variant = overrides.get("pos", pctx.pos)
 	var cpos: Vector2 = pos_v if pos_v is Vector2 else pctx.pos
 	var effs: Array = _effects[parent_id]
@@ -162,23 +187,23 @@ func spawn_child(parent_id: int, dir: Vector2, overrides: Dictionary = {}) -> in
 			dirv = Vector2.RIGHT
 	dirv = dirv.normalized()
 	var pspec: Dictionary = pctx.spec
-	var speed: float = float(pspec.get("speed", 600.0))
+	var speed: float = _num(pspec.get("speed", 600.0), 600.0, -MAX_SPEED, MAX_SPEED)
 	if overrides.has("speed"):
-		speed = float(overrides["speed"])
+		speed = _num(overrides["speed"], speed, -MAX_SPEED, MAX_SPEED)
 	var vel: Vector2 = dirv * speed
 	if overrides.has("vel"):
 		var vel_v: Variant = overrides["vel"]
-		if vel_v is Vector2:
+		if vel_v is Vector2 and is_finite((vel_v as Vector2).x) and is_finite((vel_v as Vector2).y):
 			vel = vel_v
 	var dmg: float = pctx.dmg
 	if overrides.has("dmg"):
-		dmg = float(overrides["dmg"])
+		dmg = _num(overrides["dmg"], dmg, 0.0, 1.0e9)
 	var life: float = pctx.life
 	if overrides.has("life"):
-		life = float(overrides["life"])
+		life = _num(overrides["life"], life, 0.01, MAX_LIFE)
 	var size: float = pctx.size
 	if overrides.has("size"):
-		size = float(overrides["size"])
+		size = _num(overrides["size"], size, 0.5, 48.0)
 	var col: Color = pctx.color
 	if overrides.has("color"):
 		col = _spec_color(overrides["color"])
@@ -190,20 +215,25 @@ func spawn_child(parent_id: int, dir: Vector2, overrides: Dictionary = {}) -> in
 		weapon = str(overrides["weapon"])
 	var grav: float = pctx.gravity_pull
 	if overrides.has("gravity_pull"):
-		grav = float(overrides["gravity_pull"])
+		grav = _num(overrides["gravity_pull"], grav, -10.0, 10.0)
 	var id: int = _alloc_slot()
 	if id < 0:
 		return -1
-	var ctx: ProjEffect.Ctx = _init_ctx(id, pspec, cpos, vel, dmg, life, pctx.team, pctx.shooter, pctx.shooter_vessel, effs, size, col, type, weapon, grav, pctx.split_budget)
+	var ctx: ProjEffect.Ctx = _init_ctx(id, pspec, cpos, vel, dmg, life, pctx.team, pctx.shooter, pctx.shooter_vessel, effs, size, col, type, weapon, grav, pctx.split_budget, shared)
+	shared[0] = int(shared[0]) - 1
+	ctx.split_budget = int(shared[0])
 	for i in effs.size():
 		ctx.effect_idx = i
 		(effs[i] as ProjEffect).on_fire(ctx)
 	return id
 
 ## Adds a gravity well that pulls projectiles and vessels inside it toward its centre.
+## Live wells are capped at MAX_WELLS; adding beyond the cap drops the oldest well.
 func add_well(pos: Vector2, radius: float, dur: float, pull: float, team: int = -1) -> void:
-	if radius <= 0.0 or dur <= 0.0 or pull <= 0.0:
+	if radius <= 0.0 or dur <= 0.0 or pull <= 0.0 or not is_finite(radius) or not is_finite(dur) or not is_finite(pull):
 		return
+	while _wells.size() >= MAX_WELLS:
+		_wells.pop_front()
 	_wells.append({"pos": pos, "radius": radius, "dur": dur, "pull": pull, "team": team})
 	_well_count = _wells.size()
 
@@ -317,11 +347,24 @@ func _deactivate(id: int) -> void:
 	_free[_free_n] = id
 	_free_n += 1
 
-func _init_ctx(id: int, spec: Dictionary, pos: Vector2, vel: Vector2, dmg: float, life: float, team: int, shooter: Node, sv: Vessel, effs: Array, size: float, col: Color, type: String, weapon: String, grav: float, split_budget: int) -> ProjEffect.Ctx:
+func _init_ctx(id: int, spec: Dictionary, pos: Vector2, vel: Vector2, dmg: float, life: float, team: int, shooter: Node, sv: Vessel, effs: Array, size: float, col: Color, type: String, weapon: String, grav: float, split_budget: int, split_shared: Array = []) -> ProjEffect.Ctx:
 	var ctx: ProjEffect.Ctx = _ctx[id]
 	if ctx == null:
 		ctx = ProjEffect.Ctx.new()
 		_ctx[id] = ctx
+	if not is_instance_valid(ctx.shooter):
+		ctx.shooter = null
+	if not is_instance_valid(ctx.shooter_vessel):
+		ctx.shooter_vessel = null
+	if shooter != null and not is_instance_valid(shooter):
+		shooter = null
+	if sv != null and not is_instance_valid(sv):
+		sv = null
+	dmg = dmg if is_finite(dmg) else 0.0
+	life = clampf(life if is_finite(life) else 1.0, 0.01, MAX_LIFE)
+	pos = pos if (is_finite(pos.x) and is_finite(pos.y)) else Vector2.ZERO
+	vel = vel if (is_finite(vel.x) and is_finite(vel.y)) else Vector2.ZERO
+	grav = grav if is_finite(grav) else 0.0
 	ctx.pid = id
 	ctx.pos = pos
 	ctx.vel = vel
@@ -341,7 +384,11 @@ func _init_ctx(id: int, spec: Dictionary, pos: Vector2, vel: Vector2, dmg: float
 	ctx.gravity_pull = grav
 	ctx.effect_idx = -1
 	ctx.dead = false
-	ctx.split_budget = split_budget
+	if split_shared.is_empty():
+		ctx.split_shared = [split_budget]
+	elif not is_same(split_shared, ctx.split_shared):
+		ctx.split_shared = split_shared
+	ctx.split_budget = int(ctx.split_shared[0])
 	var n: int = effs.size()
 	if ctx.pierce_left.size() < n:
 		ctx.pierce_left.resize(n)
@@ -445,6 +492,7 @@ func _spec_color(v: Variant) -> Color:
 
 func _physics_process(delta: float) -> void:
 	_time += delta
+	_target_cache.clear()
 	var wv: Variant = Game.world
 	if wv != null and is_instance_valid(wv) and wv.has_method("terrain_ray"):
 		_terrain_world = wv as Node
@@ -625,6 +673,7 @@ func _rebuild_vessel_hash() -> void:
 	_hash.clear()
 	_hash_mask.clear()
 	_vessels.clear()
+	_v_ids.clear()
 	_v_centre.clear()
 	_v_radius.clear()
 	_hash_hostile_all = 0
@@ -643,7 +692,7 @@ func _rebuild_vessel_hash() -> void:
 		if not (n is Vessel):
 			continue
 		var v: Vessel = n
-		if v.design == null or not v.is_inside_tree():
+		if v.design == null or not v.is_inside_tree() or v.is_queued_for_deletion():
 			continue
 		var vid: int = v.get_instance_id()
 		var geo_v: Variant = _geo.get(vid)
@@ -675,6 +724,7 @@ func _rebuild_vessel_hash() -> void:
 			bmax.y = wc.y + r
 		var idx: int = _vessels.size()
 		_vessels.append(v)
+		_v_ids.append(vid)
 		_v_centre.append(wc)
 		_v_radius.append(r)
 		var x0: int = floori((wc.x - r) * INV_CELL)
@@ -712,8 +762,9 @@ func _rebuild_vessel_hash() -> void:
 				_geo.erase(k_v)
 
 ## Adds vessels from one hash bucket whose bounding circle overlaps the segment and that the
-## projectile is allowed to hit (hostility / shooter / nanite rules).
-func _gather_candidates(arr: Array, start: Vector2, seg2x: float, seg2y: float, l2b: float, is_nanite: bool, pteam: int, exclude: Vessel) -> void:
+## projectile is allowed to hit (hostility / shooter / nanite rules). `exclude_id` is the
+## shooter vessel's instance id (-1 when none / freed) so a freed shooter is just "not excluded".
+func _gather_candidates(arr: Array, start: Vector2, seg2x: float, seg2y: float, l2b: float, is_nanite: bool, pteam: int, exclude_id: int) -> void:
 	_stamp_val += 1
 	var stamp: int = _stamp_val
 	# arr[0] is the hostile-team bitmask of the bucket; vessel indices start at 1.
@@ -728,7 +779,7 @@ func _gather_candidates(arr: Array, start: Vector2, seg2x: float, seg2y: float, 
 				if pteam == C.TEAM_NEUTRAL or v.team == C.TEAM_NEUTRAL or C.hostile(pteam, v.team):
 					continue
 		else:
-			if v == exclude or v.team == pteam or not C.hostile(pteam, v.team):
+			if (exclude_id >= 0 and _v_ids[vi] == exclude_id) or v.team == pteam or not C.hostile(pteam, v.team):
 				continue
 		var vc: Vector2 = _v_centre[vi]
 		var vr: float = _v_radius[vi]
@@ -748,6 +799,11 @@ func _gather_candidates(arr: Array, start: Vector2, seg2x: float, seg2y: float, 
 func _find_hit(ctx: ProjEffect.Ctx, start: Vector2, end: Vector2, dirv: Vector2) -> Dictionary:
 	var t_limit: float = 1.0
 	var alt_hit: Dictionary = _no_hit
+	# Shooter vessel id (-1 when it has been freed since firing): only ids are compared, so a
+	# freed shooter never reaches a typed Vessel parameter.
+	var exclude_id: int = -1
+	if is_instance_valid(ctx.shooter_vessel):
+		exclude_id = ctx.shooter_vessel.get_instance_id()
 
 	# registered targets (on-foot characters)
 	if not _hit_providers.is_empty():
@@ -825,7 +881,7 @@ func _find_hit(ctx: ProjEffect.Ctx, start: Vector2, end: Vector2, dirv: Vector2)
 		var bucket_s: Array = arr_s
 		if not ctx.is_nanite and (int(bucket_s[0]) & (1 << ctx.team)) == 0:
 			return alt_hit
-		_gather_candidates(bucket_s, start, seg2x, seg2y, l2b, ctx.is_nanite, ctx.team, ctx.shooter_vessel)
+		_gather_candidates(bucket_s, start, seg2x, seg2y, l2b, ctx.is_nanite, ctx.team, exclude_id)
 	else:
 		var min_x: float = minf(start.x, end.x) - 2.0
 		var max_x: float = maxf(start.x, end.x) + 2.0
@@ -837,7 +893,6 @@ func _find_hit(ctx: ProjEffect.Ctx, start: Vector2, end: Vector2, dirv: Vector2)
 		var cy1: int = floori(max_y * INV_CELL)
 		var is_nanite: bool = ctx.is_nanite
 		var pteam: int = ctx.team
-		var exclude: Vessel = ctx.shooter_vessel
 		for cy in range(cy0, cy1 + 1):
 			for cx in range(cx0, cx1 + 1):
 				var arr_v2: Variant = _hash.get((cx << 16) + (cy & 0xFFFF))
@@ -846,75 +901,118 @@ func _find_hit(ctx: ProjEffect.Ctx, start: Vector2, end: Vector2, dirv: Vector2)
 				var bucket_m: Array = arr_v2
 				if not is_nanite and (int(bucket_m[0]) & (1 << pteam)) == 0:
 					continue
-				_gather_candidates(bucket_m, start, seg2x, seg2y, l2b, is_nanite, pteam, exclude)
+				_gather_candidates(bucket_m, start, seg2x, seg2y, l2b, is_nanite, pteam, exclude_id)
 
+	# Exact cell walk (2D DDA in each candidate's local grid): every hull cell the centre line
+	# passes through is found, including grazing corners and one-tick hits at 30,000 px/s.
 	if not _cand_ids.is_empty():
-		var seg_len2: float = start.distance_to(end)
-		var step_px: float = maxf(MIN_STEP, ctx.size)
-		var n: int = int(ceil(seg_len2 / step_px))
-		if n < 1:
-			n = 1
-		var prev_pt: Vector2 = start - dirv * step_px
-		var inv_n: float = 1.0 / float(n)
-		for s in range(0, n + 1):
-			var t: float = float(s) * inv_n
-			if t > t_limit + 0.000001:
-				break
-			var sp: Vector2 = start.lerp(end, t)
-			for ci in _cand_ids.size():
-				var vi2: int = _cand_ids[ci]
-				var vc2: Vector2 = _v_centre[vi2]
-				var vr2: float = _v_radius[vi2]
-				var ddx2: float = sp.x - vc2.x
-				var ddy2: float = sp.y - vc2.y
-				if ddx2 * ddx2 + ddy2 * ddy2 > vr2 * vr2:
-					continue
-				var v2: Vessel = _vessels[vi2]
-				var uid: int = v2.part_at_world(sp)
-				if uid == 0 or ctx.hit_set.has(uid):
-					continue
-				if float(v2.hp.get(uid, 0.0)) <= 0.0:
-					continue
-				# Surface normal from which side of the part cell the previous sample was on.
-				var xf2: Transform2D = v2.global_transform
-				var inv: Transform2D = xf2.affine_inverse()
-				var lc: Vector2 = inv * sp
-				var lp: Vector2 = inv * prev_pt
-				var ccx: int = floori(lc.x / PART_PX)
-				var ccy: int = floori(lc.y / PART_PX)
-				var pcx: int = floori(lp.x / PART_PX)
-				var pcy: int = floori(lp.y / PART_PX)
-				var nl: Vector2
-				if pcx < ccx:
-					nl = Vector2(-1.0, 0.0)
-				elif pcx > ccx:
-					nl = Vector2(1.0, 0.0)
-				elif pcy < ccy:
-					nl = Vector2(0.0, -1.0)
-				elif pcy > ccy:
-					nl = Vector2(0.0, 1.0)
-				else:
-					var ld: Vector2 = inv.basis_xform(dirv)
-					if ld.length_squared() > 0.000001:
-						nl = -ld.normalized()
-					else:
-						nl = Vector2.LEFT
-				var wn: Vector2 = xf2.basis_xform(nl).normalized()
-				return {"kind": "vessel", "vessel": v2, "uid": uid, "pos": sp, "normal": wn}
-			prev_pt = sp
+		var best_hit: Dictionary = {}
+		var best_t: float = t_limit
+		for ci in _cand_ids.size():
+			var vi2: int = _cand_ids[ci]
+			var v2: Vessel = _vessels[vi2]
+			if v2 == null or not is_instance_valid(v2) or v2.design == null:
+				continue
+			var vh: Dictionary = _vessel_segment_hit(ctx, v2, start, end)
+			if vh.is_empty():
+				continue
+			var tt: float = float(vh["t"])
+			if tt <= best_t + 0.000001 and (best_hit.is_empty() or tt < float(best_hit["t"])):
+				best_t = tt
+				best_hit = vh
+		if not best_hit.is_empty():
+			return {"kind": "vessel", "vessel": best_hit["vessel"], "uid": int(best_hit["uid"]), "pos": best_hit["pos"], "normal": best_hit["normal"]}
 
 	return alt_hit
+
+## Walks the grid cells crossed by start..end in the vessel's local frame and returns the first
+## alive, not-yet-hit part cell: {vessel, uid, t (0..1 along start..end), pos (world), normal}.
+func _vessel_segment_hit(ctx: ProjEffect.Ctx, v: Vessel, start: Vector2, end: Vector2) -> Dictionary:
+	var xf: Transform2D = v.global_transform
+	var inv: Transform2D = xf.affine_inverse()
+	var lp0: Vector2 = inv * start
+	var lp1: Vector2 = inv * end
+	var d: Vector2 = lp1 - lp0
+	var cx: int = floori(lp0.x / PART_PX)
+	var cy: int = floori(lp0.y / PART_PX)
+	var ex: int = floori(lp1.x / PART_PX)
+	var ey: int = floori(lp1.y / PART_PX)
+	if absi(ex - cx) > 8000 or absi(ey - cy) > 8000:
+		return {}
+	var step_x: int = 0
+	var step_y: int = 0
+	var t_max_x: float = INF
+	var t_max_y: float = INF
+	var t_delta_x: float = INF
+	var t_delta_y: float = INF
+	if d.x > 0.0000001:
+		step_x = 1
+		t_delta_x = PART_PX / d.x
+		t_max_x = (float(cx + 1) * PART_PX - lp0.x) / d.x
+	elif d.x < -0.0000001:
+		step_x = -1
+		t_delta_x = -PART_PX / d.x
+		t_max_x = (float(cx) * PART_PX - lp0.x) / d.x
+	if d.y > 0.0000001:
+		step_y = 1
+		t_delta_y = PART_PX / d.y
+		t_max_y = (float(cy + 1) * PART_PX - lp0.y) / d.y
+	elif d.y < -0.0000001:
+		step_y = -1
+		t_delta_y = -PART_PX / d.y
+		t_max_y = (float(cy) * PART_PX - lp0.y) / d.y
+	var t_enter: float = 0.0
+	var nlx: float = 0.0
+	var nly: float = 0.0
+	var ld: Vector2 = d
+	if ld.length_squared() > 0.0000001:
+		ld = ld.normalized()
+		nlx = -ld.x
+		nly = -ld.y
+	var guard: int = 0
+	while guard < 4096:
+		guard += 1
+		var uid: int = v.design.part_at(Vector2i(cx, cy))
+		if uid != 0 and float(v.hp.get(uid, 0.0)) > 0.0 and not ctx.was_hit(v, uid):
+			var tt: float = clampf(t_enter, 0.0, 1.0)
+			var lpos: Vector2 = lp0 + d * tt
+			var nl := Vector2(nlx, nly)
+			if nl.length_squared() > 0.0001:
+				nl = nl.normalized()
+			else:
+				nl = Vector2.LEFT
+			var wn: Vector2 = xf.basis_xform(nl).normalized()
+			return {"vessel": v, "uid": uid, "t": tt, "pos": xf * lpos, "normal": wn}
+		if cx == ex and cy == ey:
+			break
+		if t_max_x < t_max_y:
+			t_enter = t_max_x
+			t_max_x += t_delta_x
+			cx += step_x
+			nlx = -float(step_x)
+			nly = 0.0
+		else:
+			t_enter = t_max_y
+			t_max_y += t_delta_y
+			cy += step_y
+			nlx = 0.0
+			nly = -float(step_y)
+		if t_enter > 1.0:
+			break
+	return {}
 
 func _resolve_hit(ctx: ProjEffect.Ctx, hit: Dictionary) -> bool:
 	var kind: String = str(hit.get("kind", ""))
 	if kind == "vessel":
 		var v: Vessel = hit["vessel"]
 		var uid: int = int(hit.get("uid", 0))
-		if uid != 0 and not ctx.hit_set.has(uid):
-			ctx.hit_set[uid] = true
-			if not ctx.is_nanite and v != null and is_instance_valid(v) and v.design != null and v.design.parts.has(uid):
+		if uid != 0 and v != null and is_instance_valid(v) and not ctx.was_hit(v, uid):
+			ctx.mark_hit(v, uid)
+			# "emp" damage has no hit-point component: EMP effects disable parts for their own
+			# duration (the damage number of an EMP weapon is not a duration in seconds).
+			if not ctx.is_nanite and ctx.type != "emp" and v.design != null and v.design.parts.has(uid):
 				var hp: Vector2 = hit["pos"]
-				v.damage_part(uid, ctx.dmg, ctx.type, hp, Vector2.ZERO, ctx.shooter)
+				v.damage_part(uid, ctx.dmg, ctx.type, hp, Vector2.ZERO, _src_node(ctx))
 	elif kind == "character":
 		var node_v: Variant = hit.get("node", null)
 		if not ctx.is_nanite and node_v != null and is_instance_valid(node_v) and node_v.has_method("take_damage"):
@@ -950,22 +1048,33 @@ func _end_projectile(pid: int, hit: Dictionary) -> void:
 
 # --- effect services -------------------------------------------------------------------------
 
-## Explosion helper for ctx.explode: damages hostile parts in radius (16 px grid sampling,
-## falloff 1.0 centre -> 0.4 edge), pushes vessels away, hurts registered characters.
+## The shooter node if it still exists (freed shooters become a null damage source).
+func _src_node(ctx: ProjEffect.Ctx) -> Node:
+	if is_instance_valid(ctx.shooter):
+		return ctx.shooter
+	return null
+
+## Explosion helper for ctx.explode: damages hostile parts in radius (exact cell overlap, falloff
+## 1.0 centre -> 0.4 edge), pushes vessels away, hurts registered characters.
 func explode_at(ctx: ProjEffect.Ctx, pos: Vector2, radius: float, dmg: float, dmg_type: String) -> void:
-	if ctx.is_nanite or radius <= 0.0 or dmg <= 0.0:
+	if ctx.is_nanite or radius <= 0.0 or dmg <= 0.0 or not is_finite(radius) or not is_finite(dmg):
 		return
+	radius = minf(radius, 2000.0)
+	var ex_id: int = -1
+	if is_instance_valid(ctx.shooter_vessel):
+		ex_id = ctx.shooter_vessel.get_instance_id()
 	Ev.emit("fx_explosion", {"pos": pos, "size": radius})
 	var parts: Array = collect_parts_near(pos, radius)
 	var vessel_fall: Dictionary = {}      # Vessel -> max falloff
 	var vessel_dir: Dictionary = {}       # Vessel -> summed push direction
+	var src: Node = _src_node(ctx)
 	for entry_v: Variant in parts:
 		var e: Dictionary = entry_v
 		var vv: Variant = e.get("vessel", null)
-		if not (vv is Vessel) or not is_instance_valid(vv):
+		if not is_instance_valid(vv) or not (vv is Vessel):
 			continue
 		var v: Vessel = vv
-		if v == ctx.shooter_vessel or v.design == null:
+		if v.get_instance_id() == ex_id or v.design == null:
 			continue
 		if not C.hostile(ctx.team, v.team):
 			continue
@@ -975,7 +1084,7 @@ func explode_at(ctx: ProjEffect.Ctx, pos: Vector2, radius: float, dmg: float, dm
 		var cpos: Vector2 = v.part_world_pos(uid)
 		var dist: float = cpos.distance_to(pos)
 		var fall: float = 1.0 - 0.6 * clampf(dist / radius, 0.0, 1.0)
-		v.damage_part(uid, dmg * fall, dmg_type, cpos, Vector2.ZERO, ctx.shooter)
+		v.damage_part(uid, dmg * fall, dmg_type, cpos, Vector2.ZERO, src)
 		var push: Vector2 = cpos - pos
 		if push.length_squared() < 0.0001:
 			push = v.global_position - pos
@@ -988,7 +1097,7 @@ func explode_at(ctx: ProjEffect.Ctx, pos: Vector2, radius: float, dmg: float, dm
 		var prev_dir: Vector2 = vessel_dir.get(v, Vector2.ZERO)
 		vessel_dir[v] = prev_dir + push * fall
 	for vv2: Variant in vessel_fall.keys():
-		if not (vv2 is Vessel) or not is_instance_valid(vv2):
+		if not is_instance_valid(vv2) or not (vv2 is Vessel):
 			continue
 		var v2: Vessel = vv2
 		if not v2.is_inside_tree():
@@ -1046,19 +1155,30 @@ func arc_at(ctx: ProjEffect.Ctx, from: Vector2, to: Variant, dmg: float, dmg_typ
 		var v: Vessel = vv
 		var uid: int = int(td.get("uid", 0))
 		if v.design != null and uid != 0 and v.design.parts.has(uid) and float(v.hp.get(uid, 0.0)) > 0.0:
-			v.damage_part(uid, dmg, dmg_type, to_pos, Vector2.ZERO, ctx.shooter)
+			v.damage_part(uid, dmg, dmg_type, to_pos, Vector2.ZERO, _src_node(ctx))
 	var nv: Variant = td.get("node", null)
 	if nv != null and is_instance_valid(nv) and nv.has_method("take_damage"):
 		nv.take_damage(dmg, dmg_type, ctx)
 
 ## Nearest hostile vessel (by hull distance) or registered character target within range.
-## Returns {pos, vel, vessel, node} or {}.
+## Returns {pos, vel, vessel, node} or {}. Derelicts are never targeted. Results are cached per
+## tick for the same (team, shooter, range, 128 px cell) so large homing salvos do not scan the
+## vessel list once per projectile.
 func find_target_for(ctx: ProjEffect.Ctx, pos: Vector2, range_px: float) -> Dictionary:
+	var sid: int = -1
+	if is_instance_valid(ctx.shooter_vessel):
+		sid = ctx.shooter_vessel.get_instance_id()
+	var key: int = hash([ctx.team, sid, int(range_px), floori(pos.x / 128.0), floori(pos.y / 128.0)])
+	if _target_cache.has(key):
+		var cached: Variant = _target_cache[key]
+		return cached if cached is Dictionary else {}
 	var best: Dictionary = {}
 	var best_d: float = range_px
 	for vi in _vessels.size():
 		var v: Vessel = _vessels[vi]
-		if v == ctx.shooter_vessel:
+		if v == null or not is_instance_valid(v) or v.design == null or v.is_derelict:
+			continue
+		if sid >= 0 and _v_ids[vi] == sid:
 			continue
 		if not C.hostile(ctx.team, v.team):
 			continue
@@ -1096,14 +1216,21 @@ func find_target_for(ctx: ProjEffect.Ctx, pos: Vector2, range_px: float) -> Dict
 			if best.is_empty() or dd < best_d:
 				best_d = dd
 				best = {"pos": tp, "vel": Vector2.ZERO, "vessel": null, "node": node_v}
+	_target_cache[key] = best
 	return best
 
 ## Hostile vessels whose bounding circle overlaps range around pos (excluding `exclude`).
+## Derelicts are skipped (they cannot be targeted by chain lightning and similar effects).
 func hostile_vessels_within(pos: Vector2, range_px: float, team: int, exclude: Vessel) -> Array:
 	var out: Array = []
+	var ex_id: int = -1
+	if exclude != null and is_instance_valid(exclude):
+		ex_id = exclude.get_instance_id()
 	for vi in _vessels.size():
 		var v: Vessel = _vessels[vi]
-		if v == exclude or not is_instance_valid(v) or v.design == null:
+		if v == null or not is_instance_valid(v) or v.design == null or v.is_derelict:
+			continue
+		if ex_id >= 0 and _v_ids[vi] == ex_id:
 			continue
 		if not C.hostile(team, v.team):
 			continue
@@ -1113,46 +1240,68 @@ func hostile_vessels_within(pos: Vector2, range_px: float, team: int, exclude: V
 			out.append(v)
 	return out
 
-## Unique parts of any vessel touched by a circle around pos, sampled on a 16 px grid.
-## Returns Array of {vessel, uid}.
+## Unique parts of any vessel whose cell rectangle is touched by the circle around pos (exact
+## cell-vs-circle overlap, no sampling grid). Returns Array of {vessel, uid}.
 func collect_parts_near(pos: Vector2, radius: float) -> Array:
 	var out: Array = []
-	if radius < 0.0 or _hash.is_empty():
+	if radius <= 0.0 or _hash.is_empty():
 		return out
 	var seen: Dictionary = {}              # Vessel -> {uid: true}
-	var n: int = int(ceil(radius / GRID_STEP))
 	var r2: float = radius * radius
-	for gy in range(-n, n + 1):
-		var wy: float = pos.y + float(gy) * GRID_STEP
-		for gx in range(-n, n + 1):
-			var wx: float = pos.x + float(gx) * GRID_STEP
-			var dx: float = wx - pos.x
-			var dy: float = wy - pos.y
-			if dx * dx + dy * dy > r2:
-				continue
-			var sp := Vector2(wx, wy)
-			var kx: int = floori(wx * INV_CELL)
-			var ky: int = floori(wy * INV_CELL)
-			var arr_v: Variant = _hash.get((kx << 16) + (ky & 0xFFFF))
+	var cx0: int = floori((pos.x - radius) * INV_CELL)
+	var cx1: int = floori((pos.x + radius) * INV_CELL)
+	var cy0: int = floori((pos.y - radius) * INV_CELL)
+	var cy1: int = floori((pos.y + radius) * INV_CELL)
+	_stamp_val += 1
+	var stamp: int = _stamp_val
+	for cy in range(cy0, cy1 + 1):
+		for cx in range(cx0, cx1 + 1):
+			var arr_v: Variant = _hash.get((cx << 16) + (cy & 0xFFFF))
 			if arr_v == null:
 				continue
 			var arr: Array = arr_v
 			for k in range(1, arr.size()):
 				var vi: int = int(arr[k])
+				if _stamp[vi] == stamp:
+					continue
+				_stamp[vi] = stamp
+				var v: Vessel = _vessels[vi]
+				if v == null or not is_instance_valid(v) or v.design == null:
+					continue
 				var vc: Vector2 = _v_centre[vi]
 				var vr: float = _v_radius[vi]
-				if vc.distance_squared_to(sp) > vr * vr:
+				var reach: float = radius + vr
+				if vc.distance_squared_to(pos) > reach * reach:
 					continue
-				var v: Vessel = _vessels[vi]
-				var uid: int = v.part_at_world(sp)
-				if uid == 0 or float(v.hp.get(uid, 0.0)) <= 0.0:
+				var inv: Transform2D = v.global_transform.affine_inverse()
+				var lc: Vector2 = inv * pos
+				var b: Rect2i = v.design.bounds()
+				if b.size.x <= 0 or b.size.y <= 0:
 					continue
-				var vk: Dictionary = seen.get(v, {})
-				if not seen.has(v):
-					seen[v] = vk
-				if not vk.has(uid):
-					vk[uid] = true
-					out.append({"vessel": v, "uid": uid})
+				var min_cx: int = maxi(floori((lc.x - radius) / PART_PX), b.position.x)
+				var max_cx: int = mini(floori((lc.x + radius) / PART_PX), b.position.x + b.size.x - 1)
+				var min_cy: int = maxi(floori((lc.y - radius) / PART_PX), b.position.y)
+				var max_cy: int = mini(floori((lc.y + radius) / PART_PX), b.position.y + b.size.y - 1)
+				for gy in range(min_cy, max_cy + 1):
+					for gx in range(min_cx, max_cx + 1):
+						var uid: int = v.design.part_at(Vector2i(gx, gy))
+						if uid == 0 or float(v.hp.get(uid, 0.0)) <= 0.0:
+							continue
+						var rx0: float = float(gx) * PART_PX
+						var ry0: float = float(gy) * PART_PX
+						var nx: float = clampf(lc.x, rx0, rx0 + PART_PX)
+						var ny: float = clampf(lc.y, ry0, ry0 + PART_PX)
+						var ddx: float = lc.x - nx
+						var ddy: float = lc.y - ny
+						if ddx * ddx + ddy * ddy > r2:
+							continue
+						if not seen.has(v):
+							seen[v] = {}
+						var vk: Dictionary = seen[v]
+						if vk.has(uid):
+							continue
+						vk[uid] = true
+						out.append({"vessel": v, "uid": uid})
 	return out
 
 # --- drawing ---------------------------------------------------------------------------------

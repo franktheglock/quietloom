@@ -60,11 +60,104 @@ static func generate(role: String, budget: int, seed_value: int, tier: int = 1) 
 			d = _build_fighter(b, t, rng)
 	if d == null:
 		d = _build_fighter(b, t, rng)
+	if rl != "station" and d != null:
+		_ensure_battery(d, b, rl)
 	if rl != "station" and _design_cost(d) > b:
 		# Very small budgets: fall back to a compact core + light kit that still respects the budget.
 		d = _build_compact(rl, b, t)
+		_ensure_battery(d, b, rl)
 	_finalize(d, rl, t, seed_value, b, rng)
 	return d
+
+## Guarantees at least one energy-storage part (battery) on generated mobile ships so energy
+## weapons have power to draw from at spawn. Candidates are 1x1 parts replaced in place, either
+## on the centreline or as a left/right mirrored pair, so the design stays symmetric, every cell
+## stays occupied and connectivity is unchanged. Role-required parts (armor/sensor/fuel on a
+## fighter, etc.) and cargo bays are never replaced, and a replacement is only made when its
+## cost delta fits in the remaining budget (cheaper parts like armor can fund a battery).
+static func _ensure_battery(d: ShipDesign, budget: int, role: String = "") -> void:
+	if d == null or d.parts.is_empty():
+		return
+	for uid_v: Variant in d.parts:
+		var p: Dictionary = d.parts[uid_v]
+		var def: Dictionary = DB.parts.get(str(p.get("def", "")), {})
+		if float(def.get("energy_cap", 0.0)) > 0.0:
+			return
+	var slack: int = budget - _design_cost(d)
+	var protected: Array[String] = ["cargo_s", "cargo_l"]
+	match role:
+		"fighter":
+			protected.append_array(["sensor", "sensor_l", "fuel_tank", "fuel_tank_l", "armor"])
+		"hauler":
+			protected.append_array(["sensor", "sensor_l", "armor"])
+		"gunship":
+			protected.append_array(["armor", "shield_s"])
+	var order: Array[String] = ["hull", "armor", "gyro", "radiator", "rcs", "quarters", "fuel_tank", "sensor"]
+	# Pass 1: single 1x1 part on the centreline (self-symmetric cell).
+	for want: String in order:
+		if protected.has(want):
+			continue
+		for uid_v2: Variant in d.parts:
+			var uid: int = int(uid_v2)
+			var p2: Dictionary = d.parts[uid]
+			var def_id: String = str(p2.get("def", ""))
+			if def_id != want:
+				continue
+			var sz: Vector2i = DB.part_size(def_id, int(p2.get("rot", 0)))
+			if sz.x != 1 or sz.y != 1:
+				continue
+			var cell: Vector2i = p2.get("cell", Vector2i.ZERO)
+			if cell.y != 0:
+				continue
+			if _value("battery") - _value(def_id) > slack:
+				continue
+			d.remove_part(uid)
+			if d.add_part("battery", cell, 0) < 0:
+				d.add_part(def_id, cell, int(p2.get("rot", 0)))
+			return
+	# Pass 2: mirrored pair of identical 1x1 parts.
+	for want2: String in order:
+		if protected.has(want2):
+			continue
+		for uid_v3: Variant in d.parts:
+			var uid2: int = int(uid_v3)
+			var p3: Dictionary = d.parts[uid2]
+			var def_id2: String = str(p3.get("def", ""))
+			if def_id2 != want2:
+				continue
+			var sz2: Vector2i = DB.part_size(def_id2, int(p3.get("rot", 0)))
+			if sz2.x != 1 or sz2.y != 1:
+				continue
+			var cell2: Vector2i = p3.get("cell", Vector2i.ZERO)
+			if cell2.y <= 0:
+				continue
+			var mirror := Vector2i(cell2.x, -cell2.y)
+			var muid: int = d.part_at(mirror)
+			if muid == 0 or muid == uid2:
+				continue
+			var mp: Dictionary = d.parts[muid]
+			if str(mp.get("def", "")) != def_id2:
+				continue
+			var msz: Vector2i = DB.part_size(def_id2, int(mp.get("rot", 0)))
+			if msz.x != 1 or msz.y != 1:
+				continue
+			if 2 * (_value("battery") - _value(def_id2)) > slack:
+				continue
+			var rot_a: int = int(p3.get("rot", 0))
+			var rot_b: int = int(mp.get("rot", 0))
+			d.remove_part(uid2)
+			d.remove_part(muid)
+			var ok_a: bool = d.add_part("battery", cell2, 0) >= 0
+			var ok_b: bool = ok_a and d.add_part("battery", mirror, 0) >= 0
+			if not ok_b:
+				# Roll back whatever was placed.
+				if ok_a:
+					var au: int = d.part_at(cell2)
+					if au != 0:
+						d.remove_part(au)
+				d.add_part(def_id2, cell2, rot_a)
+				d.add_part(def_id2, mirror, rot_b)
+			return
 
 static func _design_cost(d: ShipDesign) -> int:
 	var total := 0
@@ -520,7 +613,11 @@ static func _build_station(budget: int, tier: int, _rng: RandomNumberGenerator) 
 	# Two st_core parts (the 2x2 core needs a mirrored pair) plus the outline hull.
 	var core_delta := 2 * (_value("st_core") - 4 * _value("hull"))
 	var use_full := budget >= full_base + core_delta
-	var profile: Array[int] = full_profile if use_full else [2, 2]
+	var profile: Array[int] = full_profile
+	if not use_full:
+		profile = []
+		profile.append(2)
+		profile.append(2)
 	var b := _begin(profile, "station", budget, tier)
 	var d: ShipDesign = b["d"]
 	var st: Dictionary = b["st"]

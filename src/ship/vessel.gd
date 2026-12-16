@@ -302,9 +302,10 @@ func setup(d: ShipDesign, opts: Dictionary = {}) -> void:
 	Ev.emit("vessel_spawned", {"vessel": self})
 
 ## Heat added from outside (weapons, fires). Clamped to the heat capacity by the simulation.
+## Non-finite or negative amounts are ignored so malformed weapon data cannot poison `heat`.
 func add_heat(amount: float) -> void:
-	if amount > 0.0:
-		heat += amount
+	if amount > 0.0 and is_finite(amount):
+		heat = minf(heat + amount, 1.0e6)
 
 ## External power multiplier (cryo, ion storms). 1 = normal. Multiplies power_ratio every tick.
 var power_mult: float = 1.0
@@ -1657,6 +1658,7 @@ func _split_after_loss(_cause: String) -> Array[Vessel]:
 
 func _spawn_fragment(pdata: Dictionary) -> Vessel:
 	var frag := Vessel.new()
+	frag.set_meta("fragment", true)
 	var parent_node: Node = pdata.get("parent", null)
 	if parent_node != null and is_instance_valid(parent_node):
 		parent_node.add_child(frag)

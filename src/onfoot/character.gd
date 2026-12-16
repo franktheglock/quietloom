@@ -450,7 +450,7 @@ func environment() -> Dictionary:
 
 # --- damage / life ----------------------------------------------------------------------------
 
-func take_damage(amount: float, dmg_type: String, source: Node = null, _from_local: Vector2 = Vector2.INF) -> void:
+func take_damage(amount: float, dmg_type: String, source: Variant = null, _from_local: Vector2 = Vector2.INF) -> void:
 	if amount <= 0.0 or not alive:
 		return
 	var actual: float = minf(amount, hp)

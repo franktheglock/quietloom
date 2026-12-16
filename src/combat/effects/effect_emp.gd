@@ -4,7 +4,7 @@ extends ProjEffect
 
 func on_hit(p: ProjEffect.Ctx, hit: Dictionary) -> bool:
 	var vv: Variant = hit.get("vessel", null)
-	if not (vv is Vessel) or not is_instance_valid(vv):
+	if not is_instance_valid(vv) or not (vv is Vessel):
 		return false
 	var vessel: Vessel = vv
 	if vessel.design == null:
@@ -15,6 +15,11 @@ func on_hit(p: ProjEffect.Ctx, hit: Dictionary) -> bool:
 	var uid: int = int(hit.get("uid", 0))
 	if uid != 0:
 		vessel.set_disabled(uid, dur)
+	# The burst only shuts down hostile vessels (never the shooter or its allies, which may be
+	# closer to the blast point than the target).
+	var ex_id: int = -1
+	if is_instance_valid(p.shooter_vessel):
+		ex_id = p.shooter_vessel.get_instance_id()
 	var radius: float = float(params.get("radius", 20.0))
 	if radius > 0.0:
 		var hp: Variant = hit.get("pos", p.pos)
@@ -25,6 +30,10 @@ func on_hit(p: ProjEffect.Ctx, hit: Dictionary) -> bool:
 				continue
 			var e: Dictionary = entry_v
 			var tv: Variant = e.get("vessel", null)
-			if tv is Vessel and is_instance_valid(tv):
-				(tv as Vessel).set_disabled(int(e.get("uid", 0)), dur)
+			if not is_instance_valid(tv) or not (tv is Vessel):
+				continue
+			var other: Vessel = tv
+			if other.get_instance_id() == ex_id or not C.hostile(p.team, other.team):
+				continue
+			other.set_disabled(int(e.get("uid", 0)), dur)
 	return false

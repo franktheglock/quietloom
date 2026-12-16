@@ -134,6 +134,11 @@ func _test_ai_skirmish_active(t: TestCtx) -> void:
 	w.add_child(director)
 	_seed_director(director, 0xB0B)
 	var player := H.spawn(w, ExampleDesigns.starter_ship(), Vector2.ZERO, C.TEAM_PLAYER)
+	# AI ships are now armed (Bcombat-03), so two fighters at point-blank range can destroy the
+	# starter ship before the 12 s turn-and-fire measurement finishes; this scenario measures the
+	# player's turning/firing/hitting, so give the test player a deep hull pool.
+	for hp_uid: Variant in player.hp.keys():
+		player.hp[hp_uid] = 100000.0
 	await t.step(1)
 	_seed_vessel(player, 21, cm)
 	var wc_p: WeaponController = cm.controller_for(player)

@@ -115,9 +115,25 @@ func _remove_at(i: int) -> void:
 func _physics_process(delta: float) -> void:
 	if pickups.is_empty():
 		return
-	var vessels: Array[Node] = []
+	# Per-tick vessel table: the (expensive) tractor-range part scan and design-bounds lookup run
+	# once per vessel per tick, then each pickup rejects vessels by a cheap bounding-circle test
+	# before any exact hull-distance test. Cost is O(pickups x vessels) scalar work only.
+	var vinfo: Array[Dictionary] = []
 	if is_inside_tree():
-		vessels = get_tree().get_nodes_in_group("vessels")
+		for n: Node in get_tree().get_nodes_in_group("vessels"):
+			if not (n is Vessel):
+				continue
+			var v: Vessel = n
+			if v.design == null or v.is_derelict or not v.is_inside_tree() or v.is_queued_for_deletion():
+				continue
+			var cap: int = int(v.stats.get("cargo_cap", 0.0))
+			if cap <= 0:
+				continue
+			var b: Rect2i = v.design.bounds()
+			if b.size.x <= 0 or b.size.y <= 0:
+				continue
+			var rad: float = sqrt(float(b.size.x * b.size.x + b.size.y * b.size.y)) * float(C.PART) * 0.5
+			vinfo.append({"v": v, "cap": cap, "trange": _tractor_range(v), "centre": _vessel_centre(v), "radius": rad})
 	for i in range(pickups.size() - 1, -1, -1):
 		var pk: Dictionary = pickups[i]
 		var age: float = float(pk["age"]) + delta
@@ -132,17 +148,17 @@ func _physics_process(delta: float) -> void:
 		var damp: float = maxf(0.0, 1.0 - DRIFT_DAMP * delta)
 		vel *= damp
 		var collect_for: Vessel = null
-		for n: Node in vessels:
-			if not (n is Vessel):
+		for inf: Dictionary in vinfo:
+			var v: Vessel = inf["v"]
+			if not is_instance_valid(v) or v.is_queued_for_deletion():
 				continue
-			var v: Vessel = n
-			if v.design == null or v.is_derelict or not v.is_inside_tree():
+			if v.cargo_used() >= int(inf["cap"]):
 				continue
-			var cap: int = int(v.stats.get("cargo_cap", 0.0))
-			if cap <= 0 or v.cargo_used() >= cap:
-				continue
-			var trange: float = _tractor_range(v)
+			var trange: float = float(inf["trange"])
 			var reach: float = maxf(trange, TOUCH_RADIUS)
+			var c: Vector2 = inf["centre"]
+			if c.distance_to(pos) > reach + float(inf["radius"]):
+				continue
 			var hull_d: float = _hull_distance(v, pos, reach)
 			if hull_d == INF:
 				continue
@@ -150,7 +166,6 @@ func _physics_process(delta: float) -> void:
 				if hull_d <= TRACTOR_GRAB_RADIUS:
 					collect_for = v
 					break
-				var c: Vector2 = _vessel_centre(v)
 				var to: Vector2 = c - pos
 				if to.length_squared() > 0.0001:
 					var dirv: Vector2 = to.normalized()

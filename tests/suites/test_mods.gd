@@ -448,7 +448,7 @@ func _test_explosive(t: TestCtx) -> void:
 	t.approx(hp_bot, 60.0 - 9.0 * 0.4, 0.3, "neighbour below takes edge-falloff blast damage")
 	t.approx(hp_right, 90.0, 0.001, "part beyond the radius is untouched")
 	t.ok(hp_centre < hp_bot and hp_bot < 60.0, "falloff is strongest at the centre (neighbour only got a share)")
-	t.approx(hp_top, 60.0, 0.001, "16 px grid parity leaves the mirrored neighbour untouched")
+	t.approx(hp_top, hp_bot, 0.001, "mirrored neighbour is hit symmetrically by the exact blast circle (was skipped by the old 16 px grid, Bcombat-04)")
 	t.ok(ch.hp < 100.0 and ch.hp > 100.0 - 9.0, "registered character hurt by the blast (falloff applied)")
 	t.gt(target.linear_velocity.x, 0.5, "blast pushes the target vessel away from the centre")
 	proj.clear()

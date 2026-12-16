@@ -131,8 +131,12 @@ static func build_effects(wdef: Dictionary, mod_entries: Array) -> Array[ProjEff
 		var md: Dictionary = m_v
 		var mid: String = str(md.get("id", ""))
 		var n: int = int(md.get("n", 1))
-		if mid == "" or n <= 0:
+		if mid == "" or n <= 0 or not DB.mods.has(mid):
 			continue
+		# Stacks are clamped to the mod's maximum here too (not only when loading designs), so
+		# raw effect lists can never produce INF multipliers or enormous blast radii.
+		var nmax: int = maxi(1, int((DB.mods[mid] as Dictionary).get("max", 1)))
+		n = clampi(n, 1, nmax)
 		var me: ProjEffect = ProjEffect.create(mid, n)
 		if me != null:
 			effects.append(me)
@@ -149,11 +153,20 @@ static func shot_multipliers(effects: Array) -> Dictionary:
 		var e: ProjEffect = e_v
 		if e.type != "overcharge":
 			continue
-		var n: float = float(e.stacks)
-		dm *= pow(float(e.params.get("dmg_mult", 1.35)), n)
-		hm *= pow(float(e.params.get("heat_mult", 1.5)), n)
-		em *= pow(float(e.params.get("energy_mult", 1.3)), n)
-	return {"dmg": dm, "heat": hm, "energy": em}
+		var n: float = clampf(float(e.stacks), 1.0, 64.0)
+		var p_dm: float = float(e.params.get("dmg_mult", 1.35))
+		var p_hm: float = float(e.params.get("heat_mult", 1.5))
+		var p_em: float = float(e.params.get("energy_mult", 1.3))
+		if not is_finite(p_dm) or p_dm <= 0.0:
+			p_dm = 1.0
+		if not is_finite(p_hm) or p_hm <= 0.0:
+			p_hm = 1.0
+		if not is_finite(p_em) or p_em <= 0.0:
+			p_em = 1.0
+		dm *= pow(p_dm, n)
+		hm *= pow(p_hm, n)
+		em *= pow(p_em, n)
+	return {"dmg": dm if is_finite(dm) else 1.0, "heat": hm if is_finite(hm) else 1.0, "energy": em if is_finite(em) else 1.0}
 
 func weapon_count() -> int:
 	return weapons.size()
@@ -222,6 +235,8 @@ func _physics_process(delta: float) -> void:
 			continue
 		var wdef: Dictionary = w2["def"]
 		var rate: float = float(wdef.get("rate", 1.0))
+		if not is_finite(rate):
+			rate = 1.0
 		if rate <= 0.0:
 			continue
 
@@ -239,6 +254,8 @@ func _physics_process(delta: float) -> void:
 
 		# Power: if less than half is granted, skip the shot (and refund the ammo).
 		var e_cost: float = float(wdef.get("energy_per_shot", 0.0)) * float(w2["energy_mult"])
+		if not is_finite(e_cost) or e_cost < 0.0:
+			e_cost = 0.0
 		if e_cost > 0.0:
 			var granted: float = vessel.draw_power(e_cost)
 			if granted < 0.5:
@@ -248,6 +265,8 @@ func _physics_process(delta: float) -> void:
 
 		# Heat.
 		var h_amount: float = float(wdef.get("heat_per_shot", 0.0)) * float(w2["heat_mult"])
+		if not is_finite(h_amount) or h_amount < 0.0:
+			h_amount = 0.0
 		if h_amount > 0.0:
 			vessel.add_heat(h_amount)
 
@@ -283,18 +302,26 @@ func _physics_process(delta: float) -> void:
 			spec["mining"] = wdef["mining"]
 		if wdef.has("gravity_pull"):
 			spec["gravity_pull"] = float(wdef["gravity_pull"])
-		var pellets: int = maxi(1, int(wdef.get("pellets", 1)))
-		var spread_rad: float = deg_to_rad(maxf(0.0, float(wdef.get("spread", 0.0))))
+		# A weapon may list many pellets, but the projectile pool is the hard cap; stop at the
+		# first refused spawn so a huge pellet count cannot spin without allocating.
+		var pellets: int = clampi(int(wdef.get("pellets", 1)), 1, Projectiles.CAPACITY)
+		var spread_deg: float = float(wdef.get("spread", 0.0))
+		if not is_finite(spread_deg):
+			spread_deg = 0.0
+		var spread_rad: float = deg_to_rad(clampf(spread_deg, 0.0, 180.0))
 		var inherit: Vector2 = vessel.linear_velocity
 		for pi in pellets:
 			var ang: float = 0.0
 			if spread_rad > 0.0:
 				ang = _rng.randf_range(-0.5, 0.5) * spread_rad
 			var d: Vector2 = aim_dir.rotated(ang)
-			proj.fire(spec, muzzle, d, vessel, vessel.team, inherit)
+			if proj.fire(spec, muzzle, d, vessel, vessel.team, inherit) < 0:
+				break
 
 		w2["cooldown"] = 1.0 / (rate * pr)
 		var recoil: float = float(wdef.get("recoil", 0.0))
+		if not is_finite(recoil) or recoil < 0.0:
+			recoil = 0.0
 		if recoil > 0.0 and vessel.is_inside_tree():
 			vessel.apply_impulse(-aim_dir * recoil, muzzle - vessel.global_position)
 		shots_fired += 1

@@ -40,6 +40,24 @@ class Ctx extends RefCounted:
 	var serial: int = 0
 	var speed: float = 0.0
 	var split_budget: int = 0
+	## Shared [remaining children] for one shot family (parent + every split descendant), so
+	## nested spawn_child calls can never create more than 12 descendants per original shot.
+	var split_shared: Array = []
+
+	## Key of a part for the already-hit set: parts are numbered per vessel (every design starts
+	## at uid 1), so hits are tracked per (vessel instance, part uid).
+	func hit_key(v: Vessel, uid: int) -> int:
+		if v != null and is_instance_valid(v):
+			return v.get_instance_id() * 1048576 + (uid & 0xFFFFF)
+		return uid
+
+	## Records that this projectile (family) already hit `uid` on `v`.
+	func mark_hit(v: Vessel, uid: int) -> void:
+		hit_set[hit_key(v, uid)] = true
+
+	## True when `uid` on `v` was already hit by this projectile (pierce / bounce bookkeeping).
+	func was_hit(v: Vessel, uid: int) -> bool:
+		return hit_set.has(hit_key(v, uid))
 
 	## Marks the projectile for ending after the current hook (on_end still runs).
 	func kill() -> void:
@@ -73,7 +91,22 @@ class Ctx extends RefCounted:
 	func find_hostile_vessels(at: Vector2, range_px: float) -> Array:
 		if projectiles == null:
 			return []
-		return projectiles.hostile_vessels_within(at, range_px, team, shooter_vessel)
+		var ex: Vessel = null
+		if is_instance_valid(shooter_vessel):
+			ex = shooter_vessel
+		return projectiles.hostile_vessels_within(at, range_px, team, ex)
+
+	## Instance id of the shooter vessel, or -1 when it was freed / never had one.
+	func shooter_id() -> int:
+		if is_instance_valid(shooter_vessel):
+			return shooter_vessel.get_instance_id()
+		return -1
+
+	## The shooter node if it still exists, else null.
+	func shooter_node() -> Node:
+		if is_instance_valid(shooter):
+			return shooter as Node
+		return null
 
 	## Unique parts touched by a circle (sampled on a 16 px grid): Array of {vessel, uid}.
 	func collect_parts(at: Vector2, radius: float) -> Array:

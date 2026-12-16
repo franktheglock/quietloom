@@ -4,7 +4,7 @@ extends ProjEffect
 
 func on_hit(p: ProjEffect.Ctx, hit: Dictionary) -> bool:
 	var vv: Variant = hit.get("vessel", null)
-	if not (vv is Vessel) or not is_instance_valid(vv):
+	if not is_instance_valid(vv) or not (vv is Vessel):
 		return false
 	var vessel: Vessel = vv
 	var uid: int = int(hit.get("uid", 0))

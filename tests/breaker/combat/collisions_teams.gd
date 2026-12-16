@@ -504,6 +504,10 @@ func _test_freed_shooter_mid_flight(t: TestCtx) -> void:
 	proj.clear()
 	# 2) Direct fire with every effect that reads the shooter, then immediately free the shooter
 	# with Node.free() (not queue_free) so stale references are exercised on the same/next ticks.
+	# (The first block target is freed first so it does not intercept these shots on their way to
+	# target2; with Bcombat-01 fixed, shots now resolve on the first vessel they meet.)
+	target.queue_free()
+	await t.step(2)
 	var target2 := H.spawn(w, H.block_design(), Vector2(1500, 0), C.TEAM_PIRATE, {"freeze": true})
 	await t.step(1)
 	var shooter2 := H.spawn(w, H.gun_design("wpn_pulse"), Vector2(300, 0), C.TEAM_PLAYER, {"freeze": true})

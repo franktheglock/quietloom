@@ -4,13 +4,13 @@ extends ProjEffect
 
 func on_hit(p: ProjEffect.Ctx, hit: Dictionary) -> bool:
 	var tv: Variant = hit.get("vessel", null)
-	if not (tv is Vessel) or not is_instance_valid(tv):
+	if not is_instance_valid(tv) or not (tv is Vessel):
 		return false
 	var target: Vessel = tv
 	if target.design == null:
 		return false
 	var sv: Variant = p.shooter
-	if not (sv is Vessel) or not is_instance_valid(sv):
+	if not is_instance_valid(sv) or not (sv is Vessel):
 		return false
 	var shooter: Vessel = sv
 	if shooter == target:
