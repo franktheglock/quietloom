@@ -1,7 +1,8 @@
 extends SceneTree
-## Headless art bake tool. Rewrites assets/generated/ (part atlases + manifest, backgrounds, FX,
-## lights, utility textures, icons) and assets/icon.png. Deterministic: every run writes the same
-## bytes. Organised so later art workers can add painters under tools/art/ and register them here.
+## Headless art bake tool. Rewrites assets/generated/ (part atlases + manifest, interior tile
+## atlas + manifest, character atlas + manifest, backgrounds, FX, lights, utility textures, icons)
+## and assets/icon.png. Deterministic: every run writes the same bytes. Organised so later art
+## workers can add painters under tools/art/ and register them here.
 ##
 ## Usage:
 ##   tools\godot.cmd --headless --path . --import
@@ -10,6 +11,7 @@ extends SceneTree
 ## Options (after "--"):
 ##   --contact     also write labelled contact sheets into tests/out/ for inspection
 ##   --parts       only bake the ship-part atlases
+##   --interior    only bake the interior tile atlas + character atlas
 ##   --fx          only bake backgrounds / FX / lights / utility textures
 ##   --icons       only bake the icon set + app icon
 ##   (no section flags = bake every section)
@@ -20,6 +22,8 @@ const Fx := preload("res://tools/art/fx_painter.gd")
 const Icons := preload("res://tools/art/icon_painter.gd")
 const Packer := preload("res://tools/art/atlas_packer.gd")
 const Sheets := preload("res://tools/art/contact_sheet.gd")
+const Interior := preload("res://tools/art/interior_painter.gd")
+const Characters := preload("res://tools/art/character_painter.gd")
 
 const GEN_DIR := "res://assets/generated/"
 const ICON_DIR := "res://assets/generated/icons/"
@@ -29,6 +33,7 @@ func _initialize() -> void:
 	var t0: int = Time.get_ticks_msec()
 	var want_contact: bool = false
 	var sel_parts: bool = false
+	var sel_interior: bool = false
 	var sel_fx: bool = false
 	var sel_icons: bool = false
 	for a: String in OS.get_cmdline_user_args():
@@ -36,11 +41,13 @@ func _initialize() -> void:
 			want_contact = true
 		elif a == "--parts":
 			sel_parts = true
+		elif a == "--interior":
+			sel_interior = true
 		elif a == "--fx":
 			sel_fx = true
 		elif a == "--icons":
 			sel_icons = true
-	var do_all: bool = not (sel_parts or sel_fx or sel_icons)
+	var do_all: bool = not (sel_parts or sel_interior or sel_fx or sel_icons)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(GEN_DIR))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(ICON_DIR))
 	if want_contact:
@@ -59,6 +66,12 @@ func _initialize() -> void:
 		if pdata.is_empty():
 			quit(1)
 			return
+	var ndata: Dictionary = {}
+	if do_all or sel_interior:
+		ndata = _bake_interior(_tile_colors())
+		if ndata.is_empty():
+			quit(1)
+			return
 	var fdata: Dictionary = {}
 	if do_all or sel_fx:
 		fdata = _bake_fx()
@@ -67,7 +80,7 @@ func _initialize() -> void:
 		idata = _bake_icons(resources)
 
 	if want_contact:
-		_write_contacts(pdata, fdata, idata)
+		_write_contacts(pdata, ndata, fdata, idata)
 
 	print("bake_art: done in %.0f ms" % float(Time.get_ticks_msec() - t0))
 	quit(0)
@@ -135,6 +148,103 @@ func _bake_parts(parts: Dictionary) -> Dictionary:
 	print("  parts: %d parts (%d with emissive) -> %dx%d atlas" % [ids.size(), glow_count, asize.x, asize.y])
 	return {"ids": ids, "rects": rects, "alb": alb_img, "nrm": nrm_img, "emi": emi_img, "size": asize}
 
+# ------------------------------------------------------------------ interior tiles + characters
+
+## Floor / wall base colours keyed by tile key, read from data/tiles.json (ids 1..23).
+func _tile_colors() -> Dictionary:
+	var out: Dictionary = {}
+	for entry: Variant in _read_json_array("res://data/tiles.json"):
+		if not (entry is Dictionary):
+			continue
+		var def: Dictionary = entry
+		var tkey: String = str(def.get("key", ""))
+		var col: Array = def.get("color", [0.32, 0.35, 0.42])
+		if tkey == "" or col.size() < 3:
+			continue
+		out[tkey] = Color(float(col[0]), float(col[1]), float(col[2]))
+	return out
+
+func _bake_interior(tile_colors: Dictionary) -> Dictionary:
+	# ---- interior tile atlas: 8x8 tiles, 1 px extruded padding
+	var keys: Array[String] = Interior.all_keys()
+	var items: Array = []
+	var glow_flags: Dictionary = {}
+	var glow_count: int = 0
+	for k: String in keys:
+		var base: Color = tile_colors.get(k, Color(0.32, 0.35, 0.42))
+		var cv: PixelCanvas = Interior.paint(k, base)
+		if cv.w != 8 or cv.h != 8:
+			push_error("bake_art: interior tile %s is %dx%d, expected 8x8" % [k, cv.w, cv.h])
+			return {}
+		var has_em: bool = cv.has_emissive()
+		glow_flags[k] = has_em
+		if has_em:
+			glow_count += 1
+		items.append({"key": k, "canvas": cv})
+	var packed: Dictionary = Packer.pack(items, 1, 128, 128, Style.NORMAL_STRENGTH)
+	if not packed["ok"]:
+		push_error("bake_art: interior tiles do not fit into a 128x128 atlas")
+		return {}
+	var asize: Vector2i = packed["size"]
+	var alb_img := Image.create_from_data(asize.x, asize.y, false, Image.FORMAT_RGBA8, packed["albedo"])
+	var nrm_img := Image.create_from_data(asize.x, asize.y, false, Image.FORMAT_RGBA8, packed["normal"])
+	var emi_img := Image.create_from_data(asize.x, asize.y, false, Image.FORMAT_RGBA8, packed["emissive"])
+	_save(alb_img, GEN_DIR + "interior.png")
+	_save(nrm_img, GEN_DIR + "interior_n.png")
+	_save(emi_img, GEN_DIR + "interior_e.png")
+	var rects: Dictionary = packed["rects"]
+	var manifest: Dictionary = {}
+	for k2: String in keys:
+		manifest[k2] = rects[k2]
+	manifest["_meta"] = {
+		"cell": 8,
+		"padding": 1,
+		"size": [asize.x, asize.y],
+		"emissive": glow_flags,
+		"unknown": Interior.UNKNOWN_KEY,
+	}
+	_write_text(GEN_DIR + "interior_atlas.json", JSON.stringify(manifest, "  ") + "\n")
+	print("  interior: %d tiles (%d with emissive) -> %dx%d atlas" % [keys.size(), glow_count, asize.x, asize.y])
+
+	# ---- character atlas: 12x12 people, 3 frames each, 1 px extruded padding
+	var char_items: Array = []
+	for kind: String in Characters.KINDS:
+		for frame in Characters.FRAMES:
+			char_items.append({"key": "%s/%d" % [kind, frame], "canvas": Characters.paint(kind, frame)})
+	var cpacked: Dictionary = Packer.pack(char_items, 1, 128, 128, Style.NORMAL_STRENGTH)
+	if not cpacked["ok"]:
+		push_error("bake_art: character sprites do not fit into a 128x128 atlas")
+		return {}
+	var csize: Vector2i = cpacked["size"]
+	var calb_img := Image.create_from_data(csize.x, csize.y, false, Image.FORMAT_RGBA8, cpacked["albedo"])
+	var cnrm_img := Image.create_from_data(csize.x, csize.y, false, Image.FORMAT_RGBA8, cpacked["normal"])
+	_save(calb_img, GEN_DIR + "characters.png")
+	_save(cnrm_img, GEN_DIR + "characters_n.png")
+	var crects: Dictionary = cpacked["rects"]
+	var cmanifest: Dictionary = {}
+	var crects_by_kind: Dictionary = {}
+	for kind2: String in Characters.KINDS:
+		var arr: Array = []
+		for frame2 in Characters.FRAMES:
+			arr.append(crects["%s/%d" % [kind2, frame2]])
+		cmanifest[kind2] = arr
+		crects_by_kind[kind2] = arr
+	cmanifest["_meta"] = {
+		"cell": 12,
+		"padding": 1,
+		"size": [csize.x, csize.y],
+		"frames": Characters.FRAMES,
+	}
+	_write_text(GEN_DIR + "characters_atlas.json", JSON.stringify(cmanifest, "  ") + "\n")
+	print("  characters: %d kinds x %d frames -> %dx%d atlas" % [Characters.KINDS.size(), Characters.FRAMES, csize.x, csize.y])
+
+	return {
+		"keys": keys, "rects": rects, "size": asize,
+		"alb": alb_img, "nrm": nrm_img, "emi": emi_img, "glow": glow_flags,
+		"kinds": Characters.KINDS, "crects": crects_by_kind, "csize": csize,
+		"calb": calb_img, "cnrm": cnrm_img,
+	}
+
 # ------------------------------------------------------------------ backgrounds, FX, lights, utility
 
 func _bake_fx() -> Dictionary:
@@ -173,23 +283,37 @@ func _bake_icons(resources: Dictionary) -> Dictionary:
 	var icon_names: Array = []
 	var res_entries: Array = []
 	var ui_entries: Array = []
+	var seen: Dictionary = {}
 	for rid: String in resources:
 		var rc: Array = resources[rid].get("color", [1.0, 1.0, 1.0])
 		var col := Color(float(rc[0]), float(rc[1]), float(rc[2]))
 		var cv: PixelCanvas = Icons.paint_resource(rid, col)
 		_save(cv.to_image(), ICON_DIR + "icon_" + rid + ".png")
 		icon_names.append(rid)
+		seen[rid] = true
 		res_entries.append([rid, cv.to_image()])
 	for cat: String in Icons.CATEGORIES:
 		var cv2: PixelCanvas = Icons.paint_category(cat)
 		_save(cv2.to_image(), ICON_DIR + "icon_cat_" + cat + ".png")
 		icon_names.append("cat_" + cat)
+		seen["cat_" + cat] = true
 		ui_entries.append(["cat_" + cat, cv2.to_image()])
 	for uname: String in Icons.UI_NAMES:
 		var cv3: PixelCanvas = Icons.paint_ui(uname)
 		_save(cv3.to_image(), ICON_DIR + "icon_" + uname + ".png")
 		icon_names.append(uname)
+		seen[uname] = true
 		ui_entries.append([uname, cv3.to_image()])
+	# on-foot / boarding glyphs: names already baked above (grenades, breach charge, heart, o2)
+	# are skipped so every icon name appears exactly once.
+	for oname: String in Icons.ONFOOT_NAMES:
+		if seen.has(oname):
+			continue
+		seen[oname] = true
+		var cv4: PixelCanvas = Icons.paint_ui(oname)
+		_save(cv4.to_image(), ICON_DIR + "icon_" + oname + ".png")
+		icon_names.append(oname)
+		ui_entries.append([oname, cv4.to_image()])
 	icon_names.sort()
 	_write_text(GEN_DIR + "icons/icons.json", JSON.stringify({"names": icon_names}, "  ") + "\n")
 	var app_img: Image = Icons.app_icon()
@@ -199,7 +323,7 @@ func _bake_icons(resources: Dictionary) -> Dictionary:
 
 # ------------------------------------------------------------------ contact sheets
 
-func _write_contacts(pdata: Dictionary, fdata: Dictionary, idata: Dictionary) -> void:
+func _write_contacts(pdata: Dictionary, ndata: Dictionary, fdata: Dictionary, idata: Dictionary) -> void:
 	if not pdata.is_empty():
 		var ids: Array = pdata["ids"]
 		var rects: Dictionary = pdata["rects"]
@@ -209,6 +333,14 @@ func _write_contacts(pdata: Dictionary, fdata: Dictionary, idata: Dictionary) ->
 		_save(Sheets.parts_sheet(pdata["alb"], rects, ids, 3, 2, "PARTS ROT 3 - ALBEDO", 1900), CONTACT_DIR + "contact_parts_r3.png")
 		_save(Sheets.parts_sheet(pdata["nrm"], rects, ids, 0, 2, "PARTS ROT 0 - NORMAL MAP (TANGENT SPACE)", 1900), CONTACT_DIR + "contact_parts_normal.png")
 		_save(Sheets.parts_sheet(pdata["emi"], rects, ids, 0, 2, "PARTS ROT 0 - EMISSIVE MAP", 1900), CONTACT_DIR + "contact_parts_emissive.png")
+	if not ndata.is_empty():
+		var keys: Array = ndata["keys"]
+		var irects: Dictionary = ndata["rects"]
+		_save(Sheets.interior_tiles_sheet(ndata["alb"], irects, keys, 5, "INTERIOR TILES (8X8 @5X) - ALBEDO", 8), CONTACT_DIR + "contact_interior_tiles.png")
+		_save(Sheets.interior_tiles_sheet(ndata["nrm"], irects, keys, 5, "INTERIOR TILES - NORMAL MAP", 8), CONTACT_DIR + "contact_interior_tiles_normal.png")
+		_save(Sheets.interior_tiles_sheet(ndata["emi"], irects, keys, 5, "INTERIOR TILES - EMISSIVE MAP", 8), CONTACT_DIR + "contact_interior_tiles_emissive.png")
+		_save(Sheets.character_sheet(ndata["calb"], ndata["crects"], ndata["kinds"], 8, "CHARACTERS (12X12 @8X) - FRAMES 0 IDLE / 1 / 2 WALK"), CONTACT_DIR + "contact_characters.png")
+		_save(Sheets.character_sheet(ndata["cnrm"], ndata["crects"], ndata["kinds"], 6, "CHARACTERS - NORMAL MAP (@6X)"), CONTACT_DIR + "contact_characters_normal.png")
 	if not fdata.is_empty():
 		var tex: Dictionary = fdata["tex"]
 		var flow: Array = []
@@ -246,6 +378,14 @@ func _read_json(path: String) -> Dictionary:
 		push_error("bake_art: cannot parse " + path)
 		return {}
 	return parsed
+
+func _read_json_array(path: String) -> Array:
+	var txt: String = FileAccess.get_file_as_string(path)
+	var parsed: Variant = JSON.parse_string(txt)
+	if parsed is Array:
+		return parsed as Array
+	push_error("bake_art: cannot parse " + path)
+	return []
 
 func _save(img: Image, path: String) -> void:
 	var abs_path: String = ProjectSettings.globalize_path(path)
