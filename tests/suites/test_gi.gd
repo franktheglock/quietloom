@@ -41,7 +41,7 @@ func _test_api_without_tree(t: TestCtx) -> void:
 
 	# property clamping and off state without a tree
 	gi.quality = 99
-	t.eq(gi.quality, 2, "quality clamps to 2")
+	t.eq(gi.quality, 4, "quality clamps to QUALITY_MAX (4 = software path-traced)")
 	gi.quality = -5
 	t.eq(gi.quality, 0, "quality clamps to 0")
 	gi.enabled = false

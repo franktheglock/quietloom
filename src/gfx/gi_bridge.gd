@@ -155,7 +155,8 @@ func setup(gi_node: GI, vp: SubViewport, cam: Camera2D) -> void:
 func sync_gi_settings() -> void:
 	if gi == null or not is_instance_valid(gi):
 		return
-	var want_q: int = gi_quality_for(str(Settings.get_value("gfx_preset")), bool(Settings.get_value("gi")))
+	var want_q: int = gi_quality_for(str(Settings.get_value("gfx_preset")), bool(Settings.get_value("gi")),
+		bool(Settings.get_value("ray_tracing")), bool(Settings.get_value("path_tracing")))
 	if Settings.has_method("get_perf_tier"):
 		_perf_tier = int(Settings.get_perf_tier())
 	want_q = GI.perf_adjusted_quality(want_q, _perf_tier)
@@ -165,10 +166,14 @@ func sync_gi_settings() -> void:
 	if gi.quality != want_q:
 		gi.quality = want_q
 
-## Quality level for a preset + "gi" toggle pair.
-static func gi_quality_for(preset: String, gi_on: bool) -> int:
+## Quality level for a preset + "gi" toggle pair (plus optional software ray/path tracing modes).
+static func gi_quality_for(preset: String, gi_on: bool, ray_tracing: bool = false, path_tracing: bool = false) -> int:
 	if not gi_on:
 		return GI.QUALITY_OFF
+	if path_tracing:
+		return GI.QUALITY_PATH
+	if ray_tracing:
+		return GI.QUALITY_RT
 	match preset:
 		"High", "Ultra":
 			return GI.QUALITY_HIGH

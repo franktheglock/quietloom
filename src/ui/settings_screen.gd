@@ -11,6 +11,15 @@ const GFX_KEYS: Array[String] = ["gi", "shadows", "glow", "debris"]
 const PRESET_ORDER: Array[String] = ["Low", "Medium", "High", "Ultra", "Custom"]
 const WINDOW_ORDER: Array[String] = ["windowed", "maximized", "fullscreen", "exclusive"]
 const FPS_OPTIONS: Array[int] = [0, 30, 60, 120, 144, 240]
+const UPSCALER_ORDER: Array[String] = ["off", "fsr1", "fsr22", "fsr3", "fsr4", "dlss"]
+const UPSCALER_LABELS: Array[String] = [
+	"Off (native / bilinear)",
+	"FSR 1.0 (spatial EASU + RCAS)",
+	"FSR 2.2 — unavailable in 2D",
+	"FSR 3 — unavailable in 2D",
+	"FSR 4 — unavailable in 2D",
+	"DLSS — unavailable (NVIDIA NGX)",
+]
 
 var pause_world: bool = true
 var _args: Dictionary = {}
@@ -21,6 +30,10 @@ var _rebind_btn: Button = null
 var _preset_opt: OptionButton = null
 var _window_opt: OptionButton = null
 var _fps_opt: OptionButton = null
+var _upscaler_opt: OptionButton = null
+var _render_api_opt: OptionButton = null
+var _api_status_lbl: Label = null
+var _restart_api_btn: Button = null
 var _vsync_chk: CheckBox = null
 var _toggles: Dictionary = {}      # key -> CheckBox
 var _sliders: Dictionary = {}      # key -> HSlider
@@ -246,6 +259,13 @@ func _row(label_text: String, control: Control, hint: String = "") -> HBoxContai
 		row.add_child(h)
 	return row
 
+func _note_label(text: String) -> Label:
+	var l := UiTheme.make_label(text, 12, UiTheme.TEXT_FAINT)
+	l.name = "Note"
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return l
+
 func _make_check(key: String) -> CheckBox:
 	var cb := CheckBox.new()
 	cb.name = "Check_" + key
@@ -312,6 +332,27 @@ func _build_graphics() -> Control:
 		v.add_child(_row(str(gfx_names.get(key, key.capitalize())), _make_check(key), "Lighting/effects quality"))
 	v.add_child(_slider_row("Particles", "particles", 0.0, 1.0))
 	v.add_child(_slider_row("Resolution scale", "res_scale", 0.5, 1.0))
+
+	v.add_child(_section_title("UPSCALING", "FSR 1.0 is a real 2D spatial upscaler; pair it with Resolution scale below 100%"))
+	_upscaler_opt = OptionButton.new()
+	_upscaler_opt.name = "UpscalerOption"
+	_upscaler_opt.focus_mode = Control.FOCUS_ALL
+	_upscaler_opt.add_theme_font_size_override("font_size", 17)
+	for ui: int in UPSCALER_LABELS.size():
+		_upscaler_opt.add_item(UPSCALER_LABELS[ui])
+		if ui >= 2:
+			_upscaler_opt.set_item_disabled(ui, true)
+	_upscaler_opt.item_selected.connect(_on_upscaler_selected)
+	v.add_child(_row("Upscaler", _upscaler_opt, "AMD FidelityFX FSR 1.0 (EASU + RCAS), 2D canvas pass"))
+	v.add_child(_note_label("FSR 2.2 / FSR 3 / FSR 4 and NVIDIA DLSS need temporal motion vectors, frame generation or the proprietary NVIDIA NGX SDK, which Godot 4.8's 2D renderer does not expose — listed above for visibility but unavailable. FSR 1.0 runs as a custom 2D shader on Vulkan, DirectX 12 and OpenGL."))
+
+	v.add_child(_section_title("RAY TRACING", "Software 2D light transport via radiance cascades"))
+	_toggles["ray_tracing"] = _make_check("ray_tracing")
+	v.add_child(_row("Ray tracing", _toggles["ray_tracing"], "High-density 2D ray-traced GI: 7 cascades, finer probes (overrides preset GI quality)"))
+	_toggles["path_tracing"] = _make_check("path_tracing")
+	v.add_child(_row("Path tracing", _toggles["path_tracing"], "Experimental highest-density 2D light transport (slowest; requires strong GPU)"))
+	v.add_child(_note_label("Ray tracing / path tracing run as high-quality software 2D radiance cascades. Hardware GPU ray tracing and path tracing (DXR / Vulkan RT) are not part of Godot's 2D canvas renderer."))
+
 	_toggles["auto_perf"] = _make_check("auto_perf")
 	v.add_child(_row("Adaptive performance", _toggles["auto_perf"], "Automatically sheds GI/glow/FX lights if frame time stays high"))
 	_toggles["show_perf_overlay"] = _make_check("show_perf_overlay")
@@ -357,6 +398,27 @@ func _build_graphics() -> Control:
 		_status.text = "FPS cap: %s" % ("Uncapped" if cap == 0 else str(cap))
 	)
 	v.add_child(_row("FPS cap", _fps_opt, "Display refresh stays VSync'd"))
+
+	v.add_child(_section_title("RENDERING BACKEND", "Switch API by relaunching the game (Windows)"))
+	_render_api_opt = OptionButton.new()
+	_render_api_opt.name = "RenderApiOption"
+	_render_api_opt.focus_mode = Control.FOCUS_ALL
+	_render_api_opt.add_theme_font_size_override("font_size", 17)
+	for api_i: int in Settings.RENDER_API_ORDER.size():
+		var api_id := Settings.RENDER_API_ORDER[api_i]
+		_render_api_opt.add_item(Settings.render_api_label(api_id))
+		if not Settings.render_api_available(api_id):
+			_render_api_opt.set_item_disabled(api_i, true)
+	_render_api_opt.item_selected.connect(_on_render_api_selected)
+	v.add_child(_row("Graphics API", _render_api_opt, "Vulkan Forward+ | DirectX 12 Forward+ | OpenGL Compatibility"))
+	_api_status_lbl = UiTheme.make_label("", 13, UiTheme.TEXT_DIM)
+	_api_status_lbl.name = "ActiveApiLabel"
+	v.add_child(_api_status_lbl)
+	_restart_api_btn = UiTheme.make_button("Restart & Apply")
+	_restart_api_btn.name = "RestartRenderApiButton"
+	_restart_api_btn.pressed.connect(_restart_for_render_api)
+	v.add_child(_row("Switch backend", _restart_api_btn, "Relaunches QUIETLOOM with the selected rendering API"))
+	v.add_child(_note_label("Vulkan is the default Forward+ backend; DirectX 12 uses the same Forward+ renderer through Godot's D3D12 driver; OpenGL Compatibility is a fallback for older drivers. Changing backend requires restarting the process, so this relaunches the game with the same arguments."))
 
 	v.add_child(_section_title("INTERFACE", "Applies to screens opened after the change"))
 	_toggles["crt_effects"] = _make_check("crt_effects")
@@ -482,6 +544,17 @@ func _refresh_values() -> void:
 	if _fps_opt != null:
 		var fi := FPS_OPTIONS.find(int(Settings.get_value("fps_cap")))
 		_fps_opt.selected = fi if fi >= 0 else 0
+	if _upscaler_opt != null:
+		var ui := UPSCALER_ORDER.find(str(Settings.get_value("upscaler")))
+		_upscaler_opt.selected = ui if ui >= 0 else 0
+	if _render_api_opt != null:
+		var ri := Settings.RENDER_API_ORDER.find(str(Settings.get_value("render_api")))
+		_render_api_opt.selected = ri if ri >= 0 else 0
+	if _api_status_lbl != null:
+		_api_status_lbl.text = "Active now: %s" % Settings.render_api_label(Settings.current_render_api())
+	if _restart_api_btn != null:
+		var sel_api := str(Settings.get_value("render_api"))
+		_restart_api_btn.disabled = sel_api == Settings.current_render_api() or not Settings.render_api_available(sel_api)
 
 func _update_value_label(key: String) -> void:
 	if not _value_labels.has(key):
@@ -498,12 +571,70 @@ func _update_value_label(key: String) -> void:
 		l.text = "%.2f" % v
 
 func _on_toggle(key: String, on: bool) -> void:
+	if key == "ray_tracing" or key == "path_tracing":
+		if on:
+			var other := "path_tracing" if key == "ray_tracing" else "ray_tracing"
+			Settings.set_value(other, false, false)
+			Settings.set_value("gi", true, false)
+		Settings.set_value(key, on, false)
+		Settings.set_value("gfx_preset", "Custom", false)
+		Settings.apply()
+		Settings.save_settings()
+		_refresh_values()
+		_status.text = "%s: %s" % ["Ray tracing" if key == "ray_tracing" else "Path tracing", "On (software 2D GI)" if on else "Off"]
+		return
+	if key == "gi" and not on:
+		Settings.set_value("ray_tracing", false, false)
+		Settings.set_value("path_tracing", false, false)
 	Settings.set_value(key, on)
 	if GFX_KEYS.has(key):
 		Settings.set_value("gfx_preset", "Custom", false)
 		Settings.save_settings()
 		_refresh_values()
 	_status.text = "%s: %s" % [key.capitalize(), "On" if on else "Off"]
+
+func _on_upscaler_selected(idx: int) -> void:
+	if idx < 0 or idx >= 2:
+		_refresh_values()
+		return
+	var val := UPSCALER_ORDER[idx]
+	Settings.set_value("upscaler", val)
+	_refresh_values()
+	if _status != null:
+		if val == "off":
+			_status.text = "Upscaler: Off"
+		else:
+			_status.text = "Upscaler: FSR 1.0 (EASU + RCAS) — lower Resolution scale below 100% to see spatial upscaling."
+
+func _on_render_api_selected(idx: int) -> void:
+	if idx < 0 or idx >= Settings.RENDER_API_ORDER.size():
+		return
+	var api := Settings.RENDER_API_ORDER[idx]
+	if not Settings.render_api_available(api):
+		_refresh_values()
+		if _status != null:
+			_status.text = "%s is not available on this platform." % Settings.render_api_label(api)
+		return
+	Settings.set_value("render_api", api)
+	_refresh_values()
+	if _status != null:
+		if api == Settings.current_render_api():
+			_status.text = "Active rendering backend: %s." % Settings.render_api_label(api)
+		else:
+			_status.text = "Backend set to %s — press Restart & Apply to switch now." % Settings.render_api_label(api)
+
+func _restart_for_render_api() -> void:
+	var api := str(Settings.get_value("render_api"))
+	if api == Settings.current_render_api():
+		if _status != null:
+			_status.text = "Already running on %s." % Settings.render_api_label(api)
+		return
+	if Settings.relaunch_with_render_api(api, true):
+		if _status != null:
+			_status.text = "Restarting with %s..." % Settings.render_api_label(api)
+	else:
+		if _status != null:
+			_status.text = "Cannot relaunch here; close and relaunch the game to apply %s." % Settings.render_api_label(api)
 
 func _on_slider(key: String, value: float) -> void:
 	Settings.set_value(key, clampf(value, 0.0, 10.0))

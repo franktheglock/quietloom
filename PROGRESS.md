@@ -97,3 +97,10 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 ## Merge PR #2 — Frank's CRT terminal UI redesign
 - Merged franktheglock PR #2 aa72d07 (merge 0d80aa2): CRT shaders + VT323 font, amber-phosphor terminal menus/modals/title feed, restyled 18 UI screens, CRTs/reduce-motion settings, vector-icon HUD, folded terminal toasts, amber radar, key-cap prompts.
 - Verified windowed Vulkan Forward+: title/settings/start captures (tests/reports/crt_menu.png, crt_settings.png, crt_start.png); full suite 48 suites / 17,421 checks / 0 failed.
+
+
+## Rendering options pass — backend selection, software RT/path GI, FSR 1.0
+- Settings/SettingsScreen: new Upscaling, Ray tracing/Path tracing and Rendering backend sections; render_api vulkan/d3d12/opengl3 with Restart & Apply relaunch + auto-apply; upscaler off/fsr1 with disabled FSR 2.2/3/4/DLSS entries.
+- GI: QUALITY_RT (3) and QUALITY_PATH (4) 7-level high-density cascades wired through GI + GIBridge settings mapping.
+- Main: FSR1 2D shader (EASU+RCAS) attached to world display when upscaler=fsr1, works with res_scale < 1. Verified Vulkan + D3D12 windowed screenshots/tests.
+- New test suite test_rendering_options (69 checks); full suite 49 suites / 17,490 checks / 0 failed.

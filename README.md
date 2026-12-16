@@ -134,6 +134,42 @@ Merged `franktheglock/quietloom` PR #1 (commit `9f223f7`) on top of the redesign
   (`view_25d`), weather/hazard fairness and guided takeoff changes; full suite after merge:
   **48 suites, 17,421 checks, 0 failed** (includes new `test_benchmark`, 24 checks).
 
+### Rendering options pass: rendering backend, ray/path-traced 2D GI, FSR 1.0 and upscaler settings
+
+Added under Settings → Graphics (all persisted in `Settings`):
+
+- **Rendering backend — Vulkan / DirectX 12 / OpenGL:** dropdown lists *Vulkan (Forward+)*
+  (default), *DirectX 12 (Forward+)* (Windows; same Forward+ renderer through Godot's D3D12
+  driver) and *OpenGL (Compatibility)* fallback. Selecting a backend saves `Settings.render_api`
+  and **Restart & Apply** relaunches the game with `--rendering-driver` / `--rendering-method`
+  while preserving project path and user arguments (`Settings.build_relaunch_args` /
+  `ensure_project_path_args`). The selected backend is also applied automatically on the next
+  launch if it differs from the running driver. Verified windowed: Vulkan 1.4 Forward+ and
+  Direct3D 12 12_0 Forward+ on Radeon RX 9070 XT (both run the FSR shader and RT GI fine).
+- **Ray tracing / Path tracing (software 2D light transport):** new toggles `ray_tracing` and
+  `path_tracing` drive new GI quality tiers `GI.QUALITY_RT` (7 cascade levels, 3 px probe base,
+  denser ray intervals/distance field) and `GI.QUALITY_PATH` (7 levels, 2.5 px probe base,
+  higher distance-field resolution) in the radiance-cascade GI. They enable GI automatically,
+  are mutually exclusive, and override preset GI quality. **Honest scope:** Godot 4.8's 2D
+  canvas renderer has no hardware GPU ray tracing / path tracing (DXR / Vulkan RT) pipeline, so
+  these run as high-density software 2D ray-marched global illumination, not 3D path tracing.
+- **FSR 1.0 2D spatial upscaler:** `Settings.upscaler = "fsr1"` attaches a custom
+  `src/gfx/shaders/fsr1_2d.gdshader` canvas pass to the world display implementing AMD
+  FidelityFX FSR 1 (EASU 12-tap edge-adaptive spatial upsampling + RCAS contrast-adaptive
+  sharpening, MIT-licensed algorithm ported to a single Godot 2D shader; HUD stays crisp).
+  Pair with the existing Resolution scale slider below 100% for real reconstruction from a
+  lower internal resolution. Verified at 0.75× on Vulkan and D3D12 via the built-in screenshot
+  harness (`tests/reports/render_fsr_rt.png`).
+- **FSR 2.2 / FSR 3 / FSR 4 / NVIDIA DLSS:** listed in the Upscaler dropdown as **unavailable**
+  (disabled entries) with an explanatory note. FSR 2.2/3/4 need temporal motion vectors/frame
+  generation and FSR 4/DLSS need proprietary SDK/NGX integration that Godot 4.8's 2D renderer
+  does not expose; no fake toggles were wired for them.
+- **Tests:** new `tests/suites/test_rendering_options.gd` (69 checks) covers defaults, labels,
+  API availability, relaunch argument building/project-path injection, SettingsScreen controls
+  (including disabled entries and mutual exclusion), GI quality mapping/rebuilds at RT/PATH, and
+  FSR shader material attach/detach. Full suite: **49 suites, 17,490 checks, 0 failed**.
+  Screenshots: `tests/reports/render_settings.png`, `tests/reports/render_fsr_rt.png`.
+
 ### Friend PR #2 merged: CRT terminal UI redesign (amber phosphor menus, CRT backdrops, icon HUD)
 
 Merged `franktheglock/quietloom` PR #2 (commit `aa72d07`) on top of the Nimbatus-style ship pass 3:

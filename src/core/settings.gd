@@ -28,6 +28,10 @@ const DEFAULTS := {
 	"show_perf_overlay": false, # live FPS / frame-time monitor overlay (F3 toggles)
 	"crt_effects": true,        # amber CRT tube behind menus / modal screens + UI scanlines
 	"reduce_motion": false,     # no CRT roll/flicker, backdrop drift or typing/boot animations
+	"ray_tracing": false,       # high-density software 2D ray-traced GI (radiance cascades)
+	"path_tracing": false,      # highest-density 2D light-transport mode (experimental, slow)
+	"upscaler": "off",          # off | fsr1 (2D spatial EASU+RCAS); FSR 2.2/3/4 & DLSS are not exposed by Godot 2D
+	"render_api": "vulkan",     # vulkan | d3d12 | opengl3 (Windows; applied on next launch/restart)
 	"keybinds": {},             # action -> {key: int} or {mouse: int}; see Keys
 }
 
@@ -65,6 +69,141 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_settings()
 	apply()
+	call_deferred("_auto_apply_render_api")
+
+# --- rendering backend selection (applied across a restart) ---------------------------------
+
+const RENDER_API_ORDER: Array[String] = ["vulkan", "d3d12", "opengl3"]
+
+## Active Godot rendering backend for this process: "vulkan", "d3d12" or "opengl3".
+func current_render_api() -> String:
+	var drv := ""
+	if RenderingServer.has_method("get_current_rendering_driver_name"):
+		drv = str(RenderingServer.get_current_rendering_driver_name()).to_lower()
+	if drv == "d3d12":
+		return "d3d12"
+	if drv == "opengl3" or drv.begins_with("opengl3"):
+		return "opengl3"
+	return "vulkan"
+
+static func render_api_label(api: String) -> String:
+	match api:
+		"d3d12":
+			return "DirectX 12 (Forward+)"
+		"opengl3":
+			return "OpenGL (Compatibility)"
+		_:
+			return "Vulkan (Forward+)"
+
+## True when this OS/build can launch with the requested rendering backend.
+static func render_api_available(api: String) -> bool:
+	if not RENDER_API_ORDER.has(api):
+		return false
+	if api == "d3d12" and OS.get_name() != "Windows":
+		return false
+	return true
+
+## Pure helper (tested headless): builds the engine + user argument list for relaunching this
+## process with another rendering backend, preserving the project path, scene and user args.
+static func build_relaunch_args(api: String, engine_args: PackedStringArray, user_args: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	var drv := "vulkan"
+	var method := "forward_plus"
+	match api:
+		"d3d12":
+			drv = "d3d12"
+			method = "forward_plus"
+		"opengl3":
+			drv = "opengl3"
+			method = "gl_compatibility"
+	# Put the rendering flags first so Godot parses them before the scene path.
+	out.append("--rendering-driver")
+	out.append(drv)
+	out.append("--rendering-method")
+	out.append(method)
+	var i := 0
+	while i < engine_args.size():
+		var a := engine_args[i]
+		if a == "--":
+			break
+		if a == "--rendering-driver" or a == "--rendering-method":
+			i += 2
+			continue
+		if a.begins_with("--rendering-driver=") or a.begins_with("--rendering-method=") or a == "--render-api-applied":
+			i += 1
+			continue
+		out.append(a)
+		i += 1
+	out.append("--")
+	for ua: String in user_args:
+		if ua == "--render-api-applied":
+			continue
+		out.append(ua)
+	out.append("--render-api-applied")
+	return out
+
+func _cmdline_has_render_override() -> bool:
+	for a: String in OS.get_cmdline_args():
+		if a == "--rendering-driver" or a == "--rendering-method" or a.begins_with("--rendering-driver=") or a.begins_with("--rendering-method="):
+			return true
+	return false
+
+## When running from a project (editor binary) OS.get_cmdline_args() can omit `--path`; make
+## sure the relaunched process still finds project.godot. Exported games need no path.
+static func ensure_project_path_args(engine_args: PackedStringArray, is_editor: bool, project_dir: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	if not is_editor:
+		out.append_array(engine_args)
+		return out
+	var has_path := false
+	for a: String in engine_args:
+		if a == "--path" or a.begins_with("--path="):
+			has_path = true
+			break
+	if has_path:
+		out.append_array(engine_args)
+		return out
+	var dir := project_dir.trim_suffix("/").trim_suffix("\\")
+	if dir != "":
+		out.append("--path")
+		out.append(dir)
+	out.append_array(engine_args)
+	return out
+
+## Relaunches the game with another rendering backend. Returns false in headless/tests or if
+## spawning fails. The current process quits once the replacement starts.
+func relaunch_with_render_api(api: String, force: bool = true) -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
+	if not render_api_available(api):
+		return false
+	if not force and api == current_render_api():
+		return false
+	var eng_args := ensure_project_path_args(OS.get_cmdline_args(), OS.has_feature("editor"), ProjectSettings.globalize_path("res://"))
+	var args := build_relaunch_args(api, eng_args, OS.get_cmdline_user_args())
+	var pid := OS.create_process(OS.get_executable_path(), args)
+	if pid <= 0:
+		return false
+	call_deferred("_quit_for_render_api_relaunch")
+	return true
+
+func _quit_for_render_api_relaunch() -> void:
+	if is_inside_tree():
+		get_tree().quit()
+
+func _auto_apply_render_api() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if OS.get_cmdline_user_args().has("--render-api-applied"):
+		return
+	if _cmdline_has_render_override():
+		return
+	var want := str(get_value("render_api"))
+	if want == "" or want == "auto" or not render_api_available(want):
+		return
+	if want == current_render_api():
+		return
+	relaunch_with_render_api(want, true)
 
 func _process(delta: float) -> void:
 	# The watchdog runs only in a real windowed game: headless tests run with fixed frame steps

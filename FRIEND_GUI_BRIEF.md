@@ -65,6 +65,11 @@ Godot 4.8 portable wrapper: `tools\godot.cmd`. After adding new `class_name` scr
   keep those hooks and the existing `view_25d` / `show_perf_overlay` / benchmark paths when
   iterating on the GUI. Reference captures: `tests/reports/crt_menu.png`, `crt_settings.png`,
   `crt_start.png`.
+- **Rendering options (latest):** Settings → Graphics gained *Upscaling* (FSR 1.0 real 2D
+  EASU+RCAS spatial upscaler; FSR 2.2/3/4 + DLSS listed disabled as unavailable in Godot 2D),
+  *Ray tracing* / *Path tracing* toggles (software 2D radiance-cascade GI tiers, not hardware
+  RT), and a *Rendering backend* section (Vulkan / DirectX 12 / OpenGL with Restart & Apply).
+  Keep the scrollable Graphics layout and those controls intact when restyling.
 - **Nimbatus-style ship pass (latest):** part art palette/material rewrite + 2px ink outlines,
   merged-hull ink silhouette/shadow/extrusion (`ShipSilhouette`, `VesselHull`, builder canvas),
   redesigned 14×9 "Kestrel" Pathfinder and 16×10 plus-shaped Meridian Station orbital hub,

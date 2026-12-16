@@ -25,6 +25,11 @@ const SHADER_DIR := "res://src/gfx/shaders/"
 const QUALITY_OFF := 0
 const QUALITY_LOW := 1
 const QUALITY_HIGH := 2
+## Software 2D ray-traced / path-traced lighting modes (radiance cascades with finer probes,
+## more cascade levels and denser angular sampling).
+const QUALITY_RT := 3
+const QUALITY_PATH := 4
+const QUALITY_MAX := 4
 
 ## base: level-0 probe spacing in view pixels; levels: number of cascades;
 ## r0: length of the level-0 ray interval in view pixels (doubles each level);
@@ -32,6 +37,8 @@ const QUALITY_HIGH := 2
 const QUALITY_CFG := {
 	QUALITY_LOW: {"base": 8.0, "levels": 4, "r0": 32.0, "df_scale": 0.125, "hit_frac": 1.1, "min_frac": 0.4},
 	QUALITY_HIGH: {"base": 4.0, "levels": 6, "r0": 16.0, "df_scale": 0.25, "hit_frac": 0.9, "min_frac": 0.35},
+	QUALITY_RT: {"base": 3.0, "levels": 7, "r0": 12.0, "df_scale": 0.25, "hit_frac": 0.85, "min_frac": 0.3},
+	QUALITY_PATH: {"base": 2.5, "levels": 7, "r0": 10.0, "df_scale": 0.375, "hit_frac": 0.8, "min_frac": 0.28},
 }
 const N0 := 8                 # angular bins at level 0 (doubles every level)
 const OCCL_SCALE := 0.25      # occluder / emitter map resolution relative to the world viewport
@@ -47,10 +54,10 @@ var enabled: bool = true:
 			return
 		enabled = v
 		_on_props_changed()
-## 0 = off, 1 = low, 2 = high.
+## 0 = off, 1 = low, 2 = high, 3 = software ray-traced, 4 = software path-traced.
 var quality: int = QUALITY_HIGH:
 	set(v):
-		var q: int = clampi(v, QUALITY_OFF, QUALITY_HIGH)
+		var q: int = clampi(v, QUALITY_OFF, QUALITY_MAX)
 		if quality == q:
 			return
 		quality = q
@@ -316,14 +323,19 @@ func _sync_settings(_data: Dictionary = {}) -> void:
 		return
 	var mapped: int = QUALITY_OFF
 	if bool(settings.get_value("gi")):
-		var preset: String = str(settings.get_value("gfx_preset"))
-		match preset:
-			"Ultra":
-				mapped = QUALITY_HIGH
-			"Low", "Medium", "High", "Custom":
-				mapped = QUALITY_LOW
-			_:
-				mapped = QUALITY_LOW
+		if bool(settings.get_value("path_tracing")):
+			mapped = QUALITY_PATH
+		elif bool(settings.get_value("ray_tracing")):
+			mapped = QUALITY_RT
+		else:
+			var preset: String = str(settings.get_value("gfx_preset"))
+			match preset:
+				"Ultra":
+					mapped = QUALITY_HIGH
+				"Low", "Medium", "High", "Custom":
+					mapped = QUALITY_LOW
+				_:
+					mapped = QUALITY_LOW
 	var tier: int = int(settings.get_perf_tier()) if settings.has_method("get_perf_tier") else 0
 	var want_q: int = perf_adjusted_quality(mapped, tier)
 	enabled = want_q != QUALITY_OFF

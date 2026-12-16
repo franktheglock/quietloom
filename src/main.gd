@@ -42,6 +42,8 @@ const TEST_RUNNER_SCENE := "res://tests/run.tscn"
 
 var world_viewport: SubViewport
 var world_tex: TextureRect
+var _upscale_mat: ShaderMaterial = null
+var _fsr_shader: Shader = null
 var hud_layer: CanvasLayer
 var ui_layer: CanvasLayer
 var arena_variant: String = DEFAULT_ARENA
@@ -253,6 +255,10 @@ func _build() -> void:
 	world_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 	world_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(world_tex)
+	_fsr_shader = load("res://src/gfx/shaders/fsr1_2d.gdshader") as Shader
+	if _fsr_shader != null:
+		_upscale_mat = ShaderMaterial.new()
+		_upscale_mat.shader = _fsr_shader
 
 	hud_layer = CanvasLayer.new()
 	hud_layer.name = "HUD"
@@ -1329,6 +1335,26 @@ func _parse_system_arg() -> int:
 func _apply_settings(_data: Dictionary = {}) -> void:
 	_apply_resolution()
 
+## Enables/disables the 2D FSR 1.0 spatial upscaler (EASU+RCAS) on the world display. Works with
+## the Resolution scale slider: render the world below 100% and let FSR reconstruct to window res.
+func _apply_upscaler() -> void:
+	if world_tex == null:
+		return
+	var mode := str(Settings.get_value("upscaler"))
+	if mode == "fsr1" and _upscale_mat != null:
+		if world_tex.material != _upscale_mat:
+			world_tex.material = _upscale_mat
+		var src_v: Vector2 = Vector2(world_viewport.size)
+		var dst_v: Vector2 = Vector2(get_window().size)
+		if src_v.x < 8.0 or src_v.y < 8.0:
+			src_v = dst_v
+		_upscale_mat.set_shader_parameter("src_tex", world_viewport.get_texture())
+		_upscale_mat.set_shader_parameter("src_size", src_v)
+		_upscale_mat.set_shader_parameter("dst_size", dst_v)
+		_upscale_mat.set_shader_parameter("sharpness", 0.2)
+	elif world_tex.material != null:
+		world_tex.material = null
+
 func _apply_resolution() -> void:
 	var win := get_window()
 	var scale := clampf(float(Settings.get_value("res_scale")), 0.25, 1.0)
@@ -1338,3 +1364,4 @@ func _apply_resolution() -> void:
 	var want := Vector2i(maxi(64, roundi(px.x * scale)), maxi(64, roundi(px.y * scale)))
 	if world_viewport.size != want:
 		world_viewport.size = want
+	_apply_upscaler()
