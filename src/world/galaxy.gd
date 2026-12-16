@@ -270,7 +270,127 @@ func _layout_positions(rng: RandomNumberGenerator) -> Array[Vector2]:
 		final.append(Vector2(cos(ang2), sin(ang2)) * rng.randf_range(30.0, DISC_RADIUS - 2.0))
 	while final.size() > SYSTEM_COUNT:
 		final.pop_back()
+	# Guarantee warp connectivity from home: every isolated island / outlier is translated as
+	# a rigid group to within one starter-drive hop of the main component (inside the disc).
+	for _repair_pass in 6:
+		if _connect_components(final, rng):
+			break
 	return final
+
+## One union-find pass over `positions` (link distance 24 ly, comfortably inside the starter
+## 28 ly warp range). Every component not containing system 0 is translated as a rigid group so
+## its nearest system sits 11..19 ly from the nearest main-component system; internal links are
+## preserved. Returns true once only one component remains.
+func _connect_components(positions: Array[Vector2], rng: RandomNumberGenerator) -> bool:
+	var n := positions.size()
+	if n <= 1:
+		return true
+	var link_range := 24.0
+	var parent: Array[int] = []
+	parent.resize(n)
+	for i in n:
+		parent[i] = i
+	var grid: Dictionary = {}
+	for i in n:
+		var p := positions[i]
+		var key := Vector2i(floori(p.x / link_range), floori(p.y / link_range))
+		if not grid.has(key):
+			grid[key] = []
+		(grid[key] as Array).append(i)
+	for i in n:
+		var p2 := positions[i]
+		var cx := floori(p2.x / link_range)
+		var cy := floori(p2.y / link_range)
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var bucket_v: Variant = grid.get(Vector2i(cx + dx, cy + dy), null)
+				if bucket_v == null:
+					continue
+				for j_v: Variant in (bucket_v as Array):
+					var j: int = int(j_v)
+					if j <= i:
+						continue
+					if p2.distance_to(positions[j]) <= link_range:
+						_uf_union(parent, i, j)
+	var comps: Dictionary = {}
+	for i in n:
+		var r := _uf_find(parent, i)
+		if not comps.has(r):
+			comps[r] = []
+		(comps[r] as Array).append(i)
+	if comps.size() <= 1:
+		return true
+	var main_root := _uf_find(parent, 0)
+	var main_list: Array = comps[main_root]
+	for root_v: Variant in comps.keys():
+		if int(root_v) == main_root:
+			continue
+		var comp: Array = comps[root_v]
+		var best_d := INF
+		var best_a := -1
+		var best_b := -1
+		for ai_v: Variant in comp:
+			var ai: int = int(ai_v)
+			for bi_v: Variant in main_list:
+				var bi: int = int(bi_v)
+				var dd: float = positions[ai].distance_squared_to(positions[bi])
+				if dd < best_d:
+					best_d = dd
+					best_a = ai
+					best_b = bi
+		if best_a < 0:
+			continue
+		var apos := positions[best_a]
+		var bpos := positions[best_b]
+		var dir := apos - bpos
+		if dir.length_squared() < 0.0001:
+			dir = Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU))
+		dir = dir.normalized()
+		var d := rng.randf_range(link_range * 0.45, link_range * 0.8)
+		var delta := (bpos + dir * d) - apos
+		var fits := true
+		for ai2_v: Variant in comp:
+			var ai2: int = int(ai2_v)
+			if (positions[ai2] + delta).length() > DISC_RADIUS - 0.5:
+				fits = false
+				break
+		if not fits:
+			for ang_off: float in [PI, PI * 0.5, -PI * 0.5, PI * 0.25, -PI * 0.25]:
+				var delta2 := (bpos + dir.rotated(ang_off) * d) - apos
+				var fits2 := true
+				for ai3_v: Variant in comp:
+					var ai3: int = int(ai3_v)
+					if (positions[ai3] + delta2).length() > DISC_RADIUS - 0.5:
+						fits2 = false
+						break
+				if fits2:
+					delta = delta2
+					fits = true
+					break
+		for ai5_v: Variant in comp:
+			var ai5: int = int(ai5_v)
+			var np := positions[ai5] + delta
+			if np.length() > DISC_RADIUS - 0.5:
+				np = np.normalized() * (DISC_RADIUS - 0.5)
+			positions[ai5] = np
+		main_list.append_array(comp)
+	return false
+
+static func _uf_find(parent: Array[int], i: int) -> int:
+	var r := i
+	while parent[r] != r:
+		r = parent[r]
+	while parent[i] != r:
+		var nxt := parent[i]
+		parent[i] = r
+		i = nxt
+	return r
+
+static func _uf_union(parent: Array[int], a: int, b: int) -> void:
+	var ra := _uf_find(parent, a)
+	var rb := _uf_find(parent, b)
+	if ra != rb:
+		parent[rb] = ra
 
 # --- per-system field rules ------------------------------------------------------------------
 
@@ -506,6 +626,7 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 	var romans: Array = n_tab.get("roman", ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"])
 	var moon_letters: Array = n_tab.get("moon_letters", ["a", "b", "c", "d"])
 	var lum := float(STAR_LUMINOSITY.get(star_type, 1.0))
+	var star_corona := 2400.0 * float(STAR_RADII.get(star_type, 1.0)) * 3.0
 
 	# --- planets ---
 	var planet_count := int(sys.get("planet_count", 0))
@@ -514,21 +635,32 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 	var gap := rng.randf_range(22000.0, 34000.0)
 	var planets: Array = []
 	var planets_with_moons := 0
+	var prev_orbit := 0.0
+	var prev_radius := 0.0
 	for i in planet_count:
-		var orbit := 48000.0 + float(i) * gap + rng.randf_range(-2200.0, 2200.0)
+		# Radius first, then the orbit: adjacent planet discs never overlap and every disc
+		# clears the star corona (the smallest inner edge stays well beyond it).
+		var radius := rng.randf_range(9000.0, 18000.0)
+		if is_home and i == 1:
+			radius = rng.randf_range(11500.0, 14200.0)
+		var orbit: float
 		if i == 0:
 			orbit = 48000.0 + rng.randf_range(0.0, 2500.0)
-		orbit = maxf(orbit, 44500.0)
+		else:
+			# radii (<= 18000 each) + separation (<= 7500) keeps 6 planets inside 268000 px.
+			var sep := rng.randf_range(4500.0, 7500.0)
+			orbit = prev_orbit + prev_radius + radius + sep
+		if orbit > 268000.0:
+			orbit = 268000.0
 		var pang := rng.randf_range(0.0, TAU)
-		var radius := rng.randf_range(9000.0, 18000.0)
 		var eff := orbit / maxf(lum, 0.4)
 		var biome := ""
 		if is_home:
 			biome = _home_biome(i, rng)
-			if i == 1:
-				radius = rng.randf_range(11500.0, 14200.0)
 		else:
 			biome = _pick_biome(eff, rng)
+		prev_orbit = orbit
+		prev_radius = radius
 		var gravity := clampf(0.62 + (radius - 9000.0) / 9000.0 * 0.82 + rng.randf_range(-0.08, 0.08), 0.6, 1.6)
 		var pname := "%s %s" % [sys_name, str(romans[i % romans.size()])]
 		if i >= romans.size():
@@ -552,12 +684,18 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 			var mb := _moon_biome(biome, mrng)
 			var mrad := mrng.randf_range(2500.0, 5000.0)
 			var mgrav := clampf(0.32 + (mrad - 2500.0) / 2500.0 * 0.42 + mrng.randf_range(-0.04, 0.04), 0.3, 0.95)
+			# Moons orbit outside the parent planet's disc (and outside any earlier moon of
+			# the same planet) so only the nearby body streams surface terrain.
+			var morbit := radius + mrad + mrng.randf_range(2500.0, 6000.0)
+			if not moons.is_empty():
+				var pm: Dictionary = moons[moons.size() - 1]
+				morbit = maxf(morbit, float(pm["orbit"]) + float(pm["radius"]) + mrad + mrng.randf_range(1500.0, 3500.0))
 			moons.append({
 				"id": j,
 				"name": "%s %s" % [pname, str(moon_letters[j % moon_letters.size()])],
 				"biome": mb,
 				"radius": mrad,
-				"orbit": mrng.randf_range(260.0, 600.0),
+				"orbit": morbit,
 				"angle": mrng.randf_range(0.0, TAU),
 				"seed_value": mseed,
 				"gravity": mgrav,
@@ -600,9 +738,62 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 	for i in station_count:
 		var s_ang := rng.randf_range(0.0, TAU)
 		var s_off := rng.randf_range(30000.0, 90000.0)
+		# Stations sit in open space: at least 520 px clear of every planet disc (the breaker
+		# threshold is disc + 320 px) and outside the star corona.
 		if i == 0 and not anchor.is_empty():
-			s_ang = float(anchor["angle"]) + rng.randf_range(-0.28, 0.28)
-			s_off = clampf(float(anchor["orbit"]) - rng.randf_range(9000.0, 17000.0), 30000.0, 90000.0)
+			var a_ang := float(anchor["angle"])
+			var a_orb := float(anchor["orbit"])
+			var placed0 := false
+			for attempt in 40:
+				var d_ang := rng.randf_range(-0.28, 0.28) if attempt < 10 else rng.randf_range(-1.0, 1.0)
+				var c_ang := a_ang + d_ang
+				var c_off := clampf(a_orb - rng.randf_range(9000.0, 17000.0) - float(attempt) * 350.0, 30000.0, 90000.0)
+				if attempt >= 10:
+					c_off = rng.randf_range(30000.0, 90000.0)
+				var cpos := Vector2(c_off, 0.0).rotated(c_ang)
+				if cpos.length() > star_corona + 500.0 and _clear_of_planets(cpos, planets, 520.0):
+					s_ang = c_ang
+					s_off = c_off
+					placed0 = true
+					break
+			if not placed0:
+				for k in 64:
+					var c_ang2 := a_ang + TAU * float(k) / 64.0
+					for m in 13:
+						var c_off2 := 30000.0 + float(m) * 5000.0
+						var cpos2 := Vector2(c_off2, 0.0).rotated(c_ang2)
+						if cpos2.length() > star_corona + 500.0 and _clear_of_planets(cpos2, planets, 520.0):
+							s_ang = c_ang2
+							s_off = c_off2
+							placed0 = true
+							break
+					if placed0:
+						break
+		else:
+			var placed := false
+			for attempt2 in 40:
+				var c_ang3 := rng.randf_range(0.0, TAU)
+				var c_off3 := rng.randf_range(30000.0, 90000.0)
+				var cpos3 := Vector2(c_off3, 0.0).rotated(c_ang3)
+				if cpos3.length() > star_corona + 500.0 and _clear_of_planets(cpos3, planets, 520.0):
+					s_ang = c_ang3
+					s_off = c_off3
+					placed = true
+					break
+			if not placed:
+				for k2 in 128:
+					var c_ang4 := TAU * float(k2) / 128.0
+					for m2 in 13:
+						var c_off4 := 30000.0 + float(m2) * 5000.0
+						var cpos4 := Vector2(c_off4, 0.0).rotated(c_ang4)
+						if cpos4.length() > star_corona + 500.0 and _clear_of_planets(cpos4, planets, 520.0):
+							s_ang = c_ang4
+							s_off = c_off4
+							placed = true
+							break
+					if placed:
+						break
+		s_ang = fposmod(s_ang, TAU)
 		var design := "independent"
 		match faction:
 			"meridian":
@@ -667,31 +858,53 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 		var center := Vector2.ZERO
 		var fr := rng.randf_range(900.0, 2600.0)
 		var fseed := _seed64(rng)
+		var placed := false
 		if i == 0 and not stations.is_empty():
+			# Field 0 stays within 70,000 px of the main station (existing contract) while
+			# clearing every station's hull and the star corona.
 			var st0: Dictionary = stations[0]
 			var rs := float(st0["offset"])
 			var sang := float(st0["angle"])
-			var delta := rng.randf_range(-0.28, 0.28)
-			var rf := clampf(rs + rng.randf_range(26000.0, 44000.0), 60000.0, 188000.0)
-			center = Vector2(rf, 0.0).rotated(sang + delta)
 			var st_pos := Vector2(rs, 0.0).rotated(sang)
-			if center.distance_to(st_pos) > STATION_NEAR_FIELD - 1000.0:
-				center = Vector2(rf, 0.0).rotated(sang)
-				if center.distance_to(st_pos) > STATION_NEAR_FIELD - 1000.0:
-					center = Vector2(clampf(rs + 28000.0, 60000.0, 188000.0), 0.0).rotated(sang)
-		else:
-			for attempt in 12:
+			for attempt in 32:
+				var delta := rng.randf_range(-0.28, 0.28) if attempt < 16 else rng.randf_range(-0.6, 0.6)
+				var rf := clampf(rs + rng.randf_range(26000.0, 44000.0), 60000.0, 188000.0)
+				var cand := Vector2(rf, 0.0).rotated(sang + delta)
+				if _field_clear(cand, fr, stations, fields, star_corona) and cand.distance_to(st_pos) <= 69000.0:
+					center = cand
+					placed = true
+					break
+			if not placed:
+				# Deterministic fallback sweep around the main station, then anywhere.
+				for k in 48:
+					var rf2 := 60000.0 + float(k) * 2600.0
+					for m in 36:
+						var cand2 := Vector2(rf2, 0.0).rotated(TAU * float(m) / 36.0)
+						if _field_clear(cand2, fr, stations, fields, star_corona) and cand2.distance_to(st_pos) <= 69000.0:
+							center = cand2
+							placed = true
+							break
+					if placed:
+						break
+		if not placed:
+			for attempt3 in 64:
 				var a := rng.randf_range(0.0, TAU)
 				var rr := rng.randf_range(60000.0, 195000.0)
-				center = Vector2(rr, 0.0).rotated(a)
-				var ok := true
-				for other_v: Variant in fields:
-					var other: Dictionary = other_v
-					var oc: Vector2 = other["center"]
-					if center.distance_to(oc) < fr + float(other["radius"]) + 2500.0:
-						ok = false
+				var cand3 := Vector2(rr, 0.0).rotated(a)
+				if _field_clear(cand3, fr, stations, fields, star_corona):
+					center = cand3
+					placed = true
+					break
+		if not placed:
+			for k3 in 48:
+				var rr2 := 60000.0 + float(k3) * 2800.0
+				for m3 in 36:
+					var cand4 := Vector2(rr2, 0.0).rotated(TAU * float(m3) / 36.0)
+					if _field_clear(cand4, fr, stations, fields, star_corona):
+						center = cand4
+						placed = true
 						break
-				if ok:
+				if placed:
 					break
 		fields.append({
 			"id": i,
@@ -781,7 +994,40 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 		var st_pos2 := Vector2(float(st0b["offset"]), 0.0).rotated(float(st0b["angle"]))
 		arrival = Vector2(16000.0, 0.0).rotated(float(st0b["angle"]) + 0.3)
 		var outward := st_pos2.normalized()
-		home = st_pos2 + outward.rotated(0.9) * 2000.0
+		if outward.length_squared() < 0.0001:
+			outward = Vector2.RIGHT
+		var base_ang := outward.angle() + 0.9
+		home = st_pos2 + Vector2(2000.0, 0.0).rotated(base_ang)
+		# Keep the home spawn in open space near the main station: clear of every planet
+		# atmosphere (disc + 18 % + margin) and the star corona.
+		if not _home_clear(home, planets, star_corona):
+			var found_home := false
+			for attempt in 48:
+				var cand_h := st_pos2 + Vector2(2000.0, 0.0).rotated(base_ang + TAU * float(attempt + 1) / 48.0)
+				if _home_clear(cand_h, planets, star_corona):
+					home = cand_h
+					found_home = true
+					break
+			if not found_home:
+				# Stay within ~4,100 px of the main station (breaker limit 4,200 px): farther rings
+				# clear even a large planet's atmosphere on the side away from the planet.
+				for ring in 5:
+					var hrad := 2000.0 + float(ring) * 525.0
+					for k in 48:
+						var cand_h2 := st_pos2 + Vector2(hrad, 0.0).rotated(base_ang + TAU * float(k) / 48.0)
+						if _home_clear(cand_h2, planets, star_corona):
+							home = cand_h2
+							found_home = true
+							break
+					if found_home:
+						break
+			if not found_home:
+				# Last resort: anywhere clear of atmospheres at a safe radius from the star.
+				for k2 in 128:
+					var cand_h3 := Vector2(1.0, 0.0).rotated(TAU * float(k2) / 128.0) * maxf(16000.0, star_corona + 4000.0)
+					if _home_clear(cand_h3, planets, star_corona):
+						home = cand_h3
+						break
 
 	return {
 		"id": sid,
@@ -795,6 +1041,44 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 		"home": home,
 		"arrival": arrival,
 	}
+
+## True when `pos` is at least `margin` px outside every planet's disc.
+static func _clear_of_planets(pos: Vector2, planets: Array, margin: float) -> bool:
+	for pv: Variant in planets:
+		var p: Dictionary = pv
+		var pc := Vector2(float(p.get("orbit", 0.0)), 0.0).rotated(float(p.get("angle", 0.0)))
+		if pos.distance_to(pc) <= float(p.get("radius", 0.0)) + margin:
+			return false
+	return true
+
+## True when `pos` is outside every planet atmosphere (disc + 18 % + margin) and the star corona.
+static func _home_clear(pos: Vector2, planets: Array, star_corona: float) -> bool:
+	if pos.length() <= star_corona + 400.0:
+		return false
+	for pv: Variant in planets:
+		var p: Dictionary = pv
+		var r := float(p.get("radius", 0.0))
+		var pc := Vector2(float(p.get("orbit", 0.0)), 0.0).rotated(float(p.get("angle", 0.0)))
+		if pos.distance_to(pc) <= r * 1.18 + 150.0:
+			return false
+	return true
+
+## True when an asteroid field of radius `fr` at `center` stays in the allowed radial band and
+## clears every station centre (fr + 400 px), other fields (fr + other + 300 px) and the corona.
+static func _field_clear(center: Vector2, fr: float, stations: Array, fields: Array, star_corona: float) -> bool:
+	var cl := center.length()
+	if cl < 60000.0 or cl > 194999.0 or cl <= star_corona + 500.0:
+		return false
+	for stv: Variant in stations:
+		var st: Dictionary = stv
+		var sp := Vector2(float(st.get("offset", 0.0)), 0.0).rotated(float(st.get("angle", 0.0)))
+		if center.distance_to(sp) < fr + 400.0:
+			return false
+	for fv: Variant in fields:
+		var f: Dictionary = fv
+		if center.distance_to(f.get("center", Vector2.ZERO) as Vector2) < fr + float(f.get("radius", 0.0)) + 300.0:
+			return false
+	return true
 
 func _home_biome(i: int, rng: RandomNumberGenerator) -> String:
 	match i:

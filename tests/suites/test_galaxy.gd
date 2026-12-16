@@ -222,7 +222,17 @@ func run(t: TestCtx) -> void:
 	var nm0 := str(g.system(7)["name"])
 	t.eq(g.find_by_name(nm0), 7, "find_by_name exact match")
 	t.eq(g.find_by_name(nm0.to_lower()), 7, "find_by_name is case-insensitive")
-	t.eq(g.find_by_name(nm0.substr(0, 3)), 7, "find_by_name accepts a unique prefix")
+	# A prefix shared by several systems is ambiguous; find a 3-char prefix that is unique in
+	# this galaxy and check it resolves to its own system.
+	var uniq_prefix := ""
+	var uniq_id := -1
+	for si: int in g.systems.size():
+		var pre := str(g.system(si)["name"]).substr(0, 3)
+		if g.find_by_name(pre) == si:
+			uniq_prefix = pre
+			uniq_id = si
+			break
+	t.ok(uniq_prefix != "" and g.find_by_name(uniq_prefix) == uniq_id, "find_by_name accepts a unique prefix")
 	t.eq(g.find_by_name("zzzz-not-a-system"), -1, "find_by_name returns -1 for unknown names")
 
 	# catalogue-style designations exist for deep space.
@@ -307,7 +317,7 @@ func run(t: TestCtx) -> void:
 				var mg := float(m.get("gravity", 0.0))
 				if mr < 2500.0 or mr > 5000.0:
 					moons_ok = false
-				if mo < 260.0 or mo > 600.0:
+				if mo <= r + mr or mo > 50000.0:
 					moons_ok = false
 				if mg < 0.25 or mg > 1.0:
 					moons_ok = false

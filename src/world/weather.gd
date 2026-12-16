@@ -92,7 +92,7 @@ func definition(id: String) -> Dictionary:
 ## Jumps straight to a weather state (used by events/tests). `seconds <= 0` picks a random
 ## duration in 40..120 s.
 func force_weather(id: String, seconds: float = -1.0) -> void:
-	if id != "clear" and definition(id).is_empty():
+	if id != "clear" and not defs.has(id):
 		return
 	_prev_intensity = 0.0 if current_id == "clear" else intensity
 	previous_id = current_id

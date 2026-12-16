@@ -14,7 +14,7 @@ const SEA_SLOPE := 0.64     # extra sea threshold per 1.0 of water_level
 const WALL_LEVEL := 0.135   # elevation threshold for rock highlands (~14 % of land)
 const ORE_LEVEL := 0.455    # ore noise threshold (~6 % of tiles)
 const LANDMARK_CHANCE := 8  # out of 1024 2x2-tile cells (~0.8 % landmark tiles)
-const RIM_DEPTH := 0.42
+const RIM_DEPTH := 0.85
 const RIM_SHARE := 0.45     # share of the liquid budget spent on the outer rim
 const GROUND_HEIGHT_HI := 9.0
 const GROUND_HEIGHT_LO := -5.0
@@ -59,8 +59,10 @@ func _init(p_seed: int = 1, p_biome: Dictionary = {}, p_radius: float = 9000.0) 
 	water_level = clampf(float(biome.get("water_level", 0.12)), 0.0, 0.3)
 	sea_level = SEA_BASE + SEA_SLOPE * water_level
 	var rim_share := water_level * RIM_SHARE
-	rim_start = 1.0 - (1.0 - sqrt(maxf(1.0 - rim_share, 0.0)))
-	rim_end = minf(1.0, rim_start + maxf(0.012, (1.0 - rim_start) * 1.6))
+	# Always keep a visible liquid rim band inside the disc (even for water_level 0 biomes);
+	# with RIM_DEPTH = 0.85 every tile whose centre lies at >= 0.999 R is below sea level.
+	rim_start = minf(1.0 - (1.0 - sqrt(maxf(1.0 - rim_share, 0.0))), 0.97)
+	rim_end = 1.0
 	var cc: Array = biome.get("color", [0.3, 0.5, 0.3])
 	var c2: Array = biome.get("color2", [0.5, 0.6, 0.4])
 	_color_a = Color(float(cc[0]), float(cc[1]), float(cc[2]))

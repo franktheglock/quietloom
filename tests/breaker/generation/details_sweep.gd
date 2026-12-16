@@ -205,7 +205,9 @@ func run(t: TestCtx) -> void:
 					var mang := float(m.get("angle", 0.0))
 					if mr < 2500.0 or mr > 5000.0:
 						_bad("moon_radius", "%s: radius %.1f" % [mtag, mr])
-					if mo < 260.0 or mo > 600.0:
+					# Body-scale layout (Bgeneration-03): moon orbit must clear the parent planet's
+					# disc (mo > r + mr, checked below) and stay within the outer moon band.
+					if mo < 1000.0 or mo > 50000.0:
 						_bad("moon_orbit_range", "%s: orbit %.1f" % [mtag, mo])
 					if mo < min_moon_orbit:
 						min_moon_orbit = mo

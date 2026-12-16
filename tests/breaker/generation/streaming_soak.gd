@@ -226,6 +226,16 @@ func run(t: TestCtx) -> void:
 				expected = pre
 			else:
 				expected = p.gen.dug_id if solid else p.gen.dirt_id
+				if expected == pre:
+					# Bgeneration-07 fix: breaking soft ground must visibly change the tile id;
+					# the replacement is another non-liquid ground tile of the biome.
+					var cands: Array[int] = [p.gen.dug_id, p.gen.dirt_id]
+					for gid: int in p.gen.ground_ids:
+						cands.append(gid)
+					for cid: int in cands:
+						if cid > 0 and cid != pre and (TileWorld.flags_of(cid) & C.T_LIQUID) == 0:
+							expected = cid
+							break
 				if bool(p.call("_should_flood", wt2.x, wt2.y)):
 					expected = p.gen.liquid_id
 			var res := p.mine_tile(tw2, 9.0)

@@ -614,6 +614,16 @@ func _damage_tile(tx: int, ty: int, amount: float) -> Dictionary:
 		return out
 	var was_solid := (flags & C.T_SOLID) != 0
 	var replace := gen.dug_id if was_solid else gen.dirt_id
+	if replace == id:
+		# Breaking soft ground must visibly change the tile: pick another non-liquid ground
+		# tile of the biome (dug -> dirt -> ground list) distinct from the original.
+		var cands: Array[int] = [gen.dug_id, gen.dirt_id]
+		for gid: int in gen.ground_ids:
+			cands.append(gid)
+		for cid: int in cands:
+			if cid > 0 and cid != id and (TileWorld.flags_of(cid) & C.T_LIQUID) == 0:
+				replace = cid
+				break
 	var became_liquid := false
 	if _should_flood(tx, ty):
 		replace = gen.liquid_id
