@@ -10,14 +10,14 @@ var _afford_label: Label
 
 func _init() -> void:
 	name = "StatsPanel"
-	add_theme_stylebox_override("panel", BuilderTheme.panel_box(BuilderTheme.BG_PANEL, BuilderTheme.BORDER, 6, 12))
+	add_theme_stylebox_override("panel", BuilderTheme.panel_box(BuilderTheme.BG_PANEL, BuilderTheme.BORDER, 6, 10))
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build()
 
 func _build() -> void:
 	var root := VBoxContainer.new()
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	root.add_theme_constant_override("separation", 5)
+	root.add_theme_constant_override("separation", 3)
 	add_child(root)
 	root.add_child(_title("STATS"))
 	_add_row(root, "mass", "Mass")
@@ -58,6 +58,7 @@ func _build() -> void:
 	_add_row(root, "parts", "Part count")
 	# Cost block.
 	var sep := HSeparator.new()
+	sep.custom_minimum_size.y = 6
 	root.add_child(sep)
 	var cost_hb := HBoxContainer.new()
 	root.add_child(cost_hb)

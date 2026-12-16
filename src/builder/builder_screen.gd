@@ -113,7 +113,16 @@ func setup(args: Dictionary) -> void:
 		name_edit.tooltip_text = ""
 	call_deferred("_post_setup")
 
+func _ready() -> void:
+	_ensure_cursor_visible()
+
+func _ensure_cursor_visible() -> void:
+	# The flight HUD hides the OS cursor in PILOT mode; the builder needs a usable pointer.
+	if DisplayServer.get_name() != "headless" and Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
+		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
+
 func _post_setup() -> void:
+	_ensure_cursor_visible()
 	if canvas != null and canvas.size.x > 20.0 and canvas.size.y > 20.0:
 		canvas.fit()
 		canvas.grab_focus()
@@ -128,7 +137,7 @@ func _build_ui() -> void:
 	theme = BuilderTheme.make_theme()
 	var bg := ColorRect.new()
 	bg.name = "Backdrop"
-	bg.color = Color(0.012, 0.018, 0.032, 0.86)
+	bg.color = Color(0.012, 0.018, 0.032, 0.975)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -328,7 +337,7 @@ func _build_top_bar() -> PanelContainer:
 		sw.name = "ToolPaint_%d" % i
 		sw.focus_mode = Control.FOCUS_NONE
 		sw.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		BuilderTheme.style_swatch_button(sw, BuilderTheme.PAINT_COLORS[i], i == _tool_paint, 22)
+		BuilderTheme.style_swatch_button(sw, BuilderTheme.swatch_color(i), i == _tool_paint, 22)
 		sw.pressed.connect(_on_tool_paint_pressed.bind(i))
 		paint_row.add_child(sw)
 		_paint_swatches.append(sw)
@@ -644,7 +653,7 @@ func _on_tool_paint_pressed(idx: int) -> void:
 
 func _sync_tool_paint_swatches() -> void:
 	for i in _paint_swatches.size():
-		BuilderTheme.style_swatch_button(_paint_swatches[i], BuilderTheme.PAINT_COLORS[i], i == _tool_paint, 22)
+		BuilderTheme.style_swatch_button(_paint_swatches[i], BuilderTheme.swatch_color(i), i == _tool_paint, 22)
 
 func _on_clear_pressed() -> void:
 	if model == null:
@@ -1115,10 +1124,7 @@ func open_load_dialog() -> void:
 			continue
 		var ex: ShipDesign = ex_v
 		var emeta := "%s · %d parts · built-in" % [_kind_label(ex.kind), ex.part_count()]
-		var row_ex := _add_load_row(list, ex.name, emeta, "LoadExampleRow", "LoadedRow", Callable(), Callable())
-		var load_btn := row_ex.get_node_or_null("LoadButton") as Button
-		if load_btn != null:
-			load_btn.pressed.connect(func() -> void: _load_example(key))
+		_add_load_row(list, ex.name, emeta, "LoadExampleRow", "LoadedRow", func() -> void: _load_example(key), Callable())
 	var row := _dialog_buttons(box)
 	_dialog_button_spacer(row)
 	var close_b := _dialog_button("Close", "DialogCloseButton")
@@ -1240,7 +1246,6 @@ func open_export_dialog() -> void:
 	_dlg_export_text.name = "ExportText"
 	_dlg_export_text.text = Blueprints.export_string(model.design)
 	_dlg_export_text.editable = false
-	_dlg_export_text.select_all_on_focus = true
 	_dlg_export_text.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_dlg_export_text.custom_minimum_size = Vector2(0, 180)
 	_dlg_export_text.add_theme_font_size_override("font_size", 12)

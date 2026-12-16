@@ -47,7 +47,9 @@ var _move_rot: int = 0
 var _move_grab: Vector2i = Vector2i.ZERO
 var _move_target: Vector2i = Vector2i.ZERO
 var _moving: bool = false
-var _fitted: bool = false
+## True while the view should keep re-fitting the design whenever the canvas is resized
+## (until the player pans or zooms it manually).
+var _auto_fit: bool = true
 var _last_hover_drawn: Vector2i = Vector2i(999999, 999999)
 
 var _badge_sb: StyleBoxFlat
@@ -66,8 +68,7 @@ func _init() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
-		if model != null and not _fitted and size.x > 20.0 and size.y > 20.0:
-			_fitted = true
+		if model != null and _auto_fit and size.x > 20.0 and size.y > 20.0:
 			fit()
 		queue_redraw()
 
@@ -76,11 +77,10 @@ func set_model(m: BuilderModel) -> void:
 		model.changed.disconnect(_on_model_changed)
 	model = m
 	selected_uid = 0
-	_fitted = false
+	_auto_fit = true
 	if model != null:
 		model.changed.connect(_on_model_changed)
-		if size.x > 20.0 and size.y > 20.0 and not _fitted:
-			_fitted = true
+		if size.x > 20.0 and size.y > 20.0:
 			fit()
 	queue_redraw()
 
@@ -120,15 +120,18 @@ func fit() -> void:
 	var z := minf(avail.x / maxf(world_rect.size.x, 1.0), avail.y / maxf(world_rect.size.y, 1.0))
 	zoom = clampf(z, MIN_ZOOM, FIT_MAX_ZOOM)
 	view_center = world_rect.position + world_rect.size * 0.5
+	_auto_fit = true
 	queue_redraw()
 
 func center_on_cell(cell: Vector2i) -> void:
+	_auto_fit = false
 	view_center = (Vector2(cell) + Vector2(0.5, 0.5)) * float(C.PART)
 	queue_redraw()
 
 func pan_screen(delta_px: Vector2) -> void:
 	if zoom <= 0.0001:
 		return
+	_auto_fit = false
 	view_center -= delta_px / zoom
 	queue_redraw()
 
@@ -137,6 +140,7 @@ func zoom_at(pos: Vector2, factor: float) -> void:
 	var new_zoom := clampf(zoom * factor, MIN_ZOOM, MAX_ZOOM)
 	if is_equal_approx(new_zoom, zoom):
 		return
+	_auto_fit = false
 	zoom = new_zoom
 	view_center = before - (pos - size * 0.5) / zoom
 	if has_hover:
@@ -174,6 +178,7 @@ func pick_hovered() -> bool:
 	active_part = str(info.get("def", ""))
 	ghost_rot = posmod(int(info.get("rot", 0)), 4)
 	active_paint = int(info.get("paint", 0))
+	pick_requested.emit(info)
 	active_changed.emit(active_part, ghost_rot, active_paint)
 	queue_redraw()
 	return true
@@ -272,6 +277,7 @@ func _gui_input(event: InputEvent) -> void:
 				_mmb_panned = true
 				_panning = true
 			if _mmb_panned:
+				_auto_fit = false
 				view_center -= mm.relative / zoom
 				_last_mouse = mm.position
 				hover_cell = screen_to_cell(mm.position)
@@ -455,14 +461,14 @@ func _draw() -> void:
 		# Thrust arrows.
 		var thrust := float(def2.get("thrust", 0.0))
 		if thrust > 0.0:
-			var arrow_col := Color(1.0, 0.62, 0.25, 0.92)
+			var arrow_col := Color(1.0, 0.8, 0.34, 0.98)
 			if bool(def2.get("omni", false)):
 				var l_omni := clampf(8.0 + sqrt(thrust) * 0.14, 10.0, 22.0)
 				for dir_i: int in 4:
-					_draw_arrow(center, C.facing(dir_i), l_omni, arrow_col, 1.8)
+					_draw_arrow(center, C.facing(dir_i), l_omni, arrow_col, 1.9)
 			else:
 				var l_thr := clampf(20.0 + sqrt(thrust) * 0.42, 24.0, 58.0)
-				_draw_arrow(center, C.facing(rot2), l_thr, arrow_col, 2.6)
+				_draw_arrow(center, C.facing(rot2), l_thr, arrow_col, 2.5)
 		# Key badge.
 		var key := str(p2.get("key", ""))
 		if key != "":
@@ -534,8 +540,25 @@ func _draw() -> void:
 			var srot := posmod(int(sp.get("rot", 0)), 4)
 			var sdest := cell_to_screen_rect(sp.get("cell", Vector2i.ZERO), DB.part_size(sdef, srot))
 			if cull.intersects(sdest):
-				draw_rect(sdest.grow(4.0), Color(BuilderTheme.ACCENT, 0.22), false, 6.0)
-				draw_rect(sdest.grow(1.5), Color(0.55, 0.98, 0.92), false, 2.0)
+				draw_rect(sdest, Color(BuilderTheme.ACCENT, 0.10))
+				draw_rect(sdest.grow(4.0), Color(BuilderTheme.ACCENT, 0.28), false, 5.0)
+				draw_rect(sdest.grow(1.5), Color(0.62, 1.0, 0.94), false, 2.2)
+				# Bright corner brackets make the selection readable over busy part art.
+				var sb_rect := sdest.grow(5.0)
+				var arm := clampf(minf(sb_rect.size.x, sb_rect.size.y) * 0.26, 7.0, 18.0)
+				var sel_col := Color(0.72, 1.0, 0.96)
+				var tl := sb_rect.position
+				var tr := Vector2(sb_rect.end.x, sb_rect.position.y)
+				var bl := Vector2(sb_rect.position.x, sb_rect.end.y)
+				var br := sb_rect.end
+				draw_line(tl, tl + Vector2(arm, 0), sel_col, 3.0)
+				draw_line(tl, tl + Vector2(0, arm), sel_col, 3.0)
+				draw_line(tr, tr + Vector2(-arm, 0), sel_col, 3.0)
+				draw_line(tr, tr + Vector2(0, arm), sel_col, 3.0)
+				draw_line(bl, bl + Vector2(arm, 0), sel_col, 3.0)
+				draw_line(bl, bl + Vector2(0, -arm), sel_col, 3.0)
+				draw_line(br, br + Vector2(-arm, 0), sel_col, 3.0)
+				draw_line(br, br + Vector2(0, -arm), sel_col, 3.0)
 
 	# Hover highlight in select mode.
 	if has_hover and active_part == "" and not _panning:
@@ -595,9 +618,9 @@ func _draw_grid() -> void:
 	var x1 := int(floor(w1.x / part_px))
 	var y0 := int(floor(w0.y / part_px))
 	var y1 := int(floor(w1.y / part_px))
-	var minor_col := Color(0.105, 0.15, 0.21, 0.55)
-	var major_col := Color(0.155, 0.225, 0.31, 0.72)
-	var axis_col := Color(0.22, 0.45, 0.48, 0.75)
+	var minor_col := Color(0.135, 0.185, 0.255, 0.5)
+	var major_col := Color(0.20, 0.285, 0.38, 0.72)
+	var axis_col := Color(0.24, 0.5, 0.53, 0.85)
 	var minor_w := 1.0
 	# Guard against absurd line counts (should never happen with zoom >= 0.25).
 	if float(x1 - x0) > 4000.0:
@@ -629,9 +652,14 @@ func _draw_grid() -> void:
 
 func _draw_arrow(from: Vector2, dir: Vector2, length_px: float, col: Color, width: float) -> void:
 	var to := from + dir * length_px
-	draw_line(from, to, col, width)
 	var left := dir.rotated(2.55) * (length_px * 0.36)
 	var right := dir.rotated(-2.55) * (length_px * 0.36)
+	# Dark halo first so the arrow stays readable over bright or orange part sprites.
+	var halo := Color(0.02, 0.03, 0.05, 0.78)
+	draw_line(from, to, halo, width + 2.6)
+	draw_line(to, to + left, halo, width + 2.6)
+	draw_line(to, to + right, halo, width + 2.6)
+	draw_line(from, to, col, width)
 	draw_line(to, to + left, col, width)
 	draw_line(to, to + right, col, width)
 
@@ -727,7 +755,9 @@ func _draw_com_marker(font: Font, d: ShipDesign) -> void:
 	draw_circle(sp, 2.2, col)
 	var lbl := "COM"
 	var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	draw_string(font, Vector2(sp.x - tw * 0.5, sp.y + 24.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.95))
+	var lrect := Rect2(sp.x - tw * 0.5 - 4.0, sp.y + 15.0, tw + 8.0, 15.0)
+	draw_style_box(_badge_text_sb, lrect)
+	draw_string(font, Vector2(sp.x - tw * 0.5, sp.y + 26.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(col, 0.98))
 
 func _draw_place_ghost(def_id: String, cell: Vector2i, rot: int) -> void:
 	var tex: Texture2D = Art.part_tex(def_id, rot)
@@ -756,5 +786,8 @@ func _draw_place_ghost(def_id: String, cell: Vector2i, rot: int) -> void:
 						break
 			var mdest := cell_to_screen_rect(mcell, msz)
 			var mtint := Color(0.45, 1.0, 0.62, 0.46) if mvalid else Color(1.0, 0.3, 0.3, 0.42)
-			draw_texture_rect_region(tex, mdest, src, mtint)
+			var mtex: Texture2D = Art.part_tex(def_id, mrot)
+			var msrc: Rect2 = Art.part_rect(def_id, mrot)
+			if mtex != null:
+				draw_texture_rect_region(mtex, mdest, msrc, mtint)
 			draw_rect(mdest.grow(1.0), Color(0.45, 1.0, 0.62, 0.7) if mvalid else Color(1.0, 0.32, 0.32, 0.7), false, 1.5)

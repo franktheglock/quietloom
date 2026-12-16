@@ -4,6 +4,7 @@ extends RefCounted
 
 const DIR := "user://blueprints/"
 const MAX_NAME_LEN := 48
+const RESERVED_STEMS: Array[String] = ["CON", "PRN", "AUX", "NUL", "COM0", "LPT0"]
 
 ## Human-readable reason the last import_string() failed ("" when it succeeded).
 static var last_error: String = ""
@@ -32,11 +33,21 @@ static func safe_file_stem(blueprint_name: String) -> String:
 		else:
 			out += "_"
 	out = out.strip_edges().replace(" ", "_")
-	if out.is_empty():
+	if out.is_empty() or out == "." or out == "..":
 		out = "Untitled"
 	if out.length() > MAX_NAME_LEN:
 		out = out.substr(0, MAX_NAME_LEN)
+	# Windows device names cannot be used as file stems ("CON.json", "NUL.json", ...).
+	if _is_reserved_stem(out.to_upper()):
+		out = "_" + out
 	return out
+
+static func _is_reserved_stem(upper: String) -> bool:
+	if RESERVED_STEMS.has(upper):
+		return true
+	if upper.length() == 4 and (upper.begins_with("COM") or upper.begins_with("LPT")) and upper.substr(3).is_valid_int():
+		return true
+	return false
 
 static func path_for(blueprint_name: String) -> String:
 	return DIR + safe_file_stem(blueprint_name) + ".json"
@@ -184,6 +195,9 @@ static func conflicts_with_saved(design: ShipDesign, blueprint_name: String) -> 
 	var existing := ShipDesign.from_dict(d)
 	var a := existing.to_dict()
 	var b := design.to_dict()
+	# The name is the lookup key, not part of the design contents.
+	a.erase("name")
+	b.erase("name")
 	return a != b
 
 # --- share strings ---------------------------------------------------------------------------

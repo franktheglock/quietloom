@@ -78,7 +78,7 @@ static func validate_logic(logic_type: String, cfg: Dictionary) -> Dictionary:
 			var ch := str(cfg.get("channel", "")) if (cfg.get("channel", "") is String or cfg.get("channel", "") is StringName) else ""
 			if not is_valid_channel(ch):
 				return {"ok": false, "error": "Channel must be 1-%d characters of A-Z, a-z, 0-9 or _" % MAX_CHANNEL_LEN, "config": {}}
-			return {"ok": true, "error": "", "config": {"type": st, "op": op, "value": val, "channel": ch}}
+			return {"ok": true, "error": "", "config": {"type": st, "op": op, "value": _norm_num(val), "channel": ch}}
 		"timer":
 			var iv: Variant = cfg.get("interval", 1.0)
 			var dv: Variant = cfg.get("duty", 0.5)
@@ -95,7 +95,7 @@ static func validate_logic(logic_type: String, cfg: Dictionary) -> Dictionary:
 			var tch := str(cfg.get("channel", "")) if (cfg.get("channel", "") is String or cfg.get("channel", "") is StringName) else ""
 			if not is_valid_channel(tch):
 				return {"ok": false, "error": "Channel must be 1-%d characters of A-Z, a-z, 0-9 or _" % MAX_CHANNEL_LEN, "config": {}}
-			return {"ok": true, "error": "", "config": {"interval": interval, "duty": duty, "channel": tch}}
+			return {"ok": true, "error": "", "config": {"interval": _norm_num(interval), "duty": _norm_num(duty), "channel": tch}}
 		"gate":
 			var gate := str(cfg.get("gate", "and"))
 			if not GATE_TYPES.has(gate):
@@ -168,6 +168,13 @@ static func _new_part(def_id: String, cell: Vector2i, rot: int, paint: int) -> D
 static func _frames_now() -> int:
 	return int(Engine.get_physics_frames())
 
+## Integral floats are stored as ints so a logic config survives JSON save/load with the same
+## value types (ShipDesign.from_dict() sanitises integral floats to ints on load).
+static func _norm_num(v: float) -> Variant:
+	if is_finite(v) and v == floor(v) and absf(v) < 1.0e15:
+		return int(v)
+	return v
+
 # --- mirror geometry -------------------------------------------------------------------------
 
 func _mirror_bounds() -> Rect2i:
@@ -212,10 +219,34 @@ func _alloc_uid() -> int:
 		uid += 1
 	return uid
 
-func _restore_part(uid: int, part: Dictionary) -> void:
-	design.parts[uid] = _copy_part(part)
+func _restore_part(uid: int, part: Dictionary, pos: int = -1) -> void:
+	if pos < 0 or pos >= design.parts.size():
+		design.parts[uid] = _copy_part(part)
+	else:
+		# Reinsert at the original position so undo restores the exact design dictionary
+		# (including its insertion order, which to_dict() serialises).
+		var nd: Dictionary = {}
+		var i := 0
+		var inserted := false
+		for k_v: Variant in design.parts:
+			if i == pos and not inserted:
+				nd[uid] = _copy_part(part)
+				inserted = true
+			nd[int(k_v)] = design.parts[k_v]
+			i += 1
+		if not inserted:
+			nd[uid] = _copy_part(part)
+		design.parts = nd
 	if uid >= design.next_uid:
 		design.next_uid = uid + 1
+
+func _order_index(uid: int) -> int:
+	var i := 0
+	for k_v: Variant in design.parts:
+		if int(k_v) == uid:
+			return i
+		i += 1
+	return i
 
 func _apply_one(a: Dictionary, forward: bool, state: Dictionary) -> void:
 	match str(a.get("op", "")):
@@ -231,7 +262,22 @@ func _apply_one(a: Dictionary, forward: bool, state: Dictionary) -> void:
 			if forward:
 				design.parts.erase(uid_r)
 			else:
-				_restore_part(uid_r, a.get("part", {}))
+				_restore_part(uid_r, a.get("part", {}), int(a.get("pos", -1)))
+			state["index_dirty"] = true
+		"clear":
+			if forward:
+				design.parts.clear()
+			else:
+				design.parts = {}
+				var items_v: Variant = a.get("items", [])
+				if items_v is Array:
+					for item_v: Variant in (items_v as Array):
+						if item_v is Array and (item_v as Array).size() >= 2:
+							var item: Array = item_v
+							var uid_c := int(item[0])
+							design.parts[uid_c] = _copy_part(item[1] if item[1] is Dictionary else {})
+							if uid_c >= design.next_uid:
+								design.next_uid = uid_c + 1
 			state["index_dirty"] = true
 		"move":
 			var uid_m := int(a.get("uid", 0))
@@ -391,7 +437,7 @@ func place(def_id: String, cell: Vector2i, rot: int = 0, paint: int = 0) -> bool
 		var m := _mirror_anchor(cell, DB.part_size(def_id, r), r, bounds)
 		var mcell: Vector2i = m["cell"]
 		var mrot: int = int(m["rot"])
-		if mcell != cell:
+		if mcell != cell and absi(mcell.x) <= ShipDesign.MAX_CELL_COORD and absi(mcell.y) <= ShipDesign.MAX_CELL_COORD:
 			var mcells: Array[Vector2i] = design.footprint(def_id, mcell, mrot)
 			var free := not mcells.is_empty()
 			if free:
@@ -410,7 +456,6 @@ func remove_at(cell: Vector2i) -> bool:
 		return false
 	var actions: Array = []
 	var bounds := _mirror_bounds()
-	var removed: Dictionary = {}
 	if mirror_enabled:
 		var p: Dictionary = design.parts[uid]
 		var def_id := str(p.get("def", ""))
@@ -420,10 +465,15 @@ func remove_at(cell: Vector2i) -> bool:
 			var mcell: Vector2i = m["cell"]
 			var muid := design.part_at(mcell)
 			if muid != 0 and muid != uid:
-				removed[muid] = true
-				actions.append({"op": "remove", "uid": muid, "part": _copy_part(design.parts[muid])})
-	removed[uid] = true
-	actions.append({"op": "remove", "uid": uid, "part": _copy_part(design.parts[uid])})
+				var muid_pos := _order_index(muid)
+				actions.append({"op": "remove", "uid": muid, "part": _copy_part(design.parts[muid]), "pos": muid_pos})
+				# uid's position after muid is gone.
+				var uid_after := _order_index(uid)
+				if muid_pos < uid_after:
+					uid_after -= 1
+				actions.append({"op": "remove", "uid": uid, "part": _copy_part(design.parts[uid]), "pos": uid_after})
+				return _commit(actions)
+	actions.append({"op": "remove", "uid": uid, "part": _copy_part(design.parts[uid]), "pos": _order_index(uid)})
 	return _commit(actions)
 
 ## Builds the move action list for uid to (cell, rot). Returns false when illegal.
@@ -464,6 +514,8 @@ func _plan_move(uid: int, cell: Vector2i, rot: int, actions_out: Array) -> bool:
 				var m := _mirror_anchor(cell, DB.part_size(def_id, r), r, bounds)
 				var mcell: Vector2i = m["cell"]
 				var mrot: int = int(m["rot"])
+				if absi(mcell.x) > ShipDesign.MAX_CELL_COORD or absi(mcell.y) > ShipDesign.MAX_CELL_COORD:
+					return false
 				var pcells: Array[Vector2i] = design.footprint(pdef, mcell, mrot)
 				if pcells.is_empty():
 					return false
@@ -512,13 +564,12 @@ func pick_at(cell: Vector2i) -> Dictionary:
 func clear() -> bool:
 	if design.parts.is_empty():
 		return false
-	var actions: Array = []
-	for uid_v: Variant in design.parts.keys():
-		var uid := int(uid_v)
-		actions.append({"op": "remove", "uid": uid, "part": _copy_part(design.parts[uid_v])})
-	# Remove in descending uid order so the rebuild stays deterministic.
-	actions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["uid"]) > int(b["uid"]))
-	return _commit(actions)
+	# One history action keeps the whole ordered part list, so undoing a clear of thousands of
+	# parts is a single linear rebuild.
+	var items: Array = []
+	for uid_v: Variant in design.parts:
+		items.append([int(uid_v), _copy_part(design.parts[uid_v])])
+	return _commit([{"op": "clear", "items": items}])
 
 ## Replaces the whole working design (e.g. loading a blueprint); undoable as one step.
 func replace_design(new_design: ShipDesign) -> bool:
