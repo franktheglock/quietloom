@@ -6,7 +6,9 @@ extends Node
 ##
 ## States: "patrol" (drift between random points around `home` or follow `waypoints`),
 ## "engage" (hostile target in sensor range), "search" (go to the last known target position,
-## give up after `search_time`), "flee" (low hull or badly outgunned), "dead" (derelict / freed).
+## give up after `search_time`), "flee" (low hull or badly outgunned), "dead" (derelict / freed),
+## "boarded" (a hostile character is aboard: run directly away at full speed, boosting),
+## "no_pilot" (the vessel has a pilot that is dead, knocked out, stunned or gone: controls zeroed).
 
 var vessel: Vessel = null
 
@@ -218,6 +220,105 @@ func _apply_dead() -> void:
 	vessel.control["brake"] = false
 	_reset_fire_dict()
 
+## True when the vessel has a pilot that cannot fly: dead, knocked out, stunned, left the seat
+## or was freed. A vessel without a pilot (null) is flown normally.
+func _pilot_cannot_act() -> bool:
+	var p_v: Variant = vessel.pilot
+	if typeof(p_v) == TYPE_NIL:
+		return false
+	if not is_instance_valid(p_v):
+		return true
+	if p_v is Node and (p_v as Node).is_queued_for_deletion():
+		return true
+	if p_v is Character:
+		var pc: Character = p_v
+		if pc.vessel != vessel:
+			return true
+		return not pc.can_act()
+	if p_v is Object and (p_v as Object).has_method("can_act"):
+		return not bool((p_v as Object).call("can_act"))
+	return false
+
+## Number of hostile characters aboard this vessel (delegates to the CrewSpawner when present).
+func _hostiles_aboard() -> int:
+	var crew_v: Variant = Game.crew
+	if crew_v != null and is_instance_valid(crew_v) and crew_v is Object and (crew_v as Object).has_method("hostiles_aboard"):
+		return int((crew_v as Object).call("hostiles_aboard", vessel, vessel.team))
+	var iv: Variant = vessel.get("_interior")
+	if iv == null or not is_instance_valid(iv) or not (iv is Object):
+		return 0
+	var ov: Variant = (iv as Object).get("occupants")
+	if not (ov is Array):
+		return 0
+	var n := 0
+	for o_v: Variant in (ov as Array):
+		if not is_instance_valid(o_v) or not (o_v is Character):
+			continue
+		var c: Character = o_v
+		if c.alive and c.vessel == vessel and C.hostile(vessel.team, c.team):
+			n += 1
+	return n
+
+func _nearest_aboard_threat_pos() -> Vector2:
+	var pos := _center()
+	var best_d := INF
+	var best_pos := Vector2.ZERO
+	var found := false
+	var iv: Variant = vessel.get("_interior")
+	if iv != null and is_instance_valid(iv) and iv is Object:
+		var ov: Variant = (iv as Object).get("occupants")
+		if ov is Array:
+			for o_v: Variant in (ov as Array):
+				if not is_instance_valid(o_v) or not (o_v is Character):
+					continue
+				var c: Character = o_v
+				if not c.alive or c.vessel != vessel:
+					continue
+				if not C.hostile(vessel.team, c.team):
+					continue
+				var cp: Vector2 = c.world_pos()
+				if not is_finite(cp.x) or not is_finite(cp.y):
+					continue
+				var d: float = pos.distance_squared_to(cp)
+				if d < best_d:
+					best_d = d
+					best_pos = cp
+					found = true
+	if not found:
+		var hv: Vessel = Targeting.nearest_hostile(pos, vessel.team, maxf(_track, 2000.0))
+		if hv != null and is_instance_valid(hv):
+			best_pos = Targeting.center(hv)
+			found = true
+	return best_pos if found else Vector2.INF
+
+## Boarded: run directly away from the nearest threat at full speed, boosting while there is fuel.
+func _apply_boarded() -> void:
+	_reset_fire_dict()
+	var pos := _center()
+	var threat := _nearest_aboard_threat_pos()
+	var away := Vector2.ZERO
+	if is_finite(threat.x) and is_finite(threat.y):
+		away = pos - threat
+	if away.length_squared() < 4.0:
+		var lv := vessel.linear_velocity
+		if is_finite(lv.x) and is_finite(lv.y) and lv.length_squared() > 25.0:
+			away = lv
+		elif pos.distance_to(home) > 40.0:
+			away = pos - home
+		else:
+			away = _forward()
+	if away.length_squared() < 1e-4:
+		away = _forward()
+	if away.length_squared() < 1e-4:
+		away = Vector2.RIGHT
+	away = away.normalized()
+	away = _avoid_asteroids(pos, away)
+	if away.length_squared() > 0.0001 and is_finite(away.x) and is_finite(away.y):
+		_steer_heading(away.angle())
+	vessel.control["thrust"] = Vector2(1.0, 0.0)
+	vessel.control["brake"] = false
+	vessel.control["boost"] = vessel.fuel > 0.0
+
 # --- main tick ------------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
@@ -244,6 +345,33 @@ func _physics_process(delta: float) -> void:
 		return
 	if state == "dead":
 		state = "patrol"
+	# --- crewed ship: a pilot that cannot act stops the ship ---
+	if _pilot_cannot_act():
+		if state != "no_pilot":
+			state = "no_pilot"
+			target = null
+			_has_last_known = false
+			_search_left = 0.0
+			_reaction_left = 0.0
+		_apply_dead()
+		return
+	if state == "no_pilot":
+		state = "patrol"
+	# --- boarded: a hostile character is aboard, run ---
+	if _hostiles_aboard() > 0:
+		if state != "boarded":
+			state = "boarded"
+			target = null
+			_has_last_known = false
+			_search_left = 0.0
+			_reaction_left = 0.0
+		_apply_boarded()
+		return
+	if state == "boarded":
+		state = "patrol"
+		target = null
+		_has_last_known = false
+		_search_left = 0.0
 	_update_target(delta)
 	_update_state(delta)
 	if state == "dead":
