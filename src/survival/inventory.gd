@@ -32,8 +32,8 @@ func _apply_default_unlocks() -> void:
 		return
 	for id_v: Variant in (parts_v as Dictionary):
 		var def_v: Variant = (parts_v as Dictionary)[id_v]
-		if def_v is Dictionary and int((def_v as Dictionary).get("tier", 1)) <= 1:
-			unlocked[str(id_v)] = true
+		if def_v is Dictionary:
+			unlocked[str(id_v)] = int((def_v as Dictionary).get("tier", 1)) <= 1
 
 # --- active registry ---------------------------------------------------------------------------
 
@@ -80,7 +80,7 @@ static func player_cargo_bonus() -> int:
 func add(id: String, n: int) -> int:
 	if id == "" or n <= 0:
 		return 0
-	if DB.res(id).is_empty():
+	if not DB.resources.has(id):
 		return 0
 	bank[id] = int(bank.get(id, 0)) + n
 	return n
@@ -177,6 +177,8 @@ func total_value() -> int:
 		var qty := int(bank[k_v])
 		if qty <= 0:
 			continue
+		if not DB.resources.has(id):
+			continue
 		total += int(DB.res(id).get("value", 0)) * qty
 	return total + credits
 
@@ -206,6 +208,8 @@ static func unlock_cost_mult() -> int:
 
 ## Credit cost to unlock a part blueprint: 25x the base resource value of the part's cost.
 func unlock_cost(part_id: String) -> int:
+	if not DB.parts.has(part_id):
+		return 0
 	var def: Dictionary = DB.part(part_id)
 	if def.is_empty():
 		return 0
@@ -223,13 +227,13 @@ func unlock_cost(part_id: String) -> int:
 func available(part_id: String) -> bool:
 	if Game.is_creative():
 		return true
-	return unlocked.has(part_id)
+	return bool(unlocked.get(part_id, false))
 
 ## Unlocks a blueprint blueprint for credits. False when unknown, already unlocked or too poor.
 func unlock_blueprint(part_id: String) -> bool:
-	if part_id == "" or DB.part(part_id).is_empty():
+	if part_id == "" or not DB.parts.has(part_id):
 		return false
-	if unlocked.has(part_id):
+	if bool(unlocked.get(part_id, false)):
 		return false
 	if Game.is_creative():
 		unlocked[part_id] = true
@@ -360,11 +364,12 @@ func save_data() -> Dictionary:
 	for k_v: Variant in bank:
 		var id := str(k_v)
 		var q := int(bank[k_v])
-		if q > 0 and not DB.res(id).is_empty():
+		if q > 0 and DB.resources.has(id):
 			bank_out[id] = q
 	var unlocked_out: Dictionary = {}
 	for k2: Variant in unlocked:
-		unlocked_out[str(k2)] = true
+		if bool(unlocked[k2]):
+			unlocked_out[str(k2)] = true
 	var gear_out: Dictionary = {}
 	for k3: Variant in gear_levels:
 		var gid := str(k3)
@@ -389,7 +394,7 @@ func load_data(d: Dictionary) -> void:
 	if bank_v is Dictionary:
 		for k_v: Variant in (bank_v as Dictionary):
 			var id := str(k_v)
-			if DB.res(id).is_empty():
+			if not DB.resources.has(id):
 				continue
 			var q := _to_int((bank_v as Dictionary)[k_v])
 			if q > 0:
@@ -400,9 +405,9 @@ func load_data(d: Dictionary) -> void:
 		for k2: Variant in (unl_v as Dictionary):
 			var pid := str(k2)
 			var flag: Variant = (unl_v as Dictionary)[k2]
-			if flag is bool and not bool(flag):
+			if not bool(flag):
 				continue
-			if DB.part(pid).is_empty():
+			if not DB.parts.has(pid):
 				continue
 			unlocked[pid] = true
 	var gear_v: Variant = d.get("gear_levels", {})

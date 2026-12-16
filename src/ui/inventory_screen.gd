@@ -85,6 +85,7 @@ var _entry_count: int = 0
 var _total_h: float = 0.0
 var _visible_rows: Array[Dictionary] = []
 var _hits: Array[Dictionary] = []
+var _cd: CanvasItem = null              # content canvas currently drawing (rows draw on it)
 
 # --- lifecycle ---------------------------------------------------------------------------------
 
@@ -254,7 +255,7 @@ func _parts_sorted() -> Array[String]:
 		var ta := int(da.get("tier", 1))
 		var tb := int(db.get("tier", 1))
 		if ta != tb:
-			return ta > tb
+			return ta < tb
 		return str(da.get("name", a)).to_lower() < str(db.get("name", b)).to_lower()
 	)
 	return ids
@@ -299,6 +300,8 @@ func _build_resources() -> void:
 		var qty := inventory.count(id)
 		if qty <= 0:
 			continue
+		if not DB.resources.has(id):
+			continue
 		var def: Dictionary = DB.res(id)
 		if def.is_empty():
 			continue
@@ -316,9 +319,10 @@ func _build_resources() -> void:
 	for c: String in CAT_ORDER:
 		if by_cat.has(c):
 			cats.append(c)
-		by_cat.erase(c)
 	for c2_v: Variant in by_cat:
-		cats.append(str(c2_v))
+		var c2 := str(c2_v)
+		if not CAT_ORDER.has(c2):
+			cats.append(c2)
 	var inner_w := _content_rect.size.x - 16.0
 	var cols := maxi(1, int((inner_w + CARD_GAP) / (258.0 + CARD_GAP)))
 	var card_w := (inner_w - CARD_GAP * float(cols - 1)) / float(cols)
@@ -502,7 +506,7 @@ func _update_visible() -> void:
 			_visible_rows.append({"row": row, "y": y, "x": rows_x, "w": rows_w})
 			var typ := str(row.get("type", ""))
 			if typ == "craft_row":
-				var btn_w := 62.0
+				var btn_w := 84.0
 				var btn_h := 30.0
 				var gap := 6.0
 				var bx := rows_x + rows_w - 10.0 - (btn_w * 3.0 + gap * 2.0)
@@ -695,13 +699,14 @@ func _text_right(right_x: float, baseline: float, text: String, font_size: int, 
 	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	draw_string(_font, Vector2(right_x - w, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
 
-func _draw_btn(rect: Rect2, label: String, style: StyleBoxFlat, enabled: bool, font_size: int = 13, col_override: Color = Color(0, 0, 0, 0)) -> void:
-	draw_style_box(style, rect)
+func _draw_btn(rect: Rect2, label: String, style: StyleBoxFlat, enabled: bool, font_size: int = 13, col_override: Color = Color(0, 0, 0, 0), on_content: bool = false) -> void:
+	var ci: CanvasItem = _cd if (on_content and _cd != null) else self
+	ci.draw_style_box(style, rect)
 	var col := col_override
 	if col.a <= 0.0:
 		col = Color(0.94, 1.0, 0.99, 1.0) if enabled else UiTheme.TEXT_FAINT
 	var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	draw_string(_font, Vector2(rect.position.x + (rect.size.x - w) * 0.5, rect.position.y + rect.size.y * 0.5 + float(font_size) * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, col)
+	ci.draw_string(_font, Vector2(rect.position.x + (rect.size.x - w) * 0.5, rect.position.y + rect.size.y * 0.5 + float(font_size) * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, col)
 
 func _draw() -> void:
 	if _font == null:
@@ -746,6 +751,7 @@ func _draw() -> void:
 func draw_content(canvas: Control) -> void:
 	if _font == null:
 		_font = ThemeDB.fallback_font
+	_cd = canvas
 	var origin := _content_rect.position
 	if tab == "craft":
 		for cr_v: Dictionary in _chip_rects:
@@ -753,10 +759,10 @@ func draw_content(canvas: Control) -> void:
 			var rr: Rect2 = (cr_v["rect"] as Rect2)
 			var local := Rect2(rr.position - origin, rr.size)
 			var sel := cat == craft_cat
-			draw_style_box(_sb_chip_sel if sel else _sb_chip, local)
+			canvas.draw_style_box(_sb_chip_sel if sel else _sb_chip, local)
 			var label := str(CRAFT_FILTER_LABELS[cat])
 			var lw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
-			draw_string(_font, Vector2(local.position.x + (local.size.x - lw) * 0.5, local.position.y + local.size.y * 0.5 + 4.5), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, Color(0.95, 1.0, 0.99, 1.0) if sel else UiTheme.TEXT_DIM)
+			canvas.draw_string(_font, Vector2(local.position.x + (local.size.x - lw) * 0.5, local.position.y + local.size.y * 0.5 + 4.5), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13, Color(0.95, 1.0, 0.99, 1.0) if sel else UiTheme.TEXT_DIM)
 	for vr_v: Variant in _visible_rows:
 		var vr: Dictionary = vr_v
 		var row: Dictionary = vr["row"]
@@ -767,23 +773,27 @@ func draw_content(canvas: Control) -> void:
 		var bar_x := _content_rect.size.x - 8.0
 		var bar_y := _rows_offset
 		var bar_h := maxf(_content_rect.size.y - _rows_offset - 4.0, 10.0)
-		draw_rect(Rect2(bar_x, bar_y, 5.0, bar_h), Color(1, 1, 1, 0.06), true)
+		canvas.draw_rect(Rect2(bar_x, bar_y, 5.0, bar_h), Color(1, 1, 1, 0.06), true)
 		var thumb_h := maxf(bar_h * bar_h / maxf(_total_h, 1.0), 22.0)
 		var travel := maxf(bar_h - thumb_h, 1.0)
 		var thumb_y := bar_y + travel * clampf(scroll / _max_scroll, 0.0, 1.0)
-		draw_style_box(_sb_thumb, Rect2(bar_x, thumb_y, 5.0, thumb_h))
+		canvas.draw_style_box(_sb_thumb, Rect2(bar_x, thumb_y, 5.0, thumb_h))
+	_cd = null
 
 func _draw_row(row: Dictionary, rect: Rect2) -> void:
+	var ci := _cd
+	if ci == null:
+		return
 	match str(row.get("type", "")):
 		"cat":
-			draw_string(_font, Vector2(rect.position.x + 4.0, rect.position.y + 20.0), str(row.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEAL_SOFT)
+			ci.draw_string(_font, Vector2(rect.position.x + 4.0, rect.position.y + 20.0), str(row.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEAL_SOFT)
 			var lw := _font.get_string_size(str(row.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
-			draw_line(Vector2(rect.position.x + lw + 16.0, rect.position.y + 16.0), Vector2(rect.position.x + rect.size.x - 8.0, rect.position.y + 16.0), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.16), 1.0)
+			ci.draw_line(Vector2(rect.position.x + lw + 16.0, rect.position.y + 16.0), Vector2(rect.position.x + rect.size.x - 8.0, rect.position.y + 16.0), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.16), 1.0)
 		"empty":
-			draw_style_box(_sb_row, rect)
+			ci.draw_style_box(_sb_row, rect)
 			var t := str(row.get("text", ""))
 			var tw := _font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x
-			draw_string(_font, Vector2(rect.position.x + maxf((rect.size.x - tw) * 0.5, 12.0), rect.position.y + 44.0), _fit(t, 14, rect.size.x - 24.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UiTheme.TEXT_DIM)
+			ci.draw_string(_font, Vector2(rect.position.x + maxf((rect.size.x - tw) * 0.5, 12.0), rect.position.y + 44.0), _fit(t, 14, rect.size.x - 24.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UiTheme.TEXT_DIM)
 		"res_line":
 			_draw_res_line(row, rect)
 		"craft_row":
@@ -794,54 +804,56 @@ func _draw_row(row: Dictionary, rect: Rect2) -> void:
 			_draw_part_row(row, rect)
 
 func _draw_res_line(row: Dictionary, rect: Rect2) -> void:
+	var ci := _cd
 	var items: Array = row.get("items", [])
 	var card_w := float(row.get("card_w", 260.0))
 	var i := 0
 	for item_v: Variant in items:
 		var item: Dictionary = item_v
 		var cr := Rect2(rect.position.x + float(i) * (card_w + CARD_GAP), rect.position.y, card_w, CARD_H)
-		draw_style_box(_sb_card, cr)
+		ci.draw_style_box(_sb_card, cr)
 		var cid := str(item.get("id", ""))
 		var col: Color = item.get("color", Color(0.6, 0.7, 0.8))
-		draw_rect(Rect2(cr.position.x + 1.5, cr.position.y + 8.0, 3.0, cr.size.y - 16.0), Color(col.r, col.g, col.b, 0.85), true)
+		ci.draw_rect(Rect2(cr.position.x + 1.5, cr.position.y + 8.0, 3.0, cr.size.y - 16.0), Color(col.r, col.g, col.b, 0.85), true)
 		var icon_rect := Rect2(cr.position.x + 12.0, cr.position.y + 10.0, 26.0, 26.0)
 		if Art.has("icon:" + cid):
 			var ic: Texture2D = Art.icon(cid)
 			if ic != null:
-				draw_texture_rect(ic, icon_rect, false, Color(1, 1, 1, 0.95))
+				ci.draw_texture_rect(ic, icon_rect, false, Color(1, 1, 1, 0.95))
 			else:
-				draw_circle(icon_rect.position + icon_rect.size * 0.5, 8.0, col)
+				ci.draw_circle(icon_rect.position + icon_rect.size * 0.5, 8.0, col)
 		else:
-			draw_circle(icon_rect.position + icon_rect.size * 0.5, 8.0, col)
+			ci.draw_circle(icon_rect.position + icon_rect.size * 0.5, 8.0, col)
 		var count_txt := "×%d" % int(item.get("count", 0))
 		var cw := _font.get_string_size(count_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15).x
-		draw_string(_font, Vector2(cr.end.x - 10.0 - cw, cr.position.y + 26.0), count_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UiTheme.TEAL)
+		ci.draw_string(_font, Vector2(cr.end.x - 10.0 - cw, cr.position.y + 26.0), count_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UiTheme.TEAL)
 		var name_w := card_w - 46.0 - cw - 16.0
-		draw_string(_font, Vector2(cr.position.x + 46.0, cr.position.y + 25.0), _fit(str(item.get("name", cid)), 14, name_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UiTheme.TEXT)
+		ci.draw_string(_font, Vector2(cr.position.x + 46.0, cr.position.y + 25.0), _fit(str(item.get("name", cid)), 14, name_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14, UiTheme.TEXT)
 		var usable := USABLE.has(cid)
 		var sub_w := card_w - 48.0 - (54.0 if usable else 8.0)
 		var sub := "value %d cr  ·  stack %d cr" % [int(item.get("value", 0)), int(item.get("value", 0)) * int(item.get("count", 0))]
-		draw_string(_font, Vector2(cr.position.x + 46.0, cr.position.y + 46.0), _fit(sub, 11, sub_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_DIM)
+		ci.draw_string(_font, Vector2(cr.position.x + 46.0, cr.position.y + 46.0), _fit(sub, 11, sub_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_DIM)
 		if usable:
 			var ur := Rect2(cr.end.x - 52.0, cr.position.y + CARD_H - 26.0, 44.0, 20.0)
-			_draw_btn(ur, "Use", _sb_btn, true, 11)
+			_draw_btn(ur, "Use", _sb_btn, true, 11, Color(0, 0, 0, 0), true)
 		i += 1
 
 func _draw_craft_row(row: Dictionary, rect: Rect2) -> void:
-	draw_style_box(_sb_row, rect)
+	var ci := _cd
+	ci.draw_style_box(_sb_row, rect)
 	var craftable := bool(row.get("craftable", false)) and int(row.get("max_times", 0)) > 0
-	var text_w := rect.size.x - 230.0
+	var text_w := rect.size.x - 294.0
 	var x := rect.position.x + 14.0
 	var y := rect.position.y
 	var name_col := UiTheme.TEXT if craftable else UiTheme.TEXT_DIM
-	draw_string(_font, Vector2(x, y + 23.0), _fit(str(row.get("name", "")), 16, text_w - 150.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, name_col)
+	ci.draw_string(_font, Vector2(x, y + 23.0), _fit(str(row.get("name", "")), 16, text_w - 150.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, name_col)
 	# Category chip.
 	var cat := str(row.get("cat", ""))
 	var cat_label := cat.to_upper()
 	var chip_w := _font.get_string_size(cat_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10).x + 14.0
 	var chip_r := Rect2(x + minf(text_w - 150.0, _font.get_string_size(_fit(str(row.get("name", "")), 16, text_w - 150.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16).x) + 12.0, y + 9.0, chip_w, 18.0)
-	draw_style_box(_sb_chip, chip_r)
-	draw_string(_font, Vector2(chip_r.position.x + 7.0, chip_r.position.y + 13.0), cat_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, UiTheme.TEAL_SOFT)
+	ci.draw_style_box(_sb_chip, chip_r)
+	ci.draw_string(_font, Vector2(chip_r.position.x + 7.0, chip_r.position.y + 13.0), cat_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, UiTheme.TEAL_SOFT)
 	# Output hint (line 1 right side).
 	var outs: Array = row.get("outputs_info", [])
 	if not outs.is_empty():
@@ -852,8 +864,8 @@ func _draw_craft_row(row: Dictionary, rect: Rect2) -> void:
 				otext += "  "
 			otext += "→ %d %s" % [int(ov.get("qty", 1)), str(ov.get("name", ""))]
 		var ow := _font.get_string_size(otext, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
-		draw_string(_font, Vector2(x + text_w - ow, y + 23.0), otext, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEAL if craftable else UiTheme.TEXT_FAINT)
-	draw_string(_font, Vector2(x, y + 43.0), _fit(str(row.get("desc", "")), 12, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
+		ci.draw_string(_font, Vector2(x + text_w - ow, y + 23.0), otext, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEAL if craftable else UiTheme.TEXT_FAINT)
+	ci.draw_string(_font, Vector2(x, y + 43.0), _fit(str(row.get("desc", "")), 12, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
 	# Inputs have/need.
 	var ix := x
 	var baseline := y + 71.0
@@ -863,31 +875,32 @@ func _draw_craft_row(row: Dictionary, rect: Rect2) -> void:
 		var iv: Dictionary = iv_v
 		var ok := bool(iv.get("ok", false))
 		var label := str(iv.get("name", ""))
-		draw_circle(Vector2(ix + 4.0, baseline - 4.0), 3.0, iv.get("color", UiTheme.TEAL) if ok else Color(0.8, 0.3, 0.3))
+		ci.draw_circle(Vector2(ix + 4.0, baseline - 4.0), 3.0, iv.get("color", UiTheme.TEAL) if ok else Color(0.8, 0.3, 0.3))
 		ix += 12.0
 		var lw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
 		if ix + lw > max_x:
 			break
-		draw_string(_font, Vector2(ix, baseline), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
+		ci.draw_string(_font, Vector2(ix, baseline), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
 		ix += lw + 4.0
 		var qty_txt := "%d/%d" % [int(iv.get("have", 0)), int(iv.get("need", 0))]
 		var qw := _font.get_string_size(qty_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
 		if ix + qw > max_x:
 			break
-		draw_string(_font, Vector2(ix, baseline), qty_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.GREEN if ok else UiTheme.RED)
+		ci.draw_string(_font, Vector2(ix, baseline), qty_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.GREEN if ok else UiTheme.RED)
 		ix += qw + 16.0
 	# Buttons.
-	var btn_w := 62.0
+	var btn_w := 84.0
 	var btn_h := 30.0
 	var gap := 6.0
 	var bx := rect.end.x - 10.0 - (btn_w * 3.0 + gap * 2.0)
 	var by := y + rect.size.y * 0.5 - btn_h * 0.5
-	_draw_btn(Rect2(bx, by, btn_w, btn_h), "×1", _sb_btn_primary if craftable else _sb_btn_disabled, craftable, 13)
-	_draw_btn(Rect2(bx + btn_w + gap, by, btn_w, btn_h), "×5", _sb_btn if craftable else _sb_btn_disabled, craftable, 13)
-	_draw_btn(Rect2(bx + (btn_w + gap) * 2.0, by, btn_w, btn_h), "All", _sb_btn if craftable else _sb_btn_disabled, craftable, 13)
+	_draw_btn(Rect2(bx, by, btn_w, btn_h), "Craft ×1", _sb_btn_primary if craftable else _sb_btn_disabled, craftable, 12, Color(0, 0, 0, 0), true)
+	_draw_btn(Rect2(bx + btn_w + gap, by, btn_w, btn_h), "Craft ×5", _sb_btn if craftable else _sb_btn_disabled, craftable, 12, Color(0, 0, 0, 0), true)
+	_draw_btn(Rect2(bx + (btn_w + gap) * 2.0, by, btn_w, btn_h), "Craft All", _sb_btn if craftable else _sb_btn_disabled, craftable, 12, Color(0, 0, 0, 0), true)
 
 func _draw_upgrade_row(row: Dictionary, rect: Rect2) -> void:
-	draw_style_box(_sb_row, rect)
+	var ci := _cd
+	ci.draw_style_box(_sb_row, rect)
 	var x := rect.position.x + 14.0
 	var y := rect.position.y
 	var text_w := rect.size.x - 140.0
@@ -895,39 +908,40 @@ func _draw_upgrade_row(row: Dictionary, rect: Rect2) -> void:
 	var max_lv := int(row.get("max_level", 0))
 	var is_max := bool(row.get("is_max", false))
 	var can_buy := bool(row.get("can_buy", false))
-	draw_string(_font, Vector2(x, y + 22.0), _fit(str(row.get("name", "")), 16, text_w - 120.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, UiTheme.TEXT)
+	ci.draw_string(_font, Vector2(x, y + 22.0), _fit(str(row.get("name", "")), 16, text_w - 120.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, UiTheme.TEXT)
 	# Level pips.
 	var pip_x := x + minf(text_w - 100.0, _font.get_string_size(_fit(str(row.get("name", "")), 16, text_w - 120.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16).x) + 14.0
 	for i in max_lv:
 		var c := Vector2(pip_x + float(i) * 14.0, y + 17.0)
 		if i < lv:
-			draw_circle(c, 5.0, UiTheme.TEAL)
+			ci.draw_circle(c, 5.0, UiTheme.TEAL)
 		else:
-			draw_arc(c, 4.5, 0.0, TAU, 16, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.45), 1.4, true)
-	draw_string(_font, Vector2(pip_x + float(max_lv) * 14.0 + 4.0, y + 21.0), "Lv %d/%d" % [lv, max_lv], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_DIM)
-	draw_string(_font, Vector2(x, y + 42.0), _fit(str(row.get("desc", "")), 12, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
-	draw_string(_font, Vector2(x, y + 60.0), "Now: %s%s" % [str(row.get("effect_now", "")), ("  →  " + str(row.get("effect_next", ""))) if not is_max else ""], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEAL_SOFT if lv > 0 else UiTheme.TEXT_FAINT)
+			ci.draw_arc(c, 4.5, 0.0, TAU, 16, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.45), 1.4, true)
+	ci.draw_string(_font, Vector2(pip_x + float(max_lv) * 14.0 + 4.0, y + 21.0), "Lv %d/%d" % [lv, max_lv], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_DIM)
+	ci.draw_string(_font, Vector2(x, y + 42.0), _fit(str(row.get("desc", "")), 12, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
+	ci.draw_string(_font, Vector2(x, y + 60.0), "Now: %s%s" % [str(row.get("effect_now", "")), ("  →  " + str(row.get("effect_next", ""))) if not is_max else ""], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEAL_SOFT if lv > 0 else UiTheme.TEXT_FAINT)
 	if is_max:
-		draw_string(_font, Vector2(x, y + 80.0), "MAX LEVEL", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.AMBER)
+		ci.draw_string(_font, Vector2(x, y + 80.0), "MAX LEVEL", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.AMBER)
 	else:
 		var cx := x
-		draw_string(_font, Vector2(cx, y + 80.0), "Next:", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
+		ci.draw_string(_font, Vector2(cx, y + 80.0), "Next:", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
 		cx += _font.get_string_size("Next: ", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x + 4.0
 		var cost_info: Array = row.get("cost_info", [])
 		for ci_v: Variant in cost_info:
-			var ci: Dictionary = ci_v
-			var ok := bool(ci.get("ok", false)) or Game.is_creative()
-			var label := "%s %d/%d" % [str(ci.get("name", "")), int(ci.get("have", 0)), int(ci.get("need", 0))]
+			var c2: Dictionary = ci_v
+			var ok := bool(c2.get("ok", false)) or Game.is_creative()
+			var label := "%s %d/%d" % [str(c2.get("name", "")), int(c2.get("have", 0)), int(c2.get("need", 0))]
 			var lw := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
 			if cx + lw > x + text_w:
 				break
-			draw_string(_font, Vector2(cx, y + 80.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.GREEN if ok else UiTheme.RED)
+			ci.draw_string(_font, Vector2(cx, y + 80.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.GREEN if ok else UiTheme.RED)
 			cx += lw + 14.0
 	var br := Rect2(rect.end.x - 106.0, y + rect.size.y * 0.5 - 17.0, 96.0, 34.0)
-	_draw_btn(br, "MAX" if is_max else "Buy", _sb_btn_primary if can_buy else _sb_btn_disabled, can_buy, 14)
+	_draw_btn(br, "MAX" if is_max else "Buy", _sb_btn_primary if can_buy else _sb_btn_disabled, can_buy, 14, Color(0, 0, 0, 0), true)
 
 func _draw_part_row(row: Dictionary, rect: Rect2) -> void:
-	draw_style_box(_sb_row, rect)
+	var ci := _cd
+	ci.draw_style_box(_sb_row, rect)
 	var x := rect.position.x + 12.0
 	var y := rect.position.y
 	var pid := str(row.get("id", ""))
@@ -935,25 +949,27 @@ func _draw_part_row(row: Dictionary, rect: Rect2) -> void:
 	var icon_rect := Rect2(x, y + 12.0, 34.0, 34.0)
 	var tex: Texture2D = Art.part_tex(pid, 0)
 	if tex != null:
-		draw_texture_rect_region(tex, icon_rect, Art.part_rect(pid, 0), Color(1, 1, 1, 0.95) if unlocked else Color(0.48, 0.52, 0.60, 0.55))
-	draw_rect(icon_rect, Color(0.1, 0.14, 0.2, 0.7), false, 1.0)
+		ci.draw_texture_rect_region(tex, icon_rect, Art.part_rect(pid, 0), Color(1, 1, 1, 0.95) if unlocked else Color(0.48, 0.52, 0.60, 0.55))
+	ci.draw_rect(icon_rect, Color(0.1, 0.14, 0.2, 0.7), false, 1.0)
 	# Fallback icon badge when the atlas has no sprite for the part.
 	if Art.has("icon:" + pid) and not unlocked:
 		var ic: Texture2D = Art.icon("lock")
 		if ic != null:
-			draw_texture_rect(ic, Rect2(x + 22.0, y + 32.0, 14.0, 14.0), false, Color(1.0, 0.8, 0.45, 0.95))
+			ci.draw_texture_rect(ic, Rect2(x + 22.0, y + 32.0, 14.0, 14.0), false, Color(1.0, 0.8, 0.45, 0.95))
 	var text_x := x + 46.0
 	var right_reserved := 116.0
 	var text_w := rect.size.x - 46.0 - right_reserved
 	var tier := int(row.get("tier", 1))
-	draw_string(_font, Vector2(text_x, y + 23.0), _fit(str(row.get("name", "")), 15, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UiTheme.TEXT if unlocked else UiTheme.TEXT_DIM)
+	ci.draw_string(_font, Vector2(text_x, y + 23.0), _fit(str(row.get("name", "")), 15, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, UiTheme.TEXT if unlocked else UiTheme.TEXT_DIM)
 	var sub := "Tier %d  ·  %s" % [tier, str(row.get("cat", "")).capitalize()]
 	if not unlocked:
 		sub += "  ·  unlock %d cr" % int(row.get("cost", 0))
-	draw_string(_font, Vector2(text_x, y + 42.0), _fit(sub, 11, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_DIM)
+	ci.draw_string(_font, Vector2(text_x, y + 42.0), _fit(sub, 11, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_DIM)
 	if unlocked:
-		_text_right(rect.end.x - 12.0, y + 33.0, "UNLOCKED", 12, UiTheme.TEAL)
+		var ul_txt := "UNLOCKED"
+		var ul_w := _font.get_string_size(ul_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
+		ci.draw_string(_font, Vector2(rect.end.x - 12.0 - ul_w, y + 33.0), ul_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEAL)
 	else:
 		var can_unlock := bool(row.get("can_unlock", false))
 		var ur := Rect2(rect.end.x - 102.0, y + rect.size.y * 0.5 - 15.0, 92.0, 30.0)
-		_draw_btn(ur, "Unlock", _sb_btn_primary if can_unlock else _sb_btn_disabled, can_unlock, 13)
+		_draw_btn(ur, "Unlock", _sb_btn_primary if can_unlock else _sb_btn_disabled, can_unlock, 13, Color(0, 0, 0, 0), true)

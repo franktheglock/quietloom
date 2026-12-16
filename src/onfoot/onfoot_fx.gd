@@ -205,7 +205,11 @@ func _draw_markers() -> void:
 		var pulse := 0.65 + 0.35 * sin(float(m["age"]) * 5.0)
 		draw_arc(Vector2(p.x, p.y), 7.0, 0.0, TAU, 20, Color(col.r, col.g, col.b, 0.35 * pulse), 1.0, true)
 		var r := 3.1
-		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)]), Color(col.r, col.g, col.b, 0.92))
+		var diamond_col := Color(col.r, col.g, col.b, 0.92)
+		# Rotated square (diamond) via draw_rect: avoids polygon triangulation at world coordinates.
+		draw_set_transform(c, PI * 0.25, Vector2.ONE)
+		draw_rect(Rect2(-r * 0.72, -r * 0.72, r * 1.44, r * 1.44), diamond_col, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		draw_circle(c, 1.1, Color(1.0, 1.0, 1.0, 0.85))
 
 func _draw_beam() -> void:
