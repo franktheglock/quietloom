@@ -83,12 +83,14 @@ func _ready() -> void:
 	Ev.on(EV_SCREEN_CLOSED, _on_screen_closed)
 	Ev.on("character_died", _on_character_died)
 	Ev.on("vessel_destroyed", _on_vessel_destroyed)
+	Ev.on("docked", _on_docked_safe)
 
 func _exit_tree() -> void:
 	Ev.off(EV_SCREEN_OPENED, _on_screen_opened)
 	Ev.off(EV_SCREEN_CLOSED, _on_screen_closed)
 	Ev.off("character_died", _on_character_died)
 	Ev.off("vessel_destroyed", _on_vessel_destroyed)
+	Ev.off("docked", _on_docked_safe)
 	if pause_aim != null and is_instance_valid(pause_aim):
 		pause_aim.cancel_all()
 	if _death_paused_by_us and is_inside_tree():
@@ -772,7 +774,9 @@ func _close_death_screen() -> void:
 func death_cause() -> String:
 	return _last_death_cause
 
-## Respawns the player in a fresh ExampleDesigns.starter_ship() at the arena spawn, back in PILOT.
+## Respawns the player in a fresh ship back in PILOT. Arena: at the arena spawn. Galaxy: at the
+## last safe station (or the starting station), losing the old ship and its cargo but keeping the
+## Inventory bank/credits, blueprints and discoveries (all owned by the persistent providers).
 func respawn() -> void:
 	if not is_inside_tree():
 		return
@@ -785,6 +789,8 @@ func respawn() -> void:
 	if boarding != null and is_instance_valid(boarding):
 		boarding.abort_dock()
 	var old_v: Vessel = vessel if _vessel_valid() else null
+	var old_id: int = old_v.get_instance_id() if old_v != null else 0
+	var old_cargo: Dictionary = old_v.cargo.duplicate() if old_v != null else {}
 	_clear_pilot_visibility()
 	vessel = null
 	if old_v != null:
@@ -793,21 +799,60 @@ func respawn() -> void:
 		if old_v.pilot == self or old_v.pilot == character:
 			old_v.pilot = null
 		_write_neutral_to(old_v)
+		old_v.cargo.clear()
 		old_v.queue_free()
 	if onfoot != null and is_instance_valid(onfoot):
 		onfoot.on_respawn()
 	_free_character()
 	if gadgets != null and is_instance_valid(gadgets):
 		gadgets.clear_all()
-	var spawn := Vector2.ZERO
-	if Game.world != null and is_instance_valid(Game.world):
-		var sp: Variant = Game.world.get("spawn_point")
-		if sp is Vector2:
-			spawn = sp as Vector2
 	seated = false
 	_last_death_cause = ""
 	_set_state(State.PILOT)
-	var nv := spawn_ship(ExampleDesigns.starter_ship(), spawn, 0.0)
+	var galaxy_mode: bool = Game.world is StarSystem and current_galaxy() != null
+	var safe := _safe_station_info()
+	var nv: Vessel = null
+	if galaxy_mode:
+		var req_sid := int(safe.get("sid", -1))
+		if req_sid < 0:
+			var main_n := Game.main
+			if main_n != null and is_instance_valid(main_n):
+				var ss_v: Variant = (main_n as Object).get("_start_system")
+				if ss_v is int:
+					req_sid = int(ss_v)
+			if req_sid < 0:
+				req_sid = Galaxy.HOME_ID
+		var sys := Game.world as StarSystem
+		if sys.sid != req_sid or sys.details.is_empty():
+			enter_system(req_sid, Vector2.INF, 0.0)
+			sys = Game.world as StarSystem
+		var spawn_pos := sys.spawn_point
+		var stid := int(safe.get("station_id", 0))
+		var station := _find_system_station(sys, stid)
+		if station != null:
+			var sc := Targeting.center(station)
+			var dir := spawn_pos - sc
+			if dir.length_squared() < 1.0:
+				dir = Vector2.RIGHT
+			spawn_pos = sc + dir.normalized() * 760.0
+		var design: ShipDesign = null
+		var main_d := Game.main
+		if main_d != null and is_instance_valid(main_d) and (main_d as Object).has_method("_galaxy_starter_design"):
+			var dv: Variant = (main_d as Object).call("_galaxy_starter_design")
+			if dv is ShipDesign:
+				design = dv as ShipDesign
+		if design == null:
+			design = ExampleDesigns.starter_ship()
+		nv = spawn_ship(design, spawn_pos, 0.0)
+		if nv != null:
+			nv.add_cargo("warp_fuel", 2)
+	else:
+		var spawn := Vector2.ZERO
+		if Game.world != null and is_instance_valid(Game.world):
+			var sp: Variant = Game.world.get("spawn_point")
+			if sp is Vector2:
+				spawn = sp as Vector2
+		nv = spawn_ship(ExampleDesigns.starter_ship(), spawn, 0.0)
 	if nv != null:
 		nv.pilot = self
 		_set_state(State.PILOT)
@@ -815,7 +860,46 @@ func respawn() -> void:
 		if cam != null and is_instance_valid(cam):
 			cam.set_target(nv, _vessel_radius(nv))
 			cam.reset_zoom_nudge()
-	Ev.emit("player_respawned", {"vessel": nv})
+	Ev.emit("player_respawned", {
+		"vessel": nv, "lost_ship_id": old_id, "lost_cargo": old_cargo,
+		"safe_station": safe, "galaxy_mode": galaxy_mode,
+	})
+
+func _find_system_station(sys: StarSystem, station_id: int) -> Vessel:
+	if sys == null:
+		return null
+	for st_v: Variant in sys.station_list:
+		if not (st_v is Vessel) or not is_instance_valid(st_v):
+			continue
+		var st := st_v as Vessel
+		if int(st.get_meta("station_id", -1)) == station_id:
+			return st
+	if not sys.station_list.is_empty() and sys.station_list[0] is Vessel and is_instance_valid(sys.station_list[0] as Vessel):
+		return sys.station_list[0] as Vessel
+	return null
+
+func _safe_station_info() -> Dictionary:
+	var svc_v: Variant = _manager("services")
+	if svc_v is StationServices:
+		var info := (svc_v as StationServices).last_safe_station()
+		if not info.is_empty():
+			return info
+	var inv := Inventory.current()
+	if inv != null and inv.last_safe_station != "":
+		var main_n := Game.main
+		if main_n != null and is_instance_valid(main_n):
+			var gv: Variant = (main_n as Object).get("galaxy")
+			if gv is Galaxy:
+				var g := gv as Galaxy
+				for sid in g.systems.size():
+					if not bool(g.systems[sid].get("has_station", false)):
+						continue
+					var stations: Array = g.system_details(sid).get("stations", [])
+					for st_v: Variant in stations:
+						if st_v is Dictionary and str((st_v as Dictionary).get("name", "")) == inv.last_safe_station:
+							return {"sid": sid, "station_id": int((st_v as Dictionary).get("id", 0)), "name": inv.last_safe_station}
+		return {"sid": -1, "station_id": 0, "name": inv.last_safe_station}
+	return {}
 
 # --- screens --------------------------------------------------------------------------------
 
@@ -858,6 +942,207 @@ func open_builder(args: Dictionary = {}) -> Node:
 		Ev.toast("Ship builder could not be opened.", "warn")
 	return scr
 
+# --- economy: stations / wreck scrapping / ruins / last safe station --------------------------
+
+func _main_ref() -> Node:
+	if Game.main != null and is_instance_valid(Game.main):
+		return Game.main
+	return null
+
+func _manager(prop: String) -> Variant:
+	var m := _main_ref()
+	if m == null:
+		return null
+	return m.get(prop)
+
+func _station_is_station(v: Variant) -> bool:
+	return v is Vessel and is_instance_valid(v) and Inventory.is_station(v as Vessel)
+
+func _docked_station() -> Vessel:
+	if not _vessel_valid() or boarding == null or not is_instance_valid(boarding):
+		return null
+	if not Boarding.is_docked(vessel):
+		return null
+	for lv: Vessel in Boarding.linked_vessels(vessel, false):
+		if _station_is_station(lv):
+			return lv
+	return null
+
+func _docked_wreck() -> Vessel:
+	if not _vessel_valid() or boarding == null or not is_instance_valid(boarding):
+		return null
+	if not Boarding.is_docked(vessel):
+		return null
+	var sv: Variant = _manager("salvage")
+	for lv: Vessel in Boarding.linked_vessels(vessel, false):
+		if sv is SalvageManager:
+			var sm := sv as SalvageManager
+			if sm.is_scrap_target(lv) and not sm.is_scrapped(lv):
+				return lv
+	return null
+
+func _station_access(station: Vessel) -> Dictionary:
+	var rep_v: Variant = _manager("reputation")
+	if rep_v is ReputationManager:
+		return (rep_v as ReputationManager).station_access(station)
+	return {"allowed": true, "dock_allowed": true, "trade_allowed": true, "missions_allowed": true, "hostile": false, "embargoed": false, "reason": ""}
+
+func _scrap_target() -> Vessel:
+	if not _vessel_valid():
+		return null
+	var sv: Variant = _manager("salvage")
+	if not (sv is SalvageManager):
+		return null
+	var sm := sv as SalvageManager
+	var from_pos := vessel_center()
+	return sm.target_for_player(self, from_pos)
+
+func _scrap_vessel(target: Vessel) -> bool:
+	var sv: Variant = _manager("salvage")
+	if not (sv is SalvageManager) or target == null or not is_instance_valid(target):
+		return false
+	var res := (sv as SalvageManager).scrap(target)
+	if not bool(res.get("ok", false)):
+		var reason := str(res.get("reason", "Cannot scrap that."))
+		if reason != "":
+			Ev.toast(reason, "warn")
+		return false
+	return true
+
+func _open_station_services(station: Vessel, service: String = "") -> bool:
+	var m := _main_ref()
+	if m != null and (m as Object).has_method("open_station_screen"):
+		var scr_v: Variant = (m as Object).call("open_station_screen", station, service)
+		return scr_v != null
+	return false
+
+func open_decipher(args: Dictionary = {}) -> bool:
+	var m := _main_ref()
+	if m != null and (m as Object).has_method("open_decipher"):
+		return (m as Object).call("open_decipher", args) != null
+	return false
+
+func _on_docked_safe(data: Dictionary) -> void:
+	var target_v: Variant = data.get("target", null)
+	if not (target_v is Vessel) or not is_instance_valid(target_v):
+		return
+	if not Inventory.is_station(target_v as Vessel):
+		return
+	var vessel_v: Variant = data.get("vessel", null)
+	if vessel_v is Vessel and vessel_v != vessel:
+		return
+	var station := target_v as Vessel
+	var svc_v: Variant = _manager("services")
+	if svc_v is StationServices:
+		(svc_v as StationServices).record_safe_station(station)
+	else:
+		var inv := Inventory.current()
+		if inv != null:
+			inv.last_safe_station = str(station.get_meta("station_name", station.design.name if station.design != null else "Station"))
+
+func _service_label(service: String) -> String:
+	match service:
+		"market":
+			return "Station Market"
+		"missions":
+			return "Mission Board"
+		"shipyard":
+			return "Shipyard"
+		"hangar":
+			return "Hangar"
+		"crew":
+			return "Crew Office"
+		"bar":
+			return "Bar"
+		_:
+			return service.capitalize()
+
+## Service terminal in reach while walking inside a station interior.
+func _onfoot_station_terminal() -> Dictionary:
+	if state != State.ON_FOOT or character == null or not is_instance_valid(character) or not character.alive:
+		return {}
+	var v: Vessel = character.vessel
+	if v == null or not is_instance_valid(v) or not Inventory.is_station(v):
+		return {}
+	var inter: ShipInterior = v.get_interior()
+	if inter == null:
+		return {}
+	var prop: Dictionary = inter.prop_near(character.interior_pos, 20.0)
+	if prop.is_empty():
+		return {}
+	if str(prop.get("kind", "")) != "prop_terminal":
+		return {}
+	var svc := str(prop.get("service", ""))
+	if svc == "":
+		return {}
+	return {"service": svc, "prop": prop, "vessel": v}
+
+## Ruin / glyph stone in reach while walking on a planet surface.
+func _near_ruin_site() -> Dictionary:
+	if state != State.ON_FOOT or onfoot == null or not is_instance_valid(onfoot) or not onfoot.is_surface_outside():
+		return {}
+	if character == null or not is_instance_valid(character) or not character.alive:
+		return {}
+	var planet := onfoot.surface_planet
+	if planet == null or not is_instance_valid(planet):
+		return {}
+	var pos := character.world_pos()
+	var planet_name := str(planet.name)
+	# Ruin POI first (a ruin site is a bigger landmark than a single glyph tile).
+	var pois_v: Variant = planet.poi_list
+	if pois_v is Array:
+		for poi_v: Variant in (pois_v as Array):
+			if not (poi_v is Dictionary):
+				continue
+			var poi: Dictionary = poi_v
+			if str(poi.get("kind", "")) != "ruins":
+				continue
+			var wp_v: Variant = poi.get("world_pos", null)
+			if not (wp_v is Vector2):
+				continue
+			var reach := maxf(140.0, float(poi.get("radius", 120.0)) + 24.0)
+			if (wp_v as Vector2).distance_to(pos) <= reach:
+				return {
+					"kind": "ruin", "source_id": "poi:%d:%s" % [system_id, str(poi.get("id", ""))],
+					"planet": planet_name, "system_id": system_id, "poi": poi,
+				}
+	# Glyph stone tile in reach.
+	if planet.world != null and planet.gen != null:
+		var wt := planet.world_to_tile(pos)
+		for dy in range(-1, 2):
+			for dx in range(-1, 2):
+				var tx := wt.x + dx
+				var ty := wt.y + dy
+				var tid: int = planet.tile_at_tile(tx, ty)
+				if tid <= 0:
+					continue
+				var td := DB.tile(tid)
+				if str(td.get("key", "")) != "ruin_glyph":
+					continue
+				var tw: Vector2 = planet.tile_to_world(tx, ty)
+				if tw.distance_to(pos) <= 44.0:
+					return {
+						"kind": "glyph", "source_id": "glyph:%d:%s:%d:%d" % [system_id, planet_name, tx, ty],
+						"planet": planet_name, "system_id": system_id, "pos": tw,
+					}
+	return {}
+
+func _study_ruin_site(site: Dictionary) -> bool:
+	var lang_v: Variant = _manager("language")
+	if not (lang_v is LanguageManager):
+		return false
+	var lang := lang_v as LanguageManager
+	var res := lang.study_ruin(
+		str(site.get("source_id", "ruin")), str(site.get("planet", "")),
+		int(site.get("system_id", system_id)), "surface", true
+	)
+	var learned_v: Variant = res.get("learned", [])
+	if learned_v is Array and (learned_v as Array).is_empty():
+		Ev.toast("The glyphs hold no new words yet.", "info")
+	var ins_v: Variant = res.get("inscription", {})
+	var ins_id := str((ins_v as Dictionary).get("id", "")) if ins_v is Dictionary else ""
+	return open_decipher({"focus_inscription": ins_id})
+
 # --- prompts / HUD queries ------------------------------------------------------------------
 
 ## Primary interaction prompt for the HUD ("" when there is nothing to do).
@@ -867,7 +1152,15 @@ func prompt_text() -> String:
 			return "%s: Leave ship   ·   %s: Take off" % [Keys.label("interact"), Keys.label("land")]
 		return "%s: Take off" % Keys.label("land")
 	if state == State.ON_FOOT:
-		return onfoot.prompt if (onfoot != null and is_instance_valid(onfoot)) else ""
+		var term := _onfoot_station_terminal()
+		if not term.is_empty():
+			return "%s: %s" % [Keys.label("interact"), _service_label(str(term.get("service", "")))]
+		var of_prompt: String = onfoot.prompt if (onfoot != null and is_instance_valid(onfoot)) else ""
+		if of_prompt == "":
+			var site := _near_ruin_site()
+			if not site.is_empty():
+				return "%s: Decipher ruin" % Keys.label("interact")
+		return of_prompt
 	if state == State.PILOT:
 		if boarding == null or not is_instance_valid(boarding):
 			return ""
@@ -875,7 +1168,26 @@ func prompt_text() -> String:
 		if boarding.is_docking():
 			return "Docking…"
 		if boarding.has_candidate():
+			var cv: Vessel = boarding.candidate_vessel
+			if cv != null and _station_is_station(cv):
+				var ac := _station_access(cv)
+				if not bool(ac.get("dock_allowed", true)):
+					return "Docking refused — %s" % str(ac.get("reason", "hostile station"))
 			return "%s: Dock" % key
+		if _vessel_valid() and boarding.is_docked(vessel):
+			var st := _docked_station()
+			if st != null:
+				return "%s: Station services" % key
+			var wr := _docked_wreck()
+			if wr != null:
+				return "%s: Scrap wreck" % key
+		if _vessel_valid():
+			var scrap := _scrap_target()
+			if scrap != null:
+				var wn := "wreck"
+				if scrap.design != null and scrap.design.name != "":
+					wn = scrap.design.name
+				return "%s: Scrap %s" % [key, wn]
 		if _vessel_valid() and can_leave_cockpit():
 			return "%s: Leave cockpit" % key
 		return ""
@@ -884,12 +1196,19 @@ func prompt_text() -> String:
 ## Secondary prompt line under the primary one (e.g. "Hold F: Undock" while docked in PILOT).
 func prompt_secondary_text() -> String:
 	if state == State.ON_FOOT:
-		return onfoot.prompt_alt if (onfoot != null and is_instance_valid(onfoot)) else ""
+		var alt: String = onfoot.prompt_alt if (onfoot != null and is_instance_valid(onfoot)) else ""
+		if alt == "" and not _near_ruin_site().is_empty():
+			var of_p: String = onfoot.prompt if (onfoot != null and is_instance_valid(onfoot)) else ""
+			if of_p == "":
+				return "Study the Lanternkeeper glyphs"
+		return alt
 	if state == State.PILOT and _vessel_valid() and boarding != null and is_instance_valid(boarding):
 		if boarding.is_docking():
 			return ""
 		if not boarding.has_candidate() and boarding.is_docked(vessel):
 			return "Hold %s: Undock" % Keys.label("interact")
+		if not boarding.has_candidate() and not boarding.is_docked(vessel) and _scrap_target() != null and can_leave_cockpit():
+			return "%s: Leave cockpit" % Keys.label("interact")
 	return ""
 
 ## Active hack state for the HUD progress ring: {active, progress (0..1), label}.
@@ -916,6 +1235,30 @@ func fx_overlay() -> OnFootFx:
 # --- input / simulation ---------------------------------------------------------------------
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo:
+			if ke.keycode == KEY_K:
+				if is_inside_tree() and not get_tree().paused:
+					if open_decipher({}):
+						if get_viewport() != null:
+							get_viewport().set_input_as_handled()
+						return
+			if state == State.ON_FOOT and ke.is_action_pressed("interact"):
+				var term := _onfoot_station_terminal()
+				if not term.is_empty():
+					if get_viewport() != null:
+						get_viewport().set_input_as_handled()
+					_open_station_services(term.get("vessel") as Vessel, str(term.get("service", "")))
+					return
+				var of_p: String = onfoot.prompt if (onfoot != null and is_instance_valid(onfoot)) else ""
+				if of_p == "":
+					var site := _near_ruin_site()
+					if not site.is_empty():
+						if get_viewport() != null:
+							get_viewport().set_input_as_handled()
+						_study_ruin_site(site)
+						return
 	if state != State.PILOT and state != State.ON_FOOT:
 		return
 	if event is InputEventMouseButton:
@@ -1020,6 +1363,13 @@ func _handle_pilot_interact(delta: float) -> void:
 		_f_hold_active = false
 		_f_consumed = false
 		if f_just:
+			var cv: Vessel = boarding.candidate_vessel
+			if cv != null and _station_is_station(cv):
+				var ac := _station_access(cv)
+				if not bool(ac.get("dock_allowed", true)):
+					Ev.toast(str(ac.get("reason", "Docking refused.")), "warn")
+					Sfx.play("hack_fail", 0.4)
+					return
 			boarding.begin_dock(boarding.candidate_vessel, boarding.candidate)
 		return
 	if boarding.is_docked(vessel):
@@ -1038,17 +1388,29 @@ func _handle_pilot_interact(delta: float) -> void:
 				var was_tap: bool = _f_hold < UNDOCK_HOLD_TIME
 				_f_hold_active = false
 				if was_tap and not _f_consumed:
-					enter_on_foot()
+					var st := _docked_station()
+					if st != null:
+						_open_station_services(st, "")
+					else:
+						var wr := _docked_wreck()
+						if wr != null:
+							_scrap_vessel(wr)
+						else:
+							enter_on_foot()
 				if f_up:
 					_f_consumed = false
 		elif f_up:
 			_f_consumed = false
 		return
-	# Not docked: tap F to leave the cockpit.
+	# Not docked: tap F to scrap a derelict in reach, otherwise leave the cockpit.
 	_f_hold_active = false
 	_f_consumed = false
 	if f_just:
-		enter_on_foot()
+		var scrap := _scrap_target()
+		if scrap != null:
+			_scrap_vessel(scrap)
+		else:
+			enter_on_foot()
 
 ## Writes the flight actions into the vessel's control dictionary (local x fwd, local y right).
 func _write_pilot_controls(v: Vessel) -> void:
@@ -1164,6 +1526,9 @@ func _enter_system_internal(sid: int, arrival_pos: Vector2, rot: float) -> bool:
 	system_id = target
 	galaxy.mark_visited(target)
 	galaxy.record_known_stations(target, sys.details, true)
+	var sv: Variant = _manager("salvage")
+	if sv is SalvageManager:
+		(sv as SalvageManager).apply_to_system(sys)
 	var pos: Vector2 = arrival_pos
 	if not pos.is_finite():
 		pos = sys.arrival_point

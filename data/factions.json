@@ -1,0 +1,73 @@
+{
+	"meridian": {
+		"id": "meridian",
+		"name": "Meridian Compact",
+		"short": "Meridian",
+		"color": [0.30, 0.78, 0.95],
+		"desc": "Human traders of the inner ring. They keep the markets open and the contracts honest - as long as the contracts are kept.",
+		"rivals": ["rust", "swarm"],
+		"species": "meridian",
+		"greeting": "Halo, traveler. Trade?"
+	},
+	"rust": {
+		"id": "rust",
+		"name": "Rust Choir",
+		"short": "Rust",
+		"color": [1.0, 0.48, 0.26],
+		"desc": "Pirate clans and breaker crews of the rim. They respect a dangerous pilot and prey on a careless one.",
+		"rivals": ["meridian", "vael", "korrun"],
+		"species": "meridian",
+		"greeting": "Hand over the cargo or the hull, thread."
+	},
+	"vael": {
+		"id": "vael",
+		"name": "Vael",
+		"short": "Vael",
+		"color": [0.52, 0.86, 0.42],
+		"desc": "Green-gold amphibious poets of the inner ring. Vael-song is half language, half melody.",
+		"rivals": ["rust", "swarm"],
+		"species": "vael",
+		"greeting": "Aevo, singer of the shallows."
+	},
+	"korrun": {
+		"id": "korrun",
+		"name": "Korrun",
+		"short": "Korrun",
+		"color": [0.62, 0.48, 0.96],
+		"desc": "Violet crystalline mathematicians of the rim. Their resonance words carry exact numeric meanings.",
+		"rivals": ["rust", "swarm"],
+		"species": "korrun",
+		"greeting": "Karr, facet. State your trade in facts."
+	},
+	"swarm": {
+		"id": "swarm",
+		"name": "Machine Swarm",
+		"short": "Swarm",
+		"color": [0.95, 0.32, 0.62],
+		"desc": "Self-replicating machine hives. They do not negotiate; they consume.",
+		"rivals": ["meridian", "vael", "korrun", "rust", "none"],
+		"species": "",
+		"greeting": "..."
+	},
+	"none": {
+		"id": "none",
+		"name": "Unclaimed",
+		"short": "Independent",
+		"color": [0.62, 0.66, 0.72],
+		"desc": "Free ports and independent stations. They answer to no flag and sell to anyone with credits.",
+		"rivals": [],
+		"species": "meridian",
+		"greeting": "Dock fees are paid up front."
+	},
+	"lanternkeepers": {
+		"id": "lanternkeepers",
+		"name": "Lanternkeepers",
+		"short": "Lanternkeepers",
+		"color": [1.0, 0.80, 0.42],
+		"desc": "The vanished builders of the Loom. No living station flies their flag; their standing is remembered only in ruins and relic shards.",
+		"rivals": ["swarm"],
+		"species": "lanternkeepers",
+		"vanished": true,
+		"greeting": "Aeth, thread. You carry a light we thought had gone out."
+	}
+}
