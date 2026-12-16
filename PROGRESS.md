@@ -71,3 +71,10 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - Performance: cherry-picked adaptive safety net (Settings.auto_perf, perf tiers; GI/FX/BaseView/ChunkStore/Planet optimizations; tools/perf_probe.tscn; test_perf 142), HUD redraw 30 Hz, flora lights/redraw throttled by tier.
 - Tests: new tests/suites/test_redesign.gd (158 checks); full suite: 47 suites, 17,379 checks, 0 failed.
 - GitHub: https://github.com/jpullen724-stack/quietloom (master pushed for collaborator GUI pass).
+
+
+## Redesign pass 2 — persistent start, Nimbatus exterior/art, guided takeoff, 2.5D depth
+- Persistent home layout in galaxy.gd (fixed Meridian Anchorage seed/name/star/planets layout/stations/spawn; planet seeds & non-homeworld biomes vary; homeworld index 1 always verdant). Fixed duplicate starter ship when New Game is clicked from the title screen. Corrected station paint indices.
+- New 15x7 Pathfinder exterior + cleaner hull art/palette; re-baked part atlas; 2.5D extruded shadows in VesselHull + Character drop shadows + Settings.view_25d toggle.
+- Guided takeoff ascent to orbit, close spawn view of Meridian Station, landing approach prompts, tutorial return_to_ship step, old-save tutorial tolerance; parked ships sheltered from weather; storm warning toasts; on-foot hazard/O2 warning toasts + HUD surface alert.
+- Screenshots: tests/reports/redesign_start.png, tests/reports/redesign_builder.png.

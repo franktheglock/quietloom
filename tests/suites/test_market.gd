@@ -548,9 +548,11 @@ func _test_main_integration(t: TestCtx) -> void:
 			inv.bank.clear()
 			inv.credits = 100
 			_scrap_events.clear()
-			# Move the player beside the wreck and use the Player-facing scrapping path.
+			# Move the player beside the wreck (just clear of its hull, still inside scrap range)
+			# and use the Player-facing scrapping path.
 			var wpos := Targeting.center(wreck)
-			player.place_ship(wpos + Vector2(140.0, 0.0), 0.0)
+			var beside := clampf(Targeting.radius(wreck) + Targeting.radius(player.vessel) + 18.0, 140.0, 390.0)
+			player.place_ship(wpos + Vector2(beside, 0.0), 0.0)
 			await t.step(1)
 			var target := player._scrap_target()
 			t.ok(target == wreck, "player finds the derelict wreck in scrap range")

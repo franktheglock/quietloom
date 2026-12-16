@@ -42,21 +42,21 @@ static func suit(key: String) -> Dictionary:
 	var s: Dictionary
 	match key:
 		"hull":
-			s = {"base": Color(0.776, 0.812, 0.851), "light": Color(0.925, 0.949, 0.973), "dark": Color(0.565, 0.62, 0.686), "deep": Color(0.345, 0.396, 0.471)}
+			s = {"base": Color(0.835, 0.865, 0.895), "light": Color(0.965, 0.98, 0.99), "dark": Color(0.575, 0.635, 0.705), "deep": Color(0.30, 0.36, 0.45)}
 		"dark":
 			s = {"base": Color(0.353, 0.4, 0.471), "light": Color(0.557, 0.612, 0.686), "dark": Color(0.227, 0.267, 0.333), "deep": Color(0.129, 0.157, 0.212)}
 		"engine":
-			s = {"base": Color(0.886, 0.471, 0.173), "light": Color(1.0, 0.698, 0.369), "dark": Color(0.627, 0.29, 0.094), "deep": Color(0.361, 0.157, 0.047)}
+			s = {"base": Color(0.95, 0.48, 0.14), "light": Color(1.0, 0.74, 0.38), "dark": Color(0.66, 0.27, 0.07), "deep": Color(0.36, 0.13, 0.04)}
 		"power":
-			s = {"base": Color(0.937, 0.761, 0.227), "light": Color(1.0, 0.914, 0.549), "dark": Color(0.651, 0.486, 0.11), "deep": Color(0.369, 0.267, 0.047)}
+			s = {"base": Color(1.0, 0.78, 0.17), "light": Color(1.0, 0.94, 0.56), "dark": Color(0.70, 0.49, 0.08), "deep": Color(0.38, 0.25, 0.03)}
 		"defense":
 			s = {"base": Color(0.247, 0.494, 0.839), "light": Color(0.522, 0.725, 1.0), "dark": Color(0.141, 0.314, 0.604), "deep": Color(0.067, 0.165, 0.341)}
 		"control":
-			s = {"base": Color(0.18, 0.702, 0.651), "light": Color(0.494, 0.91, 0.863), "dark": Color(0.09, 0.431, 0.404), "deep": Color(0.043, 0.231, 0.22)}
+			s = {"base": Color(0.12, 0.76, 0.72), "light": Color(0.55, 0.97, 0.92), "dark": Color(0.05, 0.44, 0.44), "deep": Color(0.02, 0.23, 0.25)}
 		"cargo":
-			s = {"base": Color(0.529, 0.596, 0.239), "light": Color(0.741, 0.816, 0.42), "dark": Color(0.333, 0.384, 0.129), "deep": Color(0.176, 0.208, 0.063)}
+			s = {"base": Color(0.60, 0.68, 0.22), "light": Color(0.82, 0.89, 0.42), "dark": Color(0.36, 0.42, 0.11), "deep": Color(0.17, 0.21, 0.05)}
 		"weapon":
-			s = {"base": Color(0.839, 0.286, 0.294), "light": Color(1.0, 0.549, 0.498), "dark": Color(0.541, 0.149, 0.161), "deep": Color(0.29, 0.071, 0.082)}
+			s = {"base": Color(0.94, 0.25, 0.27), "light": Color(1.0, 0.56, 0.48), "dark": Color(0.58, 0.12, 0.15), "deep": Color(0.30, 0.05, 0.07)}
 		"utility":
 			s = {"base": Color(0.298, 0.706, 0.357), "light": Color(0.608, 0.914, 0.561), "dark": Color(0.157, 0.443, 0.2), "deep": Color(0.071, 0.231, 0.106)}
 		"crew":

@@ -353,13 +353,16 @@ func _part2_galaxy(t: TestCtx) -> void:
 	await t.step(2)
 	Input.action_release("land")
 	await t.step(1)
-	t.eq(player.state, Player.State.PILOT, "land action while LANDED takes off back to PILOT")
-	t.eq(v.freeze, false, "take-off unfreezes the vessel")
-	var away := (v.global_position - (world_entry["center"] as Vector2)).normalized()
-	t.ok(v.linear_velocity.length() >= 25.0 and v.linear_velocity.length() <= 70.0, "take-off gives a gentle upward velocity (%.1f px/s)" % v.linear_velocity.length())
-	t.gt(v.linear_velocity.dot(away), 15.0, "take-off velocity points away from the surface (dot %.1f)" % v.linear_velocity.dot(away))
+	t.eq(player.state, Player.State.PILOT, "land action while LANDED starts the guided takeoff to PILOT")
 	t.ok(_count("player_took_off") >= 1, "player_took_off event fired")
 	t.ok(not Game.has_meta("planet"), "landed planet reference cleared after take-off")
+	# Guided ascent: after ~1.4 s the ship is in orbit above the planet, unfrozen and flying.
+	await t.step(95)
+	t.eq(v.freeze, false, "take-off ascent completes and unfreezes the vessel in orbit")
+	var away := (v.global_position - (world_entry["center"] as Vector2)).normalized()
+	t.ok(sys.atmosphere_at(v.global_position).is_empty(), "guided takeoff reaches open space above the planet")
+	t.ok(v.linear_velocity.length() >= 25.0 and v.linear_velocity.length() <= 70.0, "orbit insertion gives a gentle outward velocity (%.1f px/s)" % v.linear_velocity.length())
+	t.gt(v.linear_velocity.dot(away), 15.0, "take-off velocity points away from the planet (dot %.1f)" % v.linear_velocity.dot(away))
 
 	# Leaving the atmosphere resets zoom smoothly to the deep-space value.
 	Input.action_release("thrust_fwd")

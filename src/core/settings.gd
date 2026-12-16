@@ -23,6 +23,7 @@ const DEFAULTS := {
 	"auto_pause_aim": true,     # pause again after each queued action in pause-and-aim
 	"flight_assist": true,
 	"pilot_turrets_follow_mouse": true,  # player-piloted ship weapons track the mouse cursor
+	"view_25d": true,           # 2.5D depth pass: extruded ship hulls, drop shadows, layered lighting
 	"auto_perf": true,          # adaptive performance safety net (drops optional effects under load)
 	"keybinds": {},             # action -> {key: int} or {mouse: int}; see Keys
 }

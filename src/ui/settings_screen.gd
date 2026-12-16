@@ -344,6 +344,8 @@ func _build_graphics() -> Control:
 	v.add_child(_row("Flight assist", _toggles["flight_assist"], "Brake/assist keeps the ship steady"))
 	_toggles["pilot_turrets_follow_mouse"] = _make_check("pilot_turrets_follow_mouse")
 	v.add_child(_row("Turrets follow cursor", _toggles["pilot_turrets_follow_mouse"], "Player-piloted ship weapons aim at the mouse cursor; off = fixed hull facing"))
+	_toggles["view_25d"] = _make_check("view_25d")
+	v.add_child(_row("2.5D depth", _toggles["view_25d"], "Extruded ship hulls, drop shadows and layered lighting for depth"))
 	return v
 
 func _build_audio() -> Control:

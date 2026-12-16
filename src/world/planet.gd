@@ -780,6 +780,10 @@ func _vessel_pos(vessel: Object) -> Vector2:
 func apply_weather_to(vessel: Object, delta: float) -> void:
 	if vessel == null or not is_instance_valid(vessel) or weather == null or delta <= 0.0:
 		return
+	# A parked/landed (frozen) ship is sheltered from storms: weather never chews up a ship
+	# sitting on a pad or the ground while the pilot is out exploring.
+	if vessel is RigidBody2D and (vessel as RigidBody2D).freeze:
+		return
 	var wp := _vessel_pos(vessel)
 	if not in_atmosphere(wp):
 		return

@@ -27,12 +27,14 @@ const TEAM_BY_FACTION: Dictionary = {
 	"none": C.TEAM_NEUTRAL,
 	"independent": C.TEAM_NEUTRAL,
 }
+## Indices into Art.PAINT_COLORS: 0 player white-teal, 1 Meridian blue, 2 Rust red,
+## 3 Vael green, 4 Korrun violet, 5 Swarm onyx, 6 neutral grey, 7 gold.
 const PAINT_BY_DESIGN: Dictionary = {
-	"meridian": 2,
-	"rust": 4,
-	"vael": 6,
-	"korrun": 5,
-	"independent": 7,
+	"meridian": 1,
+	"rust": 2,
+	"vael": 3,
+	"korrun": 4,
+	"independent": 6,
 }
 
 ## Test hook: inject a stand-in planet script when res://src/world/planet.gd is not available yet.

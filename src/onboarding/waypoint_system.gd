@@ -116,7 +116,13 @@ func _resolve_target(out: Dictionary, spec: Dictionary, pl: Variant) -> void:
 		"planet", "home_planet":
 			if sys != null:
 				var p: Node2D = null
-				if not sys.planet_nodes.is_empty():
+				var want_idx := 0
+				var hw := int(sys.details.get("homeworld_index", -1))
+				if (target == "home_planet" or sys.sid == Galaxy.HOME_ID) and hw >= 0:
+					want_idx = hw
+				if want_idx < sys.planet_nodes.size():
+					p = sys.planet_nodes[want_idx] as Node2D
+				if p == null and not sys.planet_nodes.is_empty():
 					p = sys.planet_nodes[0] as Node2D
 				if p == null:
 					for b_v: Variant in sys.body_entries:
@@ -154,6 +160,13 @@ func _resolve_target(out: Dictionary, spec: Dictionary, pl: Variant) -> void:
 				if pv2 is Vessel and is_instance_valid(pv2):
 					out["world_pos"] = Targeting.center(pv2 as Vessel)
 					out["valid"] = true
+		"player_ship":
+			if pl != null and is_instance_valid(pl):
+				var pv3: Variant = pl.get("vessel")
+				if pv3 is Vessel and is_instance_valid(pv3):
+					out["world_pos"] = Targeting.center(pv3 as Vessel)
+					out["valid"] = true
+					out["icon"] = str(spec.get("icon", "ship"))
 	# Fallback: spec may carry a vessel/planet object directly.
 	if not bool(out.get("valid", false)):
 		var vv: Variant = spec.get("vessel", null)

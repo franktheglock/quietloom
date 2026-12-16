@@ -96,10 +96,18 @@ func force_weather(id: String, seconds: float = -1.0) -> void:
 		return
 	_prev_intensity = 0.0 if current_id == "clear" else intensity
 	previous_id = current_id
+	var prev_id := current_id
 	current_id = id
 	intensity = 0.0
 	fade = 0.0
 	time_left = seconds if seconds > 0.0 else rng.randf_range(DURATION_MIN, DURATION_MAX)
+	if id != prev_id and id != "clear":
+		var wdef := definition(id)
+		Ev.emit("weather_changed", {
+			"planet": planet, "id": id, "name": str(wdef.get("name", id)),
+			"desc": str(wdef.get("desc", "")),
+			"hull": wdef.get("hull", {}), "hazard": wdef.get("hazard", {}),
+		})
 
 func _next_weather() -> void:
 	var keys: Array = weights.keys()

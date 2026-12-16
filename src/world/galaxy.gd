@@ -11,6 +11,13 @@ const SYSTEM_COUNT := 500
 const DISC_RADIUS := 260.0
 const CORE_RADIUS := 25.0
 const HOME_ID := 0
+## The starting system is handcrafted and identical for every galaxy seed: same name, star,
+## station names/positions, planet layout and spawn point. Only the planets themselves (their
+## terrain seeds / biomes / descriptions) vary with the galaxy seed.
+const HOME_NAME := "Meridian Anchorage"
+const HOME_SYSTEM_SEED := 0x4D45524944414E21
+const HOME_HOMEWORLD_INDEX := 1
+const HOME_SPAWN_ORBIT := 820.0
 const DEFAULT_SEED := 20261215
 const CORE_COUNT := 48
 const OUTLIER_COUNT := 68
@@ -152,6 +159,7 @@ func _build(p_seed: int) -> void:
 
 	var positions := _layout_positions(rng)
 
+	_used_names[HOME_NAME.to_lower()] = true
 	# Per-system seeds are drawn from the galaxy rng in id order after the layout, so positions
 	# and seeds are both deterministic for a given galaxy seed. One RNG object is reused.
 	var srng := RandomNumberGenerator.new()
@@ -160,12 +168,12 @@ func _build(p_seed: int) -> void:
 		var seed_hi := rng.randi()
 		var seed_lo := rng.randi()
 		var sys_seed: int = ((seed_hi & 0xffffffff) << 32) | (seed_lo & 0xffffffff)
-		srng.seed = sys_seed
 		var is_home: bool = id == HOME_ID
-		var nm := _make_system_name(rng, srng, pos, is_home)
-		var star_type := _pick_star_type(srng.randf())
 		if is_home:
-			star_type = "G" if (sys_seed & 1) == 0 else "K"
+			sys_seed = HOME_SYSTEM_SEED
+		srng.seed = sys_seed
+		var nm := HOME_NAME if is_home else _make_system_name(rng, srng, pos, is_home)
+		var star_type := "G" if is_home else _pick_star_type(srng.randf())
 		var twist := ""
 		if not is_home and srng.randf() < 0.07:
 			twist = TWISTS[srng.randi_range(0, TWISTS.size() - 1)]
@@ -214,7 +222,9 @@ func _layout_positions(rng: RandomNumberGenerator) -> Array[Vector2]:
 	var out: Array[Vector2] = []
 	# Home system: just off the core, in Meridian space.
 	var home_ang := rng.randf_range(0.0, TAU)
-	out.append(Vector2(cos(home_ang), sin(home_ang)) * rng.randf_range(10.0, 17.0))
+	var home_r := rng.randf_range(10.0, 17.0)
+	# Fixed starting position on the galaxy map for every seed (keeps the rng stream above).
+	out.append(Vector2(14.0, 0.0))
 
 	# Core bulge.
 	for i in CORE_COUNT - 1:
@@ -740,8 +750,31 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 			"has_ring": ring,
 			"description": desc,
 			"is_landable": true,
+			"homeworld": is_home and i == HOME_HOMEWORLD_INDEX,
 		})
 	var moons_share := float(planets_with_moons) / float(maxi(planet_count, 1))
+	# Starting system: layout is fixed (same orbits, radii, stations, fields and spawn for every
+	# seed), but the planets themselves are seeded from the galaxy seed so terrain, ore and
+	# biomes differ per run. The homeworld (index 1) is always a safe verdant world for the first
+	# landing lesson.
+	if is_home:
+		for pi in planets.size():
+			var pd: Dictionary = planets[pi]
+			var vrng := RandomNumberGenerator.new()
+			vrng.seed = hash([seed_value, 0x51554C54, pi])
+			var ps_hi := vrng.randi()
+			var ps_lo := vrng.randi()
+			pd["seed_value"] = ((ps_hi & 0xffffffff) << 32) | (ps_lo & 0xffffffff)
+			if pi == HOME_HOMEWORLD_INDEX:
+				pd["biome"] = "verdant"
+				pd["homeworld"] = true
+			else:
+				var brng := RandomNumberGenerator.new()
+				brng.seed = hash([seed_value, 0x42494F4D, pi])
+				var peff := float(pd.get("orbit", 48000.0)) / maxf(lum, 0.4)
+				var nb := _pick_biome(peff, brng)
+				pd["biome"] = nb
+				pd["description"] = _make_description(brng, nb, peff, n_tab)
 
 	# --- stations ---
 	var station_count := _station_count_for(faction, int(sys.get("seed", 0)), is_home, twist)
@@ -857,6 +890,12 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 			"services": services,
 			"economy": st_econ,
 		})
+
+	if is_home:
+		if stations.size() >= 1:
+			stations[0]["name"] = "Meridian Station"
+		if stations.size() >= 2:
+			stations[1]["name"] = "Kade's Yard"
 
 	# --- asteroid fields (at least one within 70,000 px of the main station) ---
 	var field_count := 0
@@ -1014,13 +1053,14 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 		if outward.length_squared() < 0.0001:
 			outward = Vector2.RIGHT
 		var base_ang := outward.angle() + 0.9
-		home = st_pos2 + Vector2(2000.0, 0.0).rotated(base_ang)
+		var home_rad := HOME_SPAWN_ORBIT if is_home else 2000.0
+		home = st_pos2 + Vector2(home_rad, 0.0).rotated(base_ang)
 		# Keep the home spawn in open space near the main station: clear of every planet
 		# atmosphere (disc + 18 % + margin) and the star corona.
 		if not _home_clear(home, planets, star_corona):
 			var found_home := false
 			for attempt in 48:
-				var cand_h := st_pos2 + Vector2(2000.0, 0.0).rotated(base_ang + TAU * float(attempt + 1) / 48.0)
+				var cand_h := st_pos2 + Vector2(home_rad, 0.0).rotated(base_ang + TAU * float(attempt + 1) / 48.0)
 				if _home_clear(cand_h, planets, star_corona):
 					home = cand_h
 					found_home = true
@@ -1029,7 +1069,7 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 				# Stay within ~4,100 px of the main station (breaker limit 4,200 px): farther rings
 				# clear even a large planet's atmosphere on the side away from the planet.
 				for ring in 5:
-					var hrad := 2000.0 + float(ring) * 525.0
+					var hrad := home_rad + float(ring) * 525.0
 					for k in 48:
 						var cand_h2 := st_pos2 + Vector2(hrad, 0.0).rotated(base_ang + TAU * float(k) / 48.0)
 						if _home_clear(cand_h2, planets, star_corona):
@@ -1057,6 +1097,7 @@ func _generate_details(sid: int, sys: Dictionary) -> Dictionary:
 		"anomalies": anomalies,
 		"home": home,
 		"arrival": arrival,
+		"homeworld_index": HOME_HOMEWORLD_INDEX if is_home else -1,
 	}
 
 ## True when `pos` is at least `margin` px outside every planet's disc.

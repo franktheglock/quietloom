@@ -349,6 +349,7 @@ func _draw() -> void:
 			_draw_onfoot_weapon(ofp)
 			_draw_mining(ofp)
 			_draw_detection(ofp)
+			_draw_surface_alert(ofp)
 			_draw_crew_tags()
 			_draw_base_status(ofp)
 			_draw_base_build(ofp)
@@ -1386,6 +1387,50 @@ func _draw_crew_strip() -> void:
 	if auto_txt != "":
 		var pulse := 0.65 + 0.35 * sin(_time * 4.0)
 		_text_left(Vector2(x + 14.0, rect.position.y + 16.0), auto_txt, 11, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, pulse))
+
+## Prominent, actionable suit warning while outside on a planet: says what hazard is active,
+## how much protection is left and exactly what to do about it (board ship F, take off L).
+func _draw_surface_alert(ofp: OnFootPlayer) -> void:
+	if not ofp.surface_active:
+		return
+	var hazard_on := ofp.surface_hazard_type != "none" and ofp.surface_hazard_intensity > 0.0
+	var no_air := not ofp.surface_breathable
+	if not hazard_on and not no_air:
+		return
+	var o2cap := maxf(ofp.o2_capacity(), 1.0)
+	var o2frac := clampf(ofp.oxygen / o2cap, 0.0, 1.0)
+	var hcap := maxf(ofp.hazard_capacity(), 1.0)
+	var htype := ofp.surface_hazard_type
+	var hfrac := clampf(ofp.hazard_meter(htype) / hcap, 0.0, 1.0) if hazard_on else 1.0
+	var critical := (hazard_on and hfrac <= 0.25) or (no_air and o2frac <= 0.25)
+	var col := UiTheme.RED if critical else UiTheme.AMBER
+	var parts: Array[String] = []
+	if hazard_on:
+		var hname := ofp.surface_hazard_name if ofp.surface_hazard_name != "" else htype.capitalize()
+		parts.append("SUIT HAZARD: %s  ·  protection %d%%" % [hname.to_upper(), roundi(hfrac * 100.0)])
+	if no_air:
+		parts.append("NO BREATHABLE AIR  ·  oxygen %d%%" % roundi(o2frac * 100.0))
+	var line1 := "   ·   ".join(parts)
+	var line2 := "Return to your ship and press %s to board, then %s to take off to orbit." % [Keys.label("interact"), Keys.label("land")]
+	if critical:
+		line2 = "CRITICAL - " + line2
+	var w1 := _font.get_string_size(line1, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
+	var w2 := _font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
+	var pw := minf(maxf(w1, w2) + 44.0, size.x - 120.0)
+	var rect := Rect2((size.x - pw) * 0.5, 114.0, pw, 58.0)
+	var pulse := 0.72 + 0.28 * sin(_time * 6.0) if critical else 1.0
+	draw_style_box(UiTheme.panel_style(Color(0.075, 0.050, 0.036, 0.94), Color(col.r, col.g, col.b, 0.75 * pulse), 1, 2), rect)
+	draw_rect(Rect2(rect.position.x + 4.0, rect.position.y + 8.0, 4.0, rect.size.y - 16.0), Color(col.r, col.g, col.b, pulse), true)
+	_text_left(Vector2(rect.position.x + 20.0, rect.position.y + 24.0), _clip_text(line1, 13, pw - 40.0), 13, Color(col.r, col.g, col.b, 1.0))
+	_text_left(Vector2(rect.position.x + 20.0, rect.position.y + 44.0), _clip_text(line2, 12, pw - 40.0), 12, UiTheme.TEXT)
+
+func _clip_text(text: String, font_size: int, max_w: float) -> String:
+	if _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x <= max_w:
+		return text
+	var t := text
+	while t.length() > 4 and _font.get_string_size(t + "...", HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x > max_w:
+		t = t.substr(0, t.length() - 1)
+	return t + "..."
 
 ## Floating name tags above hired crew inside your own ship interior (constant screen size, so
 ## they stay readable at every zoom level). Only drawn when walking your own ship on foot.

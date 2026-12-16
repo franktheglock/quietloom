@@ -136,9 +136,9 @@ func run(t: TestCtx) -> void:
 	t.ok(ch.vessel == ship, "Character is back inside the ship")
 	t.ok(ofp.is_surface_outside() == false, "surface mode ends after re-entering")
 	await t.tap("land", 2)
-	await t.step(2)
+	await t.step(95)
 	t.eq(player.state, Player.State.PILOT, "L takes off from the landed ship back to PILOT")
-	t.ok(player.vessel != null and not player.vessel.freeze, "ship is unfrozen after take-off")
+	t.ok(player.vessel != null and not player.vessel.freeze, "ship is unfrozen in orbit after the guided take-off")
 
 	# --- remote take-off with L while outside --------------------------------------------------
 	var landed2 := await _land_on(t, player, sys, entry)
@@ -148,9 +148,9 @@ func run(t: TestCtx) -> void:
 		await t.step(3)
 		t.ok(player.onfoot.is_surface_outside(), "outside on the surface again")
 		await t.tap("land", 2)
-		await t.step(3)
+		await t.step(95)
 		t.eq(player.state, Player.State.PILOT, "L while outside remote-seats and lifts off to PILOT")
-		t.ok(player.vessel != null and not player.vessel.freeze, "ship is flying after remote take-off")
+		t.ok(player.vessel != null and not player.vessel.freeze, "ship is flying in orbit after remote take-off")
 
 	# --- death on the surface -> respawn in a new pod ------------------------------------------
 	var landed3 := await _land_on(t, player, sys, entry)

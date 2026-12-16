@@ -42,8 +42,8 @@ const STEPS: Array[Dictionary] = [
 		"text": "Head back to the station to check in with Mara and drop off the salvage.",
 		"hint": "Hold F undocks · fly to the station marker · F docks", "keys": ["F"]},
 	{"id": "land_planet", "ch": 1, "title": "Land on the homeworld",
-		"text": "Mara needs raw ore. Fly to the marked planet, enter its atmosphere and press L to land.",
-		"hint": "Fly into the atmosphere ring, slow down and press L", "keys": ["W", "A", "S", "D", "L"]},
+		"text": "Mara needs raw ore. Fly to the marked green homeworld, enter its glowing atmosphere ring, brake below 140 and press L to land.",
+		"hint": "Fly into the atmosphere ring around the homeworld · Space brakes · L lands (the prompt shows when ready)", "keys": ["W", "A", "S", "D", "Space", "L"]},
 	{"id": "leave_ship_surface", "ch": 1, "title": "Step onto the surface",
 		"text": "Press F to leave the ship and step out onto the planet.",
 		"hint": "Press F in the landed ship", "keys": ["F"]},
@@ -53,6 +53,9 @@ const STEPS: Array[Dictionary] = [
 	{"id": "craft", "ch": 1, "title": "Refine it at the fabricator",
 		"text": "Open Inventory with I, switch to the Craft tab and refine ferrite_plate or glass.",
 		"hint": "I opens Inventory · choose the Craft tab", "keys": ["I"]},
+	{"id": "return_to_ship", "ch": 1, "title": "Board your ship and take off",
+		"text": "Walk back to your ship, press F to board, then press L to lift off into orbit.",
+		"hint": "Follow the marker back to your ship · F boards · L lifts off to orbit", "keys": ["W", "A", "S", "D", "F", "L"]},
 	{"id": "open_builder", "ch": 2, "title": "Open the ship builder",
 		"text": "Get back to space and press B to open the ship builder.",
 		"hint": "B opens the builder while piloting in space", "keys": ["B"]},
@@ -136,7 +139,7 @@ const STEP_CLEAR_FLAGS: Array[String] = [
 	"scanned", "docked_derelict", "looted", "returned_station", "landed", "surface",
 	"mined", "crafted", "builder_opened", "refit_applied", "tactical_opened",
 	"target_destroyed", "pirate_destroyed", "crew_hired", "waypoint_set",
-	"board_looted", "ship_claimed", "warped", "signal_scanned",
+	"board_looted", "ship_claimed", "warped", "signal_scanned", "took_off",
 ]
 
 var comms: CommsDirector = null
@@ -182,6 +185,7 @@ func _bind() -> void:
 	Ev.on("crafted", _on_crafted)
 	Ev.on("warp", _on_warp)
 	Ev.on("player_landed", _on_landed)
+	Ev.on("player_took_off", _on_took_off)
 	Ev.on("vessel_destroyed", _on_vessel_destroyed)
 	Ev.on("vessel_claimed", _on_claimed)
 	Ev.on("derelict_claimed", _on_claimed)
@@ -201,6 +205,7 @@ func _unbind() -> void:
 	Ev.off("crafted", _on_crafted)
 	Ev.off("warp", _on_warp)
 	Ev.off("player_landed", _on_landed)
+	Ev.off("player_took_off", _on_took_off)
 	Ev.off("vessel_destroyed", _on_vessel_destroyed)
 	Ev.off("vessel_claimed", _on_claimed)
 	Ev.off("derelict_claimed", _on_claimed)
@@ -402,6 +407,10 @@ func _poll_step() -> void:
 			# Fallback if the vessel_destroyed event arrived before the step began.
 			if _flag("target_destroyed"):
 				_mark("target_destroyed")
+		"return_to_ship":
+			# Completes once the ship has lifted off (landed refs cleared) into PILOT.
+			if state == Player.State.PILOT and pl.call("landed_planet") == null:
+				_mark("took_off")
 		"open_builder":
 			if state == Player.State.BUILDER:
 				_mark("builder_opened")
@@ -426,6 +435,7 @@ func _check_complete(id: String) -> void:
 		"leave_ship_surface": ok = _flag("surface")
 		"mine_ore": ok = _flag("mined")
 		"craft": ok = _flag("crafted")
+		"return_to_ship": ok = _flag("took_off")
 		"open_builder": ok = _flag("builder_opened")
 		"apply_refit": ok = _flag("refit_applied")
 		"open_tactical": ok = _flag("tactical_opened")
@@ -550,6 +560,11 @@ func _on_landed(_d: Dictionary) -> void:
 		return
 	_mark("landed")
 
+func _on_took_off(_d: Dictionary) -> void:
+	if not _started or _skipped or _completed:
+		return
+	_mark("took_off")
+
 func _on_vessel_destroyed(d: Dictionary) -> void:
 	if not _started or _skipped or _completed:
 		return
@@ -621,7 +636,9 @@ func _waypoint_for_step() -> Dictionary:
 		"dock", "station_services", "hire_crew", "return_station":
 			return {"target": "station", "label": "Meridian Station", "icon": "station"}
 		"land_planet":
-			return {"target": "planet", "label": "Homeworld", "icon": "planet"}
+			return {"target": "home_planet", "label": "Homeworld", "icon": "planet"}
+		"return_to_ship":
+			return {"target": "player_ship", "label": "Your ship", "icon": "ship"}
 		"scan_derelict", "dock_derelict":
 			return {"target": "derelict", "key": "tutorial_derelict", "label": "Derelict", "icon": "wreck"}
 		"board_loot":
@@ -813,6 +830,20 @@ func save_data() -> Dictionary:
 	}
 
 func load_data(d: Dictionary) -> void:
+	# Pre-onboarding saves have no tutorial payload: treat them as already onboarded so loading
+	# an old campaign never drops the player into Chapter 0 while they are landed somewhere.
+	if d.is_empty() or (not d.has("started") and not d.has("step")):
+		_started = false
+		_skipped = true
+		_completed = true
+		_needs_intro = false
+		_flags.clear()
+		_rewarded.clear()
+		_waypoint_key = ""
+		if waypoints != null and is_instance_valid(waypoints):
+			waypoints.clear_objective()
+		Ev.emit("tutorial_changed", {"step": -1, "id": "skipped", "loaded": true})
+		return
 	_started = bool(d.get("started", false))
 	_skipped = bool(d.get("skipped", false))
 	_completed = bool(d.get("completed", false))

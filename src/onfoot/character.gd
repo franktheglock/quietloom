@@ -821,6 +821,16 @@ func _draw() -> void:
 	var rot: float = facing
 	if knocked_out and alive:
 		rot += PI * 0.5
+	# 2.5D drop shadow under every character (keeps sprites grounded on ship decks and planets).
+	var shadow_on := true
+	if Settings != null:
+		var d25c: Variant = Settings.get_value("view_25d")
+		if d25c != null:
+			shadow_on = bool(d25c)
+	if shadow_on and alive and not knocked_out:
+		draw_set_transform(Vector2(1.6, 2.4), 0.0, Vector2(1.0, 0.62))
+		draw_circle(Vector2.ZERO, radius + 1.4, Color(0.01, 0.015, 0.03, 0.42))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if tex != null:
 		# character_tex() returns the shared atlas: draw only this kind/frame's 12x12 region.
 		var src := Rect2(0.0, 0.0, 12.0, 12.0)

@@ -82,6 +82,36 @@ func _test_fresh_start(t: TestCtx) -> void:
 		var bounds: Rect2i = v.design.bounds()
 		t.ok(bounds.size.x >= 12 and bounds.size.y >= 6, "starter hull is much larger than the old 7x4 hull (%dx%d)" % [bounds.size.x, bounds.size.y])
 	t.ok(not _player.vessel.stats.is_empty(), "starter ship stats computed")
+	# Persistent starting area: identical home system layout/station/spawn for every seed,
+	# while planet terrain seeds and non-homeworld biomes vary per galaxy seed.
+	var ga := Galaxy.generate(24680)
+	var gb := Galaxy.generate(13579)
+	var ha := ga.system(0)
+	var hb := gb.system(0)
+	var da := ga.system_details(0)
+	var db := gb.system_details(0)
+	t.eq(str(ha.get("name", "")), "Meridian Anchorage", "home system has a fixed name for every seed")
+	t.eq(str(hb.get("name", "")), "Meridian Anchorage", "home name does not vary with the galaxy seed")
+	t.eq(int(ha.get("seed", 0)), int(hb.get("seed", 0)), "home system seed (star, backdrop) is identical for every seed")
+	if (ha.get("pos", Vector2.ZERO) as Vector2).distance_to(hb.get("pos", Vector2.ZERO) as Vector2) < 0.001:
+		t.ok(true, "home system sits at the same galaxy-map position for every seed")
+	else:
+		t.ok(false, "home system galaxy position varies by seed")
+	t.eq(int(da.get("homeworld_index", -1)), 1, "home system marks planet II as the homeworld")
+	t.eq((da.get("home", Vector2.ZERO) as Vector2).distance_to(db.get("home", Vector2.ZERO) as Vector2) < 0.001, true, "spawn point is identical across seeds")
+	t.eq(str(da.stations[0].get("name", "")), "Meridian Station", "main station is Meridian Station for every seed")
+	t.eq(float(da.stations[0].get("offset", 0.0)), float(db.stations[0].get("offset", 0.0)), "station position is identical across seeds")
+	t.eq(str(da.stations[1].get("name", "")), "Kade's Yard", "second home station is fixed too")
+	if da.planets.size() > 1 and db.planets.size() > 1:
+		t.eq(str(da.planets[1].get("biome", "")), "verdant", "homeworld is always the safe verdant planet")
+		t.eq(bool(da.planets[1].get("homeworld", false)), true, "homeworld is flagged for waypoints/onboarding")
+		t.ok(int(da.planets[1].get("seed_value", 0)) != int(db.planets[1].get("seed_value", 0)), "homeworld terrain seed differs per galaxy seed")
+		t.ok(float(da.planets[1].get("orbit", 0.0)) == float(db.planets[1].get("orbit", 0.0)), "planet orbits stay in the same place")
+	var st_spawned := _sys.station_list[0] as Vessel if _sys != null and not _sys.station_list.is_empty() else null
+	if st_spawned != null and _player != null and _player.vessel != null:
+		var sd := Targeting.center(_player.vessel).distance_to(Targeting.center(st_spawned))
+		t.ok(sd > 500.0 and sd < 1100.0, "start ship spawns close beside Meridian Station so it is on screen (%.0f px)" % sd)
+		t.eq(str(st_spawned.get_meta("station_name", "")), "Meridian Station", "home station meta uses the fixed name")
 	# Fresh campaign shows the skippable intro, not free flight.
 	t.ok(_tut.needs_intro(), "new game shows the onboarding intro card")
 	var guide := _main.get("guide_ui") as GuideUI
@@ -277,7 +307,11 @@ func _test_tutorial_chapters(t: TestCtx) -> void:
 	await _advance(t, "craft", "mining ore advances to refining")
 	# Step 12: craft.
 	Ev.emit("crafted", {"recipe": "ferrite_plate", "times": 1})
-	await _advance(t, "open_builder", "crafting advances to the First Refit chapter")
+	await _advance(t, "return_to_ship", "crafting advances to boarding and taking off")
+	t.eq(_tut.chapter(), 1, "still in Scrap & Craft until the ship is back in orbit")
+	# Step 12b: take off back to orbit (guided ascent completes via player_took_off).
+	Ev.emit("player_took_off", {"planet": null, "name": "Homeworld"})
+	await _advance(t, "open_builder", "taking off advances to the First Refit chapter")
 	t.eq(_tut.chapter(), 2, "chapter is now First Refit")
 	t.eq(_tut.feature_unlocked("builder"), true, "builder unlocks in chapter 2")
 	t.eq(_inv.unlocked.get("wpn_railgun", false), true, "chapter 1 reward unlocks the Railgun blueprint")

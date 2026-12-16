@@ -43,6 +43,10 @@ var surface_breathable: bool = false
 var surface_hazard_type: String = "none"
 var surface_hazard_intensity: float = 0.0
 var surface_env_label: String = ""
+var surface_hazard_name: String = ""
+var _hz_warn_type: String = ""
+var _hz_warn_stage: int = 0
+var _o2_warn_stage: int = 0
 var mining_active: bool = false
 var mining_progress: float = 0.0
 var mining_tile_name: String = ""
@@ -407,6 +411,10 @@ func _clear_surface_state() -> void:
 	surface_active = false
 	surface_planet = null
 	surface_env_label = ""
+	surface_hazard_name = ""
+	_hz_warn_type = ""
+	_hz_warn_stage = 0
+	_o2_warn_stage = 0
 	surface_breathable = false
 	surface_hazard_type = "none"
 	surface_hazard_intensity = 0.0
@@ -502,6 +510,10 @@ func _on_character_hurt(data: Dictionary) -> void:
 # =============================================================================================
 
 func _tick_surface(delta: float, planet: Planet) -> void:
+	if surface_planet != planet or not surface_active:
+		_hz_warn_type = ""
+		_hz_warn_stage = 0
+		_o2_warn_stage = 0
 	surface_active = true
 	surface_planet = planet
 	character.tick(delta)
@@ -776,6 +788,8 @@ func _tick_surface_suit(delta: float, planet: Planet) -> void:
 	surface_hazard_type = htype
 	surface_hazard_intensity = hint
 	var hazard_on := htype != "none" and hint > 0.0
+	var hazard_name := str(atmo.get("hazard_name", htype.capitalize())) if atmo.has("hazard_name") else htype.capitalize()
+	surface_hazard_name = hazard_name if hazard_on else ""
 	if Game.is_creative():
 		oxygen = o2_max
 		for k_v: Variant in hazard_meters:
@@ -811,6 +825,33 @@ func _tick_surface_suit(delta: float, planet: Planet) -> void:
 		surface_env_label = "BREATHABLE"
 		if oxygen < o2_max - 0.5:
 			surface_env_label = "BREATHABLE  ·  O2 REFILLING"
+
+	# Clear, actionable suit warnings so a new player always knows what is happening and
+	# exactly how to stop it (board the ship with F, then L lifts off to orbit).
+	if hazard_on:
+		if _hz_warn_type != htype:
+			_hz_warn_type = htype
+			_hz_warn_stage = 0
+			Ev.toast("HAZARD: %s - suit protection is draining. Return to your ship (F) and take off (L)." % hazard_name, "warn")
+		var cur_hz := float(hazard_meters.get(htype, 0.0))
+		if _hz_warn_stage < 1 and cur_hz <= hz_max * 0.25:
+			_hz_warn_stage = 1
+			Ev.toast("Suit protection low (%d%%) - get back to your ship now!" % roundi(cur_hz / maxf(hz_max, 1.0) * 100.0), "warn")
+		if _hz_warn_stage < 2 and cur_hz <= 0.0:
+			_hz_warn_stage = 2
+			Ev.toast("Suit protection depleted - %s is hurting you! Board your ship (F) or leave the area." % hazard_name, "bad")
+	else:
+		_hz_warn_type = ""
+		_hz_warn_stage = 0
+	if not breathable:
+		if _o2_warn_stage == 0:
+			_o2_warn_stage = 1
+			Ev.toast("No breathable air - suit oxygen is draining. Return to your ship (F) to refill.", "warn")
+		if _o2_warn_stage < 2 and oxygen <= o2_max * 0.25:
+			_o2_warn_stage = 2
+			Ev.toast("Suit oxygen low - use an oxygen can (8) or board your ship!", "bad")
+	else:
+		_o2_warn_stage = 0
 
 func _update_surface_aim() -> void:
 	var pos := character.world_pos()

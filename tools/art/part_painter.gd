@@ -285,25 +285,25 @@ static func hot_bar(c: PixelCanvas, x: int, y: int, w: int, h: int, ramp: Array,
 static func _hull(c: PixelCanvas, key: String) -> void:
 	var s: Dictionary = ArtStyle.suit(key)
 	frame(c, 0, 0, 32, 32, s)
-	# recessed groove, then a clean light panel
-	c.outline(4, 4, 24, 24, s["deep"], H_RECESS)
+	# Clean, calm hull plate: one recessed seam line, a flat ivory panel and small corner
+	# rivets. Deliberately less busy than the old nested circuit-plate so large hulls read as a
+	# smooth ship skin instead of repeated tiles (Nimbatus-style readable silhouettes).
+	c.fill(4, 4, 24, 24, s["deep"], H_RECESS)
 	block(c, 5, 5, 22, 22, s, H_PANEL)
-	# central access plate
-	c.outline(10, 10, 12, 12, s["dark"], H_PANEL)
-	block(c, 11, 11, 10, 10, s, H_RAISED)
-	bolt(c, 12, 12, H_BOLT)
-	bolt(c, 18, 12, H_BOLT)
-	bolt(c, 12, 18, H_BOLT)
-	bolt(c, 18, 18, H_BOLT)
-	# corner rivets on the outer panel
+	# Subtle panel shading: bright top-left bevel, soft shadow bottom-right.
+	c.fill(8, 8, 16, 1, s["light"], H_PANEL)
+	c.fill(8, 8, 1, 16, s["light"], H_PANEL)
+	c.fill(8, 23, 16, 1, s["dark"], H_PANEL)
+	c.fill(23, 8, 1, 16, s["dark"], H_PANEL)
+	# A quiet diagonal accent notch in the lower-left corner for visual direction.
+	for k in 4:
+		c.px(8 + k, 22 - k, ArtStyle.lighten(s["base"], 0.22), H_PANEL)
+		c.px(9 + k, 22 - k, s["dark"], H_PANEL)
+	# Tiny rivets in the plate corners.
 	c.px(7, 7, s["dark"], H_PANEL)
-	c.px(7, 8, s["light"], H_PANEL)
 	c.px(24, 7, s["dark"], H_PANEL)
-	c.px(24, 8, s["light"], H_PANEL)
 	c.px(7, 24, s["dark"], H_PANEL)
-	c.px(7, 23, s["light"], H_PANEL)
 	c.px(24, 24, s["dark"], H_PANEL)
-	c.px(24, 23, s["light"], H_PANEL)
 
 static func _hull_wedge(c: PixelCanvas, key: String) -> void:
 	var s: Dictionary = ArtStyle.suit(key)

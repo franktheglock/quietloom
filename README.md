@@ -105,6 +105,43 @@ live in `tests/reports/`:
 
 ## Redesign WIP: onboarding, living ship interiors, crew and GUI
 
+### Latest pass: persistent start, Nimbatus-inspired exterior/art, guided takeoff and 2.5D depth
+
+- **Persistent starting area ("Meridian Anchorage"):** every galaxy seed starts in the same
+  handcrafted home system — fixed name, sun, station names/positions, planet orbits, asteroid
+  fields, homeworld and spawn point. Your loaner Pathfinder spawns 820 px from **Meridian Station**
+  (visible on screen, nose already pointed at it) beside **Kade's Yard**. Only the planets
+  themselves vary with the seed: terrain seeds always differ, non-homeworld biomes/descriptions
+  vary, while planet II is always the safe **verdant homeworld** used by the first landing lesson.
+  Pre-onboarding saves are treated as already onboarded instead of being forced back into Chapter 0.
+- **Nimbatus-inspired Pathfinder exterior:** the starter is now a shaped 15×7 "manta" craft with
+  forked twin engine pods around a central warp core, twin-hull central corridor hall, dorsal and
+  ventral wing lines of distinct modules (quarters, medbay, cargo pods, solar/battery, 2×2 reactor
+  block, radiators, fuel tank), a sharp cockpit/gun nose and a ventral docking-clamp arm. Same 11
+  interior rooms, 70 parts, powered/cooled with clear headroom and ~71 px/s² acceleration.
+- **Art/readability pass:** cleaner Nimbatus-style hull plates (no repeated circuit-plate motif),
+  punchier saturated module palette, colour-correct faction station paint (Meridian blue, Rust
+  red, Vael green, Korrun violet), baked into the part atlas (`tools/bake_art.gd --parts`).
+- **2.5D depth pass** (Settings → Gameplay → *2.5D depth*, on by default): extruded sidewall
+  silhouettes + soft cast shadows under every ship, enemy and station (`VesselHull`), drop shadows
+  under characters, combined with the existing normal-mapped parts, GI, emissive glow, layered
+  parallax backgrounds and dynamic interior zoom. Toggle off for classic flat pixel rendering.
+- **Guided takeoff:** pressing `L` while landed now runs a short ascent animation that lifts the
+  ship out of the atmosphere and places it in open orbit above the planet — no guessing which way
+  is "up" or getting stuck running into scenery. Landing approach shows contextual prompts
+  (`Slow below 140 (Space) to land`, then `L: Land on <world>`). Tutorial gains a
+  **"Board your ship and take off"** step with a waypoint back to your ship.
+- **Weather & hazard fairness:** parked/landed (frozen) ships are sheltered and never chewed up by
+  storms; severe weather triggers a clear warning toast (and storms only damage exposed ships).
+  On foot, active hazards show a prominent top-centre alert (`SUIT HAZARD: … protection 64%`)
+  with the exact fix ("return to your ship, F to board, L to take off"), and staged toasts fire
+  when protection starts draining, runs low and depletes. The tutorial homeworld is always safe
+  (verdant, breathable, no hazard) so the first planet lesson cannot kill a new player by surprise.
+- **Nimbatus reference:** the Nimbatus site (`nimbatus.ch`) and the locally installed game were
+  used as inspiration for the modular silhouette, bright part colour language, bold dark outlines,
+  clean hull plates and 2.5D depth presentation. No Nimbatus assets were copied into the project.
+
+
 The current build starts with a **guided, NPC-driven onboarding** instead of dropping you into a
 hostile fleet:
 

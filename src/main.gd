@@ -115,6 +115,7 @@ func _ready() -> void:
 	Ev.on("warp", _on_audio_event)
 	Ev.on("reputation_changed", _on_reputation_changed)
 	Ev.on("tutorial_changed", _on_tutorial_changed)
+	Ev.on("weather_changed", _on_weather_changed)
 	get_window().size_changed.connect(_apply_resolution)
 	_apply_settings()
 	_apply_reputation_effects()
@@ -126,6 +127,7 @@ func _exit_tree() -> void:
 	Ev.off("warp", _on_audio_event)
 	Ev.off("reputation_changed", _on_reputation_changed)
 	Ev.off("tutorial_changed", _on_tutorial_changed)
+	Ev.off("weather_changed", _on_weather_changed)
 	Ev.off("save_request", _on_save_request)
 	for key_m: String in ["tutorial", "comms", "waypoints", "ship_crew"]:
 		if Game.has_meta(key_m):
@@ -830,6 +832,16 @@ func _galaxy_starter_design() -> ShipDesign:
 func _spawn_galaxy_starter(player: Player) -> void:
 	if player == null or system == null or galaxy == null:
 		return
+	# New Game can be triggered while a previous starter ship is still in the world (the title
+	# screen boots a galaxy in the background): release it cleanly so only one Pathfinder spawns.
+	var old_v: Vessel = player.vessel
+	if old_v != null and is_instance_valid(old_v) and not old_v.is_queued_for_deletion():
+		if player.boarding != null and is_instance_valid(player.boarding):
+			player.boarding.detach_and_cleanup(old_v)
+		if old_v.pilot == player or old_v.pilot == player.character:
+			old_v.pilot = null
+		player.set_vessel(null)
+		old_v.queue_free()
 	var rot := (system.main_station_pos - system.spawn_point).angle()
 	var v := player.spawn_ship(_galaxy_starter_design(), system.spawn_point, rot)
 	if v != null:
@@ -898,6 +910,38 @@ func new_game(seed_value: int = 0, p_system_id: int = -1) -> void:
 	_sync_tutorial_staging()
 
 # --- tutorial world staging ------------------------------------------------------------------
+
+## Toasts a clear, actionable warning when severe weather rolls in over the player's planet.
+func _on_weather_changed(d: Dictionary) -> void:
+	if not is_galaxy:
+		return
+	var planet: Variant = d.get("planet", null)
+	if planet == null or not is_instance_valid(planet) or Game.player == null or not is_instance_valid(Game.player):
+		return
+	var pl := Game.player as Player
+	var near := false
+	if Game.has_meta("planet") and Game.get_meta("planet") == planet:
+		near = true
+	elif pl.vessel != null and is_instance_valid(pl.vessel) and (planet as Object).has_method("in_atmosphere"):
+		near = bool((planet as Object).call("in_atmosphere", Targeting.center(pl.vessel)))
+	elif pl.character != null and is_instance_valid(pl.character) and pl.character.vessel == null and (planet as Object).has_method("contains_world"):
+		near = bool((planet as Object).call("contains_world", pl.character.world_pos()))
+	if not near:
+		return
+	var hull_v: Variant = d.get("hull", {})
+	var hull_dps := 0.0
+	if hull_v is Dictionary:
+		hull_dps = float((hull_v as Dictionary).get("dps", 0.0))
+	var wname := str(d.get("name", "Storm"))
+	var wdesc := str(d.get("desc", ""))
+	var msg := "Weather: %s" % wname
+	if wdesc != "":
+		msg += " - " + wdesc
+	if hull_dps > 0.0:
+		msg += " Exposed ships take damage - land or leave the planet."
+	else:
+		msg += " Watch your suit protection."
+	Ev.toast(msg, "warn")
 
 func _on_tutorial_changed(_data: Dictionary) -> void:
 	_sync_tutorial_staging()

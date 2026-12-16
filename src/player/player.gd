@@ -52,6 +52,18 @@ var _landed_planet_id: int = -1
 var _landed_moon_id: int = -1
 var _landed_planet_center: Vector2 = Vector2.ZERO
 var _pad_base_id: String = ""
+# Takeoff ascent sequence: lifts the ship from the surface straight into orbit so the player
+# never has to guess which way "up" is on a planet surface.
+var _ascending: bool = false
+var _ascent_planet: Node2D = null
+var _ascent_name: String = ""
+var _ascent_dir: Vector2 = Vector2.UP
+var _ascent_from: Vector2 = Vector2.ZERO
+var _ascent_to: Vector2 = Vector2.ZERO
+var _ascent_rot0: float = 0.0
+var _ascent_rot1: float = 0.0
+var _ascent_t: float = 0.0
+var _ascent_dur: float = 1.35
 
 # --- warp state -------------------------------------------------------------------------------
 var _warp_target: int = -1
@@ -391,10 +403,21 @@ func _vessel_radius(v: Vessel) -> float:
 			return 0.5 * sqrt(w * w + h * h)
 	return CameraRig.SMALL_RADIUS
 
+## Aborts any in-progress takeoff ascent (teleports, system changes, respawns).
+func _cancel_ascent() -> void:
+	if not _ascending:
+		return
+	_ascending = false
+	if _vessel_valid():
+		vessel.freeze = false
+		vessel.linear_velocity = Vector2.ZERO
+		vessel.angular_velocity = 0.0
+
 ## Creates a vessel in the world at `pos` (the world position of its centre of mass) and pilots it.
 func spawn_ship(design: ShipDesign, pos: Vector2, rot: float = 0.0) -> Vessel:
 	if design == null:
 		return null
+	_ascending = false
 	var parent: Node = Game.world if (Game.world != null and is_instance_valid(Game.world)) else get_parent()
 	var v := Vessel.new()
 	v.name = "PlayerShip"
@@ -836,6 +859,8 @@ func respawn() -> void:
 	if not is_inside_tree():
 		return
 	_ensure_helpers()
+	_cancel_ascent()
+	_ascending = false
 	_close_death_screen()
 	_clear_landed_refs()
 	_exit_atmosphere(false)
@@ -1266,8 +1291,8 @@ func _study_ruin_site(site: Dictionary) -> bool:
 func prompt_text() -> String:
 	if state == State.LANDED:
 		if _can_leave_landed_surface() or (_vessel_valid() and can_leave_cockpit()):
-			return "%s: Leave ship   |   %s: Take off" % [Keys.label("interact"), Keys.label("land")]
-		return "%s: Take off" % Keys.label("land")
+			return "%s: Leave ship   |   %s: Take off to orbit" % [Keys.label("interact"), Keys.label("land")]
+		return "%s: Take off to orbit" % Keys.label("land")
 	if state == State.ON_FOOT:
 		var term := _onfoot_station_terminal()
 		if not term.is_empty():
@@ -1316,6 +1341,13 @@ func prompt_text() -> String:
 				if scrap.design != null and scrap.design.name != "":
 					wn = scrap.design.name
 				return "%s: Scrap %s" % [key, wn]
+		# Landing approach prompt: tells the pilot exactly when L will land.
+		if _atmo_planet != null and is_instance_valid(_atmo_planet) and _vessel_valid() and not _ascending:
+			if _atmo_alt < LAND_MAX_ALT:
+				if vessel.linear_velocity.length() < LAND_MAX_SPEED:
+					return "%s: Land on %s" % [Keys.label("land"), _atmo_name]
+				return "Slow below %d (%s) to land" % [int(LAND_MAX_SPEED), Keys.label("brake")]
+			return "Descend into the atmosphere ring to land"
 		if _vessel_valid() and can_leave_cockpit():
 			return "%s: Leave cockpit" % key
 		return ""
@@ -1412,6 +1444,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if state == State.WARPING:
 		_update_warp(delta)
+		return
+	if _ascending:
+		_update_ascent(delta)
 		return
 	if state == State.ON_FOOT:
 		if character == null or not is_instance_valid(character) or character.is_queued_for_deletion():
@@ -1725,6 +1760,7 @@ func current_galaxy() -> Galaxy:
 func place_ship(pos: Vector2, rot: float = 0.0) -> void:
 	if not _vessel_valid():
 		return
+	_cancel_ascent()
 	_exit_atmosphere(true)
 	_clear_landed_refs()
 	if state == State.LANDED:
@@ -1745,6 +1781,7 @@ func enter_system(sid: int, arrival_pos: Vector2 = Vector2.INF, rot: float = 0.0
 	return _enter_system_internal(sid, arrival_pos, rot)
 
 func _enter_system_internal(sid: int, arrival_pos: Vector2, rot: float) -> bool:
+	_cancel_ascent()
 	var galaxy := current_galaxy()
 	var w := Game.world
 	if galaxy == null or not (w is StarSystem):
@@ -2136,22 +2173,84 @@ func request_take_off() -> bool:
 	var pname := _landed_name
 	if _vessel_valid():
 		var v: Vessel = vessel
-		v.freeze = false
-		var dir := Vector2.UP
-		if planet != null and is_instance_valid(planet):
-			var off := v.global_position - planet.global_position
-			if off.length_squared() > 1.0:
-				dir = off.normalized()
-		v.linear_velocity = dir * TAKEOFF_SPEED
+		v.linear_velocity = Vector2.ZERO
 		v.angular_velocity = 0.0
 		_write_neutral_to(v)
-		v.reset_physics_interpolation()
+		# Start the guided ascent toward the planet's orbit edge.
+		_ascent_planet = planet
+		_ascent_name = pname
+		_ascent_t = 0.0
+		_ascent_dur = 1.35
+		var dir := Vector2.UP
+		var target_center := vessel_center()
+		if planet != null and is_instance_valid(planet):
+			var pc_v: Variant = planet.get("center")
+			var pc: Vector2 = pc_v if pc_v is Vector2 else planet.global_position
+			var rad := float(planet.get("radius")) if planet.get("radius") != null else 9000.0
+			var atmo_h := float(planet.get("atmo_height")) if planet.get("atmo_height") != null else rad * 0.18
+			var cur_center := vessel_center()
+			if cur_center.distance_squared_to(pc) > 1.0:
+				dir = (cur_center - pc).normalized()
+			else:
+				dir = Vector2.UP
+			target_center = pc + dir * (rad + atmo_h + 520.0)
+		else:
+			var off := vessel_center() - planet.global_position if planet != null and is_instance_valid(planet) else Vector2.UP
+			if off.length_squared() > 1.0:
+				dir = off.normalized()
+			target_center = vessel_center() + dir * 3000.0
+		_ascent_dir = dir
+		var origin_off := v.global_position - vessel_center()
+		_ascent_from = v.global_position
+		_ascent_to = target_center + origin_off
+		_ascent_rot0 = v.global_rotation
+		_ascent_rot1 = dir.angle()
+		_ascending = true
+		v.linear_velocity = Vector2.ZERO
+		v.angular_velocity = 0.0
+		v.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
+		v.freeze = true
 		Sfx.play("takeoff")
 	_clear_landed_refs()
 	_set_state(State.PILOT)
 	Ev.emit("player_took_off", {"planet": planet, "name": pname})
-	Ev.toast("Lifted off %s" % pname, "info")
+	Ev.toast("Taking off from %s — climbing to orbit..." % pname, "info")
 	return true
+
+## Advances the guided takeoff: smooth climb from the surface to open orbit above the planet.
+func _update_ascent(delta: float) -> void:
+	var v: Vessel = vessel
+	if v == null or not is_instance_valid(v) or v.is_queued_for_deletion():
+		_ascending = false
+		return
+	_ascent_t += delta
+	var k := clampf(_ascent_t / maxf(_ascent_dur, 0.05), 0.0, 1.0)
+	var e := k * k * (3.0 - 2.0 * k)
+	v.freeze_mode = RigidBody2D.FREEZE_MODE_KINEMATIC
+	v.freeze = true
+	v.linear_velocity = Vector2.ZERO
+	v.angular_velocity = 0.0
+	v.global_position = _ascent_from.lerp(_ascent_to, e)
+	v.rotation = lerp_angle(_ascent_rot0, _ascent_rot1, e)
+	v.reset_physics_interpolation()
+	_write_neutral_to(v)
+	# Let the atmosphere/zoom overlay react as we climb out.
+	_update_pilot_atmosphere(delta)
+	if k >= 1.0:
+		_ascending = false
+		var done_planet := _ascent_planet
+		var done_name := _ascent_name
+		v.global_position = _ascent_to
+		v.rotation = _ascent_rot1
+		v.freeze = false
+		v.linear_velocity = _ascent_dir * 30.0
+		v.angular_velocity = 0.0
+		v.reset_physics_interpolation()
+		var cam := Game.camera as CameraRig
+		if cam != null and is_instance_valid(cam):
+			cam.set_target(v, _vessel_radius(v))
+		Ev.emit("planet_ascent_complete", {"planet": done_planet, "name": done_name})
+		Ev.toast("Orbit reached above %s. You're in space — follow the waypoint." % done_name, "good")
 
 func _clear_landed_refs() -> void:
 	if _landed_planet != null and is_instance_valid(_landed_planet):
