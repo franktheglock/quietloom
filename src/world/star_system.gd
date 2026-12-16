@@ -397,9 +397,11 @@ func _build_anomalies() -> void:
 func _physics_process(delta: float) -> void:
 	if _content == null or details.is_empty():
 		return
-	# Orbits: planets advance around the star, moons around their planet.
+	# Planets and moons hold their generated orbital positions: they are the system's fixed
+	# landmarks (a planet lapping its star in minutes would race at hundreds of px/s, impossible
+	# to catch, and each planet's streamed terrain grid is anchored where it was set up).
 	for entry: Dictionary in _planet_entries:
-		var ang := float(entry["angle"]) + TAU / float(entry["orbit_period"]) * delta
+		var ang := float(entry["angle"])
 		entry["angle"] = ang
 		var c := star_pos + Vector2(float(entry["orbit"]), 0.0).rotated(ang)
 		entry["center"] = c
@@ -411,7 +413,7 @@ func _physics_process(delta: float) -> void:
 		if parent_v == null:
 			continue
 		var parent: Dictionary = parent_v
-		var ang2 := float(entry2["angle"]) + TAU / float(entry2["orbit_period"]) * delta
+		var ang2 := float(entry2["angle"])
 		entry2["angle"] = ang2
 		var c2: Vector2 = (parent["center"] as Vector2) + Vector2(float(entry2["orbit"]), 0.0).rotated(ang2)
 		entry2["center"] = c2
