@@ -48,3 +48,10 @@ Autonomous calls made by the lead (MiniMax) while building QUIETLOOM. Newest las
 - Tutorial: land_planet targets homeworld (Galaxy homeworld_index), new chapter-1 step "return_to_ship" (board + take off) completes on player_took_off/landed-cleared; old saves without tutorial payload load as already onboarded (free flight).
 - Weather: Planet.apply_weather_to skips frozen/landed vessels; Weather.force_weather emits weather_changed; main toasts actionable storm warnings. OnFootPlayer emits hazard/O2 warning toasts and HUD draws a prominent top-centre surface suit alert with the fix (F board / L take off).
 - UI: no new Nano Banana 3 integration (no API key/tool available in this environment); procedural art pipeline improved instead.
+
+
+## Merge PR #1 (franktheglock): benchmark, F3 overlay, rendering optimizations, Vulkan Forward+
+- Merged origin/pr/1 (9f223f7) with --no-ff as 7d09595 on top of recap pass 2 (a8c120b); no conflicts because PR touched disjoint perf/benchmark files plus adjacent lines in settings/main/settings_screen.
+- Default project renderer switched to forward_plus (mobile fallback); verified windowed Vulkan 1.4 Forward+ launch and full 4-stage benchmark run.
+- Kept pass 2 features alongside PR: Settings has both view_25d and show_perf_overlay; Settings screen shows both toggles + Open Benchmark Suite button; main.gd keeps weather_changed handler and adds perf overlay/benchmark screen wiring.
+- Post-merge full suite: 48 suites, 17,421 checks, 0 failed (new test_benchmark 24 checks).

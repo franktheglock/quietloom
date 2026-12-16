@@ -78,3 +78,9 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - New 15x7 Pathfinder exterior + cleaner hull art/palette; re-baked part atlas; 2.5D extruded shadows in VesselHull + Character drop shadows + Settings.view_25d toggle.
 - Guided takeoff ascent to orbit, close spawn view of Meridian Station, landing approach prompts, tutorial return_to_ship step, old-save tutorial tolerance; parked ships sheltered from weather; storm warning toasts; on-foot hazard/O2 warning toasts + HUD surface alert.
 - Screenshots: tests/reports/redesign_start.png, tests/reports/redesign_builder.png.
+
+
+## Merge PR #1 — Frank's performance overhaul / GUI tooling
+- Merged franktheglock PR #1: built-in 4-stage BenchmarkRunner + BenchmarkScreen (JSON reports to user://benchmarks/), F3 PerfOverlay + Settings toggle, 60 Hz GI + UV reprojection, batched FX/plumes, flora batching/culling, chunk streaming budget + culling, Vulkan Forward+ default renderer (mobile fallback).
+- Verified windowed on Vulkan Forward+ (AMD RX 9070 XT): standard benchmark report saved, ~219.6 avg FPS / 88.7 1% low / EXCELLENT (Space 437, Combat 327, Interior 435, Surface 95).
+- Docs updated (README, FRIEND_GUI_BRIEF, DECISIONS, PROGRESS); full suite 48 suites / 17,421 checks / 0 failed.

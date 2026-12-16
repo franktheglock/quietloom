@@ -5,7 +5,7 @@
 *A Quiet Galaxy Remembers.*
 
 **QUIETLOOM** is an original single-player, top-down 2D space game for Windows PC, built in
-**Godot 4.8** (GDScript, Compatibility/OpenGL renderer). You are a **wright**: a salvager-pilot who
+**Godot 4.8** (GDScript, Forward+ / Vulkan renderer). You are a **wright**: a salvager-pilot who
 builds ships out of parts, drifts between stars, boards wrecks and pirate hulls, walks the surface
 of alien worlds, and follows a signal through a galaxy that has gone quiet.
 
@@ -17,7 +17,7 @@ forgotten how to speak. The vanished **Lanternkeepers** left a warning encoded i
 a language you learn one word at a time. You carry a **Relic Shard** that still listens. The
 seven-step mystery unfolds through the Logbook's signal trail as you scan anomalies, enter quiet
 pockets, read ruins and recover relics; you can also ignore it entirely and chart, name, build and
-survive in a fresh seeded galaxy. Nothing in the galaxy is hand-placed: every system, planet,
+survive in a fresh seeded galaxy. Outside the fixed starter system (Meridian Anchorage), every system, planet,
 species name and ruin is generated deterministically from the galaxy seed.
 
 ---
@@ -49,6 +49,7 @@ Optional launch arguments (pass them after the scene path, e.g. `-- --seed=1234`
 | `--system=<id or name>` | Starting system id or name in the galaxy campaign. |
 | `--menu` | Force the title screen to open (also used by screenshot tooling). |
 | `--no-menu` | Skip the title screen. |
+| `--benchmark` | Jump straight into the built-in 4-stage performance benchmark. |
 
 > Windowed runs must always include `--quit-after <frames>` when scripted, and **never run two
 > windowed Godot instances against the same project at once**. Logic tests are headless.
@@ -104,6 +105,34 @@ live in `tests/reports/`:
 ---
 
 ## Redesign WIP: onboarding, living ship interiors, crew and GUI
+
+### Friend PR #1 merged: benchmark suite, F3 perf overlay, rendering optimizations, Vulkan Forward+
+
+Merged `franktheglock/quietloom` PR #1 (commit `9f223f7`) on top of the redesign pass 2 work:
+
+- **Built-in 4-stage benchmark** (`src/core/benchmark_runner.gd`, `src/ui/benchmark_screen.gd`):
+  Space Flight, Heavy Combat & FX Storm, Ship Interior & GI, and Planet Surface stages with
+  wall-clock pacing, FPS / 1% low / avg-p50-p95-p99-max frame times, draw calls, memory,
+  sparklines, delta vs. previous run, and timestamped JSON reports in `user://benchmarks/`.
+  Open from the Main Menu (Benchmark), Pause Menu, Settings → Graphics, or launch with
+  `-- --benchmark`.
+- **Live performance monitor overlay (`F3`)**: FPS, 1% low, P95/max frame time, 180-frame
+  sparkline, CPU/GPU stats, world telemetry, GI state and perf tier; toggle also lives in
+  Settings → Graphics → *Performance overlay [F3]* (`Settings.show_perf_overlay`). Zero draw
+  cost while hidden.
+- **Rendering and streaming optimizations**: 60 Hz GI cascade cap with camera-delta UV
+  reprojection on intermediate high-FPS frames (`gi.gd`, `gi_bridge.gd`, `composite.gdshader`);
+  batched FX quads and thruster plumes via `RenderingServer.canvas_item_add_triangle_array`
+  (one GPU draw call per texture instead of per-particle transform breaks); flora shadow
+  batching + off-screen culling; budgeted chunk streaming (1 synchronous chunk build per frame
+  while panning in live windowed play) + hidden off-screen chunk sprites.
+- **Renderer**: `project.godot` now defaults to Vulkan **Forward+** (`forward_plus`, `mobile`
+  fallback) instead of GL Compatibility. Verified windowed on Vulkan 1.4 Forward+; the built-in
+  standard benchmark on this machine (RX 9070 XT, 1600×900) reported ~220 avg FPS / ~89 1% low
+  overall (Space Flight ~437, Combat & FX ~327, Interior & GI ~435, Planet Surface ~95 avg).
+- **Compatibility with pass 2**: merged cleanly with the persistent start, 2.5D depth toggle
+  (`view_25d`), weather/hazard fairness and guided takeoff changes; full suite after merge:
+  **48 suites, 17,421 checks, 0 failed** (includes new `test_benchmark`, 24 checks).
 
 ### Latest pass: persistent start, Nimbatus-inspired exterior/art, guided takeoff and 2.5D depth
 
@@ -552,7 +581,7 @@ physical key codes, so WASD stays in the same place on any keyboard layout.
 
 ```
 res://
-  project.godot            Godot 4.8 project (Compatibility renderer, 2D HDR, physics interpolation)
+  project.godot            Godot 4.8 project (Forward+ renderer with mobile fallback, 2D HDR, physics interpolation)
   data/                    JSON content tables (see below)
   assets/                  generated PNG atlases/audio (all baked by tools/), icon
   src/
@@ -661,8 +690,8 @@ res://
 
 ## Credits
 
-- **Engine:** [Godot Engine](https://godotengine.org/) 4.8 stable (MIT), Compatibility/OpenGL
-  renderer, GDScript only. No third-party plugins or libraries.
+- **Engine:** [Godot Engine](https://godotengine.org/) 4.8 stable (MIT), Forward+ (Vulkan/D3D12
+  /mobile fallback) renderer, GDScript only. No third-party plugins or libraries.
 - **Game design, code, world and writing:** original QUIETLOOM work (Quietloom Dev), built with
   T3 Code agent orchestration.
 - **Art and audio:** art is 100% procedurally generated in code by the scripts under `tools/`

@@ -36,7 +36,7 @@ Godot 4.8 portable wrapper: `tools\godot.cmd`. After adding new `class_name` scr
   with `B` on the tactical map (`src/ui/tactical_map.gd`).
 - **NPCs/comms**: `CommsDirector` (`src/onboarding/comms_director.gd`) + `data/onboarding_npcs.json`
   (Mara Voss, Orin Kade, Juno Pell, Tarn Ives, Sefa Orr, Kael Ryn, Lio Marrow).
-- **Tutorial**: `TutorialGuide` (`src/onboarding/tutorial_guide.gd`), 25 steps across 7 chapters,
+- **Tutorial**: `TutorialGuide` (`src/onboarding/tutorial_guide.gd`), 26 steps across 7 chapters (includes board-your-ship-and-take-off after crafting),
   save provider `"tutorial"`, grants chapter rewards.
 - **Crew**: `ShipCrew` (`src/onboarding/ship_crew.gd`), save provider `"ship_crew"`. Hire at
   Station Services → Crew Office (`src/ui/services_screen.gd`). Roles/perks:
@@ -58,6 +58,15 @@ Godot 4.8 portable wrapper: `tools\godot.cmd`. After adding new `class_name` scr
   rendering (the game canvas scales to the window; fullscreen on a 4K monitor renders at 4K).
 - **Adaptive performance safety net**: `Settings.auto_perf`; see `src/core/settings.gd` and
   `tools/perf_probe.tscn`. Drops GI/glow/lights/FX density if frame times stay high.
+- **Performance tooling (merged from PR #1 / Frank):** built-in 4-stage benchmark
+  (`BenchmarkRunner`, `BenchmarkScreen`; Main Menu / Pause Menu / Settings → Graphics → "Open
+  Benchmark Suite" / `-- --benchmark`), live `F3` performance overlay (`PerfOverlay`,
+  `Settings.show_perf_overlay`), Vulkan Forward+ default renderer, 60 Hz GI with UV
+  reprojection, batched FX/plumes, flora culling and budgeted chunk streaming. Keep these
+  hooks intact when restyling menus or settings.
+- **2.5D depth & guided planet loop:** `Settings.view_25d` (Settings → Gameplay → "2.5D depth")
+  draws extruded ship sidewalls + drop shadows; landed ships are sheltered from weather; `L`
+  runs a guided takeoff to orbit; on-foot hazards/O2 show a top-centre HUD alert and warnings.
 
 ## UI style direction (use it or pitch a better one)
 
