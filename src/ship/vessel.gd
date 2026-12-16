@@ -38,6 +38,9 @@ var stats: Dictionary = {}
 var brain: Node = null
 var channels: Dictionary = {}
 var cargo: Dictionary = {}
+## True while the cut-away interior view of this vessel should be drawn (set by on-foot / vision code).
+var interior_visible: bool = false
+var _interior: ShipInterior = null
 
 # --- internals ------------------------------------------------------------------------------
 var _dirty: bool = false
@@ -51,6 +54,7 @@ var _shape_nodes: Array[CollisionShape2D] = []
 var _hull: VesselHull = null
 var _glow: VesselGlow = null
 var _plumes: VesselPlumes = null
+var _interior_view: InteriorView = null
 var _glow_mat: CanvasItemMaterial = null
 
 var _thrusters: Array[Dictionary] = []
@@ -128,6 +132,31 @@ func _init() -> void:
 
 func _enter_tree() -> void:
 	add_to_group("vessels")
+	Ev.on("part_damaged", _on_ev_part_damaged)
+	if _interior != null:
+		_interior.view = _interior_view
+		_interior.bind_events()
+
+## The interior is built lazily; if an outside hit below 50 % hp can breach a room (25 % roll) the
+## interior is built right then so the breach is not missed before the first get_interior() call.
+func _on_ev_part_damaged(data: Dictionary) -> void:
+	if _interior != null:
+		return
+	if design == null or data.get("vessel") != self:
+		return
+	var uid := int(data.get("uid", 0))
+	if uid <= 0 or not design.parts.has(uid):
+		return
+	var mx := part_hp_max(uid)
+	if mx <= 0.0:
+		return
+	if part_hp(uid) / mx >= ShipInterior.BREACH_HP_FRACTION:
+		return
+	if ShipInterior.breach_roll(uid) >= ShipInterior.BREACH_OUTSIDE_CHANCE:
+		return
+	var inter := get_interior()
+	if inter != null:
+		inter.handle_external_damage(data)
 
 func _ready() -> void:
 	if _needs_ready_rebuild and design != null:
@@ -139,6 +168,9 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_disconnect_dock_signal()
+	Ev.off("part_damaged", _on_ev_part_damaged)
+	if _interior != null:
+		_interior.dispose()
 	# Release links without touching the physics server while the tree is coming apart.
 	if not _docked_targets.is_empty():
 		var list: Array[Vessel] = _docked_targets.duplicate()
@@ -173,6 +205,12 @@ func _ensure_nodes() -> void:
 	_glow.vessel = self
 	_glow.material = _glow_mat
 	add_child(_glow, false, Node.INTERNAL_MODE_DISABLED)
+
+	_interior_view = InteriorView.new()
+	_interior_view.name = "Interior"
+	_interior_view.vessel = self
+	_interior_view.z_index = 1
+	add_child(_interior_view, false, Node.INTERNAL_MODE_DISABLED)
 
 # --- setup / rebuild ------------------------------------------------------------------------
 
@@ -212,6 +250,9 @@ func setup(d: ShipDesign, opts: Dictionary = {}) -> void:
 	_dirty = false
 	_docked_targets.clear()
 	docked_to = null
+	interior_visible = false
+	if _interior != null:
+		_interior.on_new_setup()
 
 	_do_rebuild()
 
@@ -323,6 +364,8 @@ func _do_rebuild() -> void:
 	if not _has_core():
 		is_derelict = true
 	_queue_visuals()
+	if _interior != null:
+		_interior.on_structure_changed()
 	structure_changed.emit()
 
 func _sync_hp() -> void:
@@ -581,6 +624,8 @@ func _physics_process(delta: float) -> void:
 		_do_rebuild()
 	if design == null:
 		return
+	if _interior != null:
+		_interior.update(delta)
 	# Release links whose leader vanished.
 	if docked_to != null and (not is_instance_valid(docked_to)):
 		docked_to = null
@@ -1249,6 +1294,18 @@ func is_part_disabled(uid: int) -> bool:
 
 func _world_xform() -> Transform2D:
 	return global_transform
+
+## Lazily built interior (rooms, doors, props, atmosphere); rebuilt after structural changes.
+func get_interior() -> ShipInterior:
+	if _interior == null:
+		_interior = ShipInterior.new()
+		_interior.vessel = self
+		_interior.view = _interior_view
+		_interior.rebuild()
+		_interior.bind_events()
+	elif _interior.is_structure_dirty():
+		_interior.rebuild()
+	return _interior
 
 func _has_core() -> bool:
 	if design == null:
