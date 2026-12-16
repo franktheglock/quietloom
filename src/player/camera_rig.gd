@@ -1,0 +1,274 @@
+class_name CameraRig
+extends Camera2D
+## World camera inside Game.world_viewport. Follows a target from _process using the target's
+## render-interpolated transform (never sets simulated transforms, never rotates).
+##
+## Physics interpolation note (Godot 4.8): Node2D has no get_global_transform_interpolated() (the
+## engine interpolates 2D canvas items in the renderer), so this rig samples the target's global
+## transform each physics tick and interpolates between the last two samples with
+## Engine.get_physics_interpolation_fraction() in _process. If the engine ever exposes
+## get_global_transform_interpolated() on the target, it is used directly.
+##
+## Zoom is chosen from the target's radius and the player mode, smoothed; the mouse wheel nudges
+## it within limits. Trauma-based screen shake is applied through `offset`, so the camera is always
+## exactly centred again once the trauma has decayed (~0.6 s).
+
+const PILOT_ZOOM_SMALL := 0.75      # small ship in pilot mode
+const PILOT_ZOOM_HUGE := 0.40       # huge ship in pilot mode
+const ON_FOOT_ZOOM := 2.6           # on foot
+const SMALL_RADIUS := 120.0         # world px: half-diagonal of a small ship
+const HUGE_RADIUS := 900.0          # world px: half-diagonal of a huge ship
+const ZOOM_MIN := 0.20
+const ZOOM_MAX := 3.60
+const ZOOM_SMOOTH := 4.5            # exponential rate, 1/s
+const ZOOM_STEP := 1.12             # wheel nudge multiplier
+const ZOOM_BIAS_MIN := 0.55
+const ZOOM_BIAS_MAX := 1.80
+
+const LOOKAHEAD_TIME := 0.26        # seconds of velocity projected ahead
+const LOOKAHEAD_MAX := 150.0        # world px
+const LOOKAHEAD_SMOOTH := 3.5       # exponential rate, 1/s
+
+const TRAUMA_DECAY := 1.0 / 0.6     # full trauma fades out in ~0.6 s
+const MAX_SHAKE_OFFSET := 34.0      # world px at full trauma
+const NOISE_SPEED := 26.0
+const NOISE_FREQ := 0.9
+
+var _target: Node2D = null
+var _radius: float = SMALL_RADIUS
+var _has_target: bool = false
+var _zoom_bias: float = 1.0
+var _zoom_current: float = PILOT_ZOOM_SMALL
+var _lookahead: Vector2 = Vector2.ZERO
+var _last_focus: Vector2 = Vector2.ZERO
+var _last_focus_valid: bool = false
+var _prev_xf: Transform2D = Transform2D.IDENTITY
+var _curr_xf: Transform2D = Transform2D.IDENTITY
+var _has_xf: bool = false
+var _trauma: float = 0.0
+var _shake_time: float = 0.0
+var _noise: FastNoiseLite = null
+
+func _init() -> void:
+	# Drive the camera from _process (idle) every rendered frame; keep it out of physics
+	# interpolation so Camera2D does not force itself into physics process mode.
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	process_callback = Camera2D.CAMERA2D_PROCESS_IDLE
+	anchor_mode = Camera2D.ANCHOR_MODE_DRAG_CENTER
+	process_priority = -100
+
+func _ready() -> void:
+	enabled = true
+	rotation = 0.0
+	ignore_rotation = true
+	position_smoothing_enabled = false
+	offset = Vector2.ZERO
+	_zoom_current = clampf(_zoom_current, ZOOM_MIN, ZOOM_MAX)
+	zoom = Vector2(_zoom_current, _zoom_current)
+	_noise = FastNoiseLite.new()
+	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_noise.seed = 0x51A4E
+	_noise.frequency = NOISE_FREQ
+	make_current()
+
+# --- target / zoom --------------------------------------------------------------------------
+
+## Sets the node to follow. `radius` is the target's visual half-diagonal in world px; pass a
+## negative value to derive it from a vessel's bounds automatically.
+func set_target(node: Node2D, radius: float = -1.0) -> void:
+	if _target != null and is_instance_valid(_target):
+		if _target.tree_exiting.is_connected(_on_target_tree_exiting):
+			_target.tree_exiting.disconnect(_on_target_tree_exiting)
+	var had := _has_target
+	_target = node
+	_has_target = node != null and is_instance_valid(node)
+	_lookahead = Vector2.ZERO
+	_last_focus_valid = false
+	_has_xf = false
+	if not _has_target:
+		_target = null
+		return
+	_target.tree_exiting.connect(_on_target_tree_exiting)
+	if radius >= 0.0:
+		_radius = radius
+	else:
+		_radius = _radius_of(_target)
+	if _target.is_inside_tree():
+		_prev_xf = _target.global_transform
+		_curr_xf = _prev_xf
+		_has_xf = true
+	if not had:
+		_zoom_current = _goal_zoom()
+		zoom = Vector2(_zoom_current, _zoom_current)
+		_position_on_target_now()
+
+func get_target() -> Node2D:
+	return _target
+
+## Current zoom goal including the wheel nudge (clamped).
+func zoom_goal() -> float:
+	return _goal_zoom()
+
+func radius() -> float:
+	return _radius
+
+## View centre for the frame that is about to be rendered (camera never rotates).
+func view_center() -> Vector2:
+	return global_position + offset
+
+## Mouse wheel nudge: dir > 0 zooms in, dir < 0 zooms out.
+func nudge_zoom(dir: int) -> void:
+	if dir > 0:
+		_zoom_bias = clampf(_zoom_bias * ZOOM_STEP, ZOOM_BIAS_MIN, ZOOM_BIAS_MAX)
+	elif dir < 0:
+		_zoom_bias = clampf(_zoom_bias / ZOOM_STEP, ZOOM_BIAS_MIN, ZOOM_BIAS_MAX)
+
+func reset_zoom_nudge() -> void:
+	_zoom_bias = 1.0
+
+func _radius_of(node: Node2D) -> float:
+	if node is Vessel:
+		var v := node as Vessel
+		if v.design != null:
+			var bounds: Rect2i = v.design.bounds()
+			if bounds.size.x > 0 and bounds.size.y > 0:
+				var w := float(bounds.size.x * C.PART)
+				var h := float(bounds.size.y * C.PART)
+				return 0.5 * sqrt(w * w + h * h)
+	return SMALL_RADIUS
+
+func _base_zoom() -> float:
+	var mode: int = Game.player_mode
+	if mode == C.PM_ON_FOOT:
+		return ON_FOOT_ZOOM
+	var t := clampf((_radius - SMALL_RADIUS) / (HUGE_RADIUS - SMALL_RADIUS), 0.0, 1.0)
+	return lerpf(PILOT_ZOOM_SMALL, PILOT_ZOOM_HUGE, t)
+
+func _goal_zoom() -> float:
+	return clampf(_base_zoom() * _zoom_bias, ZOOM_MIN, ZOOM_MAX)
+
+# --- shake ----------------------------------------------------------------------------------
+
+## Adds trauma (0..1); shake magnitude scales with trauma squared.
+func add_trauma(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	_trauma = clampf(_trauma + amount, 0.0, 1.0)
+
+func trauma() -> float:
+	return _trauma
+
+func shake_offset_level() -> float:
+	var scale := clampf(float(Settings.get_value("screen_shake")), 0.0, 2.0)
+	return _trauma * _trauma * MAX_SHAKE_OFFSET * scale
+
+# --- physics sampling / frame update --------------------------------------------------------
+
+func _physics_process(_delta: float) -> void:
+	if not _has_target or _target == null or not is_instance_valid(_target):
+		return
+	if not _target.is_inside_tree():
+		return
+	if _has_xf:
+		_prev_xf = _curr_xf
+	else:
+		_prev_xf = _target.global_transform
+		_has_xf = true
+	_curr_xf = _target.global_transform
+
+func _process(delta: float) -> void:
+	if delta > 0.0:
+		_follow(delta)
+		_update_zoom(delta)
+		_update_shake(delta)
+	rotation = 0.0
+
+func _on_target_tree_exiting() -> void:
+	# The followed node is leaving the tree; stop following it.
+	_target = null
+	_has_target = false
+	_lookahead = Vector2.ZERO
+	_last_focus_valid = false
+	_has_xf = false
+
+## Render-interpolated global transform of the target for this frame.
+func _interpolated_xf() -> Transform2D:
+	if _target.has_method("get_global_transform_interpolated"):
+		var v: Variant = _target.call("get_global_transform_interpolated")
+		if v is Transform2D:
+			return v as Transform2D
+	if _has_xf:
+		var f := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+		return _prev_xf.interpolate_with(_curr_xf, f)
+	if _target.is_inside_tree():
+		return _target.global_transform
+	return Transform2D.IDENTITY
+
+func _focus_from_xf(xf: Transform2D) -> Vector2:
+	if _target is Vessel:
+		var v := _target as Vessel
+		var com_v: Variant = v.stats.get("com", null)
+		if com_v is Vector2:
+			return xf * (com_v as Vector2)
+	return xf.origin
+
+func _position_on_target_now() -> void:
+	if not _has_target or _target == null or not is_instance_valid(_target):
+		return
+	var focus := _focus_from_xf(_interpolated_xf())
+	_last_focus = focus
+	_last_focus_valid = true
+	global_position = focus
+
+func _target_velocity(focus: Vector2, delta: float) -> Vector2:
+	if _target is RigidBody2D:
+		return (_target as RigidBody2D).linear_velocity
+	if _last_focus_valid and delta > 0.0:
+		return ((focus - _last_focus) / delta).limit_length(3000.0)
+	return Vector2.ZERO
+
+func _follow(delta: float) -> void:
+	if not _has_target or _target == null or not is_instance_valid(_target) or not _target.is_inside_tree():
+		_has_target = false
+		_target = null
+		_lookahead = Vector2.ZERO
+		_last_focus_valid = false
+		_has_xf = false
+		return
+	var focus := _focus_from_xf(_interpolated_xf())
+	var vel := _target_velocity(focus, delta)
+	_last_focus = focus
+	_last_focus_valid = true
+	# Slight velocity lookahead so the ship sits a little behind its direction of travel.
+	var goal := (vel * LOOKAHEAD_TIME).limit_length(LOOKAHEAD_MAX)
+	_lookahead = _lookahead.lerp(goal, 1.0 - exp(-LOOKAHEAD_SMOOTH * delta))
+	global_position = focus + _lookahead
+
+func _update_zoom(delta: float) -> void:
+	if not _has_target:
+		return
+	var goal := _goal_zoom()
+	_zoom_current = lerpf(_zoom_current, goal, 1.0 - exp(-ZOOM_SMOOTH * delta))
+	_zoom_current = clampf(_zoom_current, ZOOM_MIN, ZOOM_MAX)
+	zoom = Vector2(_zoom_current, _zoom_current)
+
+func _update_shake(delta: float) -> void:
+	if _trauma > 0.0:
+		_trauma = maxf(0.0, _trauma - TRAUMA_DECAY * delta)
+		_shake_time += delta
+	if _trauma <= 0.0:
+		offset = Vector2.ZERO
+		return
+	var mag := shake_offset_level()
+	if mag <= 0.001:
+		offset = Vector2.ZERO
+		return
+	if _noise == null:
+		_noise = FastNoiseLite.new()
+		_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		_noise.seed = 0x51A4E
+		_noise.frequency = NOISE_FREQ
+	var t := _shake_time * NOISE_SPEED
+	var nx := _noise.get_noise_2d(t, 0.0)
+	var ny := _noise.get_noise_2d(t, 137.0)
+	offset = Vector2(nx, ny) * mag
