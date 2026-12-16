@@ -1,0 +1,86 @@
+{
+"clear": {
+	"name": "Clear", "desc": "Quiet skies and long views.", "kind": "none",
+	"color": [1.0, 1.0, 1.0], "density": 0.0, "speed": 0.0, "slant": [0.0, 0.0],
+	"visibility": {"tint": [1.0, 1.0, 1.0], "alpha": 0.0},
+	"hazard": {"type": "none", "intensity": 0.0}, "boost": {}, "wind": [0.0, 0.0],
+	"hull": {"dps": 0.0, "type": "kinetic"}, "lightning": {"rate": 0.0, "flash": 0.0}
+},
+"rain": {
+	"name": "Rain", "desc": "Steady slanting rain.", "kind": "rain",
+	"color": [0.62, 0.74, 0.92], "density": 0.7, "speed": 900.0, "slant": [-0.42, 1.0],
+	"visibility": {"tint": [0.74, 0.8, 0.9], "alpha": 0.18},
+	"hazard": {"type": "none", "intensity": 0.0}, "boost": {}, "wind": [0.03, 0.06],
+	"hull": {"dps": 0.0, "type": "kinetic"}, "lightning": {"rate": 0.0, "flash": 0.0}, "sound": "amb_rain"
+},
+"storm": {
+	"name": "Storm", "desc": "Driving rain and thunder overhead.", "kind": "rain",
+	"color": [0.55, 0.66, 0.86], "density": 1.0, "speed": 1300.0, "slant": [-0.72, 1.0],
+	"visibility": {"tint": [0.56, 0.62, 0.74], "alpha": 0.32},
+	"hazard": {"type": "none", "intensity": 0.0}, "boost": {}, "wind": [0.08, 0.15],
+	"hull": {"dps": 1.0, "type": "kinetic"}, "lightning": {"rate": 0.32, "flash": 0.18}, "sound": "amb_rain"
+},
+"sandstorm": {
+	"name": "Sandstorm", "desc": "A howling wall of grit.", "kind": "sand",
+	"color": [0.9, 0.72, 0.45], "density": 1.0, "speed": 1100.0, "slant": [-0.85, 0.22],
+	"visibility": {"tint": [0.84, 0.66, 0.42], "alpha": 0.42},
+	"hazard": {"type": "none", "intensity": 0.0}, "boost": {"thermal": 0.3}, "wind": [0.06, 0.12],
+	"hull": {"dps": 1.2, "type": "kinetic"}, "lightning": {"rate": 0.0, "flash": 0.0}
+},
+"blizzard": {
+	"name": "Blizzard", "desc": "Whiteout snow driven sideways.", "kind": "snow",
+	"color": [0.86, 0.92, 1.0], "density": 1.0, "speed": 560.0, "slant": [-0.8, 0.42],
+	"visibility": {"tint": [0.72, 0.8, 0.94], "alpha": 0.42},
+	"hazard": {"type": "cold", "intensity": 0.72}, "boost": {"cold": 0.35}, "wind": [0.08, 0.15],
+	"hull": {"dps": 2.0, "type": "cold"}, "lightning": {"rate": 0.0, "flash": 0.0}
+},
+"ashfall": {
+	"name": "Ashfall", "desc": "Warm cinders drift down from the sky.", "kind": "ash",
+	"color": [0.62, 0.55, 0.5], "density": 0.9, "speed": 240.0, "slant": [-0.28, 0.6],
+	"visibility": {"tint": [0.62, 0.52, 0.46], "alpha": 0.32},
+	"hazard": {"type": "thermal", "intensity": 0.7}, "boost": {"thermal": 0.3}, "wind": [0.02, 0.05],
+	"hull": {"dps": 2.0, "type": "thermal"}, "lightning": {"rate": 0.0, "flash": 0.0}
+},
+"fog": {
+	"name": "Fog", "desc": "A thick low veil hides the horizon.", "kind": "fog",
+	"color": [0.85, 0.88, 0.92], "density": 0.8, "speed": 26.0, "slant": [1.0, 0.0],
+	"visibility": {"tint": [0.8, 0.84, 0.88], "alpha": 0.36},
+	"hazard": {"type": "none", "intensity": 0.0}, "boost": {}, "wind": [0.0, 0.02],
+	"hull": {"dps": 0.0, "type": "kinetic"}, "lightning": {"rate": 0.0, "flash": 0.0}
+},
+"acid_rain": {
+	"name": "Acid Rain", "desc": "Corrosive droplets hiss on contact.", "kind": "acid",
+	"color": [0.62, 1.0, 0.3], "density": 0.8, "speed": 950.0, "slant": [-0.35, 1.0],
+	"visibility": {"tint": [0.64, 0.8, 0.52], "alpha": 0.26},
+	"hazard": {"type": "acid", "intensity": 0.75}, "boost": {"acid": 0.25}, "wind": [0.03, 0.06],
+	"hull": {"dps": 2.5, "type": "acid"}, "lightning": {"rate": 0.0, "flash": 0.0}, "sound": "amb_rain"
+},
+"spores": {
+	"name": "Spore Drift", "desc": "Glowing spores hang in the still air.", "kind": "spores",
+	"color": [0.75, 0.95, 0.45], "density": 0.75, "speed": 48.0, "slant": [0.25, -0.15],
+	"visibility": {"tint": [0.78, 0.86, 0.62], "alpha": 0.2},
+	"hazard": {"type": "toxic", "intensity": 0.72}, "boost": {"toxic": 0.3}, "wind": [0.01, 0.03],
+	"hull": {"dps": 0.0, "type": "toxic"}, "lightning": {"rate": 0.0, "flash": 0.0}
+},
+"heatwave": {
+	"name": "Heatwave", "desc": "The air shimmers and bakes.", "kind": "heat",
+	"color": [1.0, 0.62, 0.28], "density": 0.5, "speed": 0.0, "slant": [0.0, 0.0],
+	"visibility": {"tint": [1.0, 0.82, 0.62], "alpha": 0.22},
+	"hazard": {"type": "thermal", "intensity": 0.75}, "boost": {"thermal": 0.35}, "wind": [0.0, 0.0],
+	"hull": {"dps": 1.5, "type": "thermal"}, "lightning": {"rate": 0.0, "flash": 0.0}
+},
+"shimmer": {
+	"name": "Shimmer", "desc": "The sky ripples with refracted light.", "kind": "shimmer",
+	"color": [0.8, 0.9, 1.0], "density": 0.4, "speed": 0.0, "slant": [0.0, 0.0],
+	"visibility": {"tint": [0.9, 0.94, 1.0], "alpha": 0.1},
+	"hazard": {"type": "none", "intensity": 0.0}, "boost": {"radiation": 0.22}, "wind": [0.0, 0.0],
+	"hull": {"dps": 0.0, "type": "radiation"}, "lightning": {"rate": 0.0, "flash": 0.0}
+},
+"lightning": {
+	"name": "Electric Sky", "desc": "Charged air and near-constant lightning.", "kind": "lightning",
+	"color": [0.75, 0.8, 1.0], "density": 0.35, "speed": 0.0, "slant": [0.0, 0.0],
+	"visibility": {"tint": [0.56, 0.6, 0.78], "alpha": 0.3},
+	"hazard": {"type": "none", "intensity": 0.0}, "boost": {"radiation": 0.2}, "wind": [0.04, 0.09],
+	"hull": {"dps": 0.0, "type": "radiation"}, "lightning": {"rate": 0.5, "flash": 0.14}, "sound": "amb_rain"
+}
+}
