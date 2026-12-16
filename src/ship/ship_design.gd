@@ -338,6 +338,12 @@ static func _cell_text(cell: Vector2i) -> String:
 
 # --- stats ----------------------------------------------------------------------------------
 
+## Reaction wheels scale with the ship they turn, so big hulls are not hopelessly sluggish while
+## mass placed far from the centre still costs turn rate through the inertia. The runtime uses the
+## same factor when it applies the torque.
+static func torque_scale_for(total_mass: float) -> float:
+	return clampf(0.5 + total_mass / 100.0, 0.5, 8.0)
+
 func compute_stats() -> Dictionary:
 	if _stats_valid:
 		return _stats_cache.duplicate(true)
@@ -449,7 +455,7 @@ func compute_stats() -> Dictionary:
 		inertia = sum_m_r2 - total_mass * com.length_squared() + sum_m_shape
 	inertia = maxf(inertia, 0.0)
 	var accel_fwd := thrust_fwd / total_mass if total_mass > 0.0 else 0.0
-	var turn_accel := torque / inertia if inertia > 0.0 else 0.0
+	var turn_accel := torque * torque_scale_for(total_mass) / inertia if inertia > 0.0 else 0.0
 
 	var stats: Dictionary = {
 		"mass": total_mass,

@@ -278,7 +278,7 @@ func _test_stats(t: TestCtx) -> void:
 	t.eq((s["weapons"] as Array).size(), 0, "no weapons")
 	t.approx(float(s["dps"]), 0.0, 1e-6, "dps zero")
 	t.approx(float(s["accel_fwd"]), 10200.0 / 45.0, 1e-4, "accel_fwd")
-	t.approx(float(s["turn_accel"]), 2500000.0 / exp_inertia, 1e-4, "turn_accel")
+	t.approx(float(s["turn_accel"]), 2500000.0 * ShipDesign.torque_scale_for(45.0) / exp_inertia, 1e-4, "turn_accel")
 
 	# Weapons, shield, sensor max, cargo, fuel, heat, rotation-aware footprint centre.
 	var d2 := _blank()

@@ -610,6 +610,7 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 		var t: Dictionary = _torque_parts[i]
 		if _entry_active(int(t["uid"]), str(t["ch"])):
 			torque_cap += float(t["torque"])
+	torque_cap *= ShipDesign.torque_scale_for(float(stats.get("mass", 0.0)))
 
 	var demand_raw := passive + thruster_raw_power
 	var battery_cap := maxf(float(stats.get("battery", 0.0)), 0.0)
