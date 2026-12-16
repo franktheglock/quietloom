@@ -1,0 +1,66 @@
+{
+	"syllables": {
+		"onsets": ["b", "d", "f", "g", "h", "k", "l", "m", "n", "p", "r", "s", "t", "v", "w", "x", "y", "z", "th", "sh", "br", "dr", "gr", "kr", "tr", "vr", "ph", "ch", "st", "sv", "zh", "cl", "gl", "pl", "ny", "ry", "il", "or", "an", "el", "ae", "ys"],
+		"vowels": ["a", "e", "i", "o", "u", "ae", "ia", "io", "ea", "ou", "au", "ei", "oa", "ui", "y", "eo", "ua", "ie"],
+		"codas": ["", "", "", "", "n", "r", "l", "s", "th", "x", "m", "sh", "k", "nd", "rk", "st", "ll", "ss", "ph", "rn", "sk", "v", "z", "d"],
+		"patterns": ["CV", "CVC", "CV", "CVC", "CVV", "CVCV", "CVCC", "V", "VC"]
+	},
+	"system_epithets": ["Reach", "Gate", "Drift", "Cradle", "Hollow", "Verge", "Spire", "Wake", "Fall", "Shine", "Rest", "Deep", "Crossing", "Anchor"],
+	"greek": ["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta", "Iota", "Kappa", "Lambda", "Sigma", "Tau", "Omega"],
+	"roman": ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"],
+	"moon_letters": ["a", "b", "c", "d", "e", "f"],
+	"catalogue_prefixes": ["KX", "HD", "VX", "QN", "DR", "TY", "XR", "ZP", "OS", "NB", "GL", "RV", "KT", "MV"],
+	"deep_space_prefixes": ["KX", "DR", "VX", "QN", "TY", "XR", "ZP", "NB", "OS", "RV", "KT", "MV", "XE", "QY"],
+	"station_prefixes": ["Lantern", "Harbor", "Bastion", "Anchor", "Halo", "Keel", "Wick", "Sound", "Ferry", "Cairn", "Loom", "Dyke", "Ember", "Quill", "Sable", "Tarn", "Vesper", "Warden", "Gable", "Marrow"],
+	"station_kinds": ["Station", "Relay", "Depot", "Dock", "Waypoint", "Orbit", "Exchange", "Yard", "Spire", "Haven", "Anchorage", "Terminus"],
+	"station_epithets": ["High", "Deep", "Old", "Free", "Far", "Quiet", "Gilded", "Iron", "Broken", "Last", "Open", "Outer"],
+	"anomaly_names": {
+		"lens": ["The Weeping Lens", "The Tidal Eye", "The Bending Glass", "The Slow Whirl", "The Gravemaw", "The Patient Well"],
+		"quiet_pocket": ["The Hush", "The Muted Veil", "The Deaf Spot", "The Stillness", "The Grey Silence", "The Quiet Hollow"],
+		"cradle": ["The Sleeping Cradle", "The Lantern Ring", "The Keeper's Bed", "The Dormant Choir", "The Golden Loop", "The Unlit Cradle"],
+		"signal": ["The Counting Beacon", "The Pale Pulse", "The Repeating Light", "The Watchful Ember", "The Lighthouse", "The Patient Signal"]
+	},
+	"descriptions": {
+		"openers": [
+			"A {climate} {biome} world",
+			"An unclaimed {biome} world",
+			"A wind-scoured {biome} world",
+			"An ancient {biome} world",
+			"A solitary {biome} world",
+			"A young {biome} world"
+		],
+		"middles": [
+			"whose {feature} draws surveyors from three sectors",
+			"where {feature} hums beneath the crust",
+			"ringed by {feature} that never settles",
+			"marked by {feature} visible from orbit",
+			"where {feature} shifts with every season",
+			"scarred by {feature} older than the star itself"
+		],
+		"ends": [
+			".",
+			", long watched by the Lanternkeepers.",
+			", and largely ignored by the Compact.",
+			", though no survey has ever returned twice.",
+			"; its records were lost with the Loom.",
+			", a favourite of salvage crews and hermits."
+		],
+		"climate_hot": ["scorched", "molten", "sun-blasted", "radiant"],
+		"climate_mild": ["temperate", "lush", "verdant", "mild", "golden"],
+		"climate_cold": ["frozen", "rime-locked", "pale", "dim", "cold"],
+		"features": [
+			"a mile-high crystal tidal bore",
+			"a single ocean that circles the globe",
+			"glowing spore tides",
+			"magnetic storms that sing in the ionosphere",
+			"a forest of glass spires",
+			"cyclopean ruins half-buried in ash",
+			"migrating herds of luminous grazers",
+			"iron rain and static lightning",
+			"a dormant Loom conduit beneath the ice",
+			"shifting dunes that ring like bells",
+			"a slow, patient storm the size of a continent",
+			"phosphorescent rivers and silent fungal towers"
+		]
+	}
+}

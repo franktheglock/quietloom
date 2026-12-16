@@ -34,6 +34,10 @@ const MAX_SHAKE_OFFSET := 34.0      # world px at full trauma
 const NOISE_SPEED := 26.0
 const NOISE_FREQ := 0.9
 
+## Contextual zoom goal set by the player (0 = no context, use the ship-size base zoom).
+## In atmosphere the player asks for ~1.15-1.27; deep space resets it to 0.
+var zoom_context: float = 0.0
+
 var _target: Node2D = null
 var _radius: float = SMALL_RADIUS
 var _has_target: bool = false
@@ -105,6 +109,11 @@ func set_target(node: Node2D, radius: float = -1.0) -> void:
 func get_target() -> Node2D:
 	return _target
 
+## Sets the contextual zoom goal (absolute zoom; pass <= 0 to fall back to the ship-size base
+## zoom). The rig smooths toward it like any other goal; the wheel nudge still multiplies it.
+func set_zoom_goal(zoom: float) -> void:
+	zoom_context = zoom if zoom > 0.0 else 0.0
+
 ## Current zoom goal including the wheel nudge (clamped).
 func zoom_goal() -> float:
 	return _goal_zoom()
@@ -141,6 +150,8 @@ func _base_zoom() -> float:
 	var mode: int = Game.player_mode
 	if mode == C.PM_ON_FOOT:
 		return ON_FOOT_ZOOM
+	if zoom_context > 0.0:
+		return zoom_context
 	var t := clampf((_radius - SMALL_RADIUS) / (HUGE_RADIUS - SMALL_RADIUS), 0.0, 1.0)
 	return lerpf(PILOT_ZOOM_SMALL, PILOT_ZOOM_HUGE, t)
 
