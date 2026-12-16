@@ -1,0 +1,483 @@
+class_name SettingsScreen
+extends Control
+## Settings screen (opened through ScreenManager as "settings"). Pauses the world while open.
+## Graphics presets (Low/Medium/High/Ultra/Custom) + individual options, window mode, vsync,
+## FPS cap, gameplay toggles, audio sliders, screen shake and live key/mouse rebinding.
+## Every change is applied and saved immediately through the Settings and Keys autoloads.
+
+signal closed(data: Dictionary)
+
+const GFX_KEYS: Array[String] = ["gi", "shadows", "glow", "debris"]
+const PRESET_ORDER: Array[String] = ["Low", "Medium", "High", "Ultra", "Custom"]
+const WINDOW_ORDER: Array[String] = ["windowed", "maximized", "fullscreen", "exclusive"]
+const FPS_OPTIONS: Array[int] = [0, 30, 60, 120, 144, 240]
+
+var pause_world: bool = true
+var _args: Dictionary = {}
+var _opened_frame: int = -1
+var _built: bool = false
+var _rebind_action: String = ""
+var _rebind_btn: Button = null
+var _preset_opt: OptionButton = null
+var _window_opt: OptionButton = null
+var _fps_opt: OptionButton = null
+var _vsync_chk: CheckBox = null
+var _toggles: Dictionary = {}      # key -> CheckBox
+var _sliders: Dictionary = {}      # key -> HSlider
+var _value_labels: Dictionary = {} # key -> Label
+var _bind_buttons: Dictionary = {} # action -> Button
+var _back_btn: Button = null
+var _status: Label = null
+var _tabs: Dictionary = {}         # tab name -> Button
+var _panels: Dictionary = {}       # tab name -> Control
+var _tab: String = "Graphics"
+var _rebuild_bindings: bool = false
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	theme = UiTheme.make_theme()
+	_opened_frame = Engine.get_process_frames()
+	_build()
+	focus.call_deferred()
+
+func setup(args: Dictionary) -> void:
+	_args = args
+	if args.has("tab"):
+		_tab = str(args["tab"])
+
+func focus() -> void:
+	if not is_inside_tree():
+		return
+	if _back_btn != null and is_instance_valid(_back_btn) and _back_btn.is_inside_tree():
+		_back_btn.grab_focus()
+
+func _close() -> void:
+	if _rebind_action != "":
+		_cancel_rebind()
+	closed.emit({"action": "back"})
+
+# --- input ------------------------------------------------------------------------------------
+
+func _input(event: InputEvent) -> void:
+	if _rebind_action != "":
+		if event is InputEventKey:
+			var ke := event as InputEventKey
+			if ke.pressed and not ke.echo:
+				get_viewport().set_input_as_handled()
+				if ke.keycode == KEY_ESCAPE:
+					_cancel_rebind()
+					return
+				Keys.rebind(_rebind_action, {"key": ke.keycode})
+				_finish_rebind()
+				return
+		elif event is InputEventMouseButton:
+			var mb := event as InputEventMouseButton
+			if mb.pressed and mb.button_index != MOUSE_BUTTON_NONE:
+				get_viewport().set_input_as_handled()
+				Keys.rebind(_rebind_action, {"mouse": mb.button_index})
+				_finish_rebind()
+				return
+		# While waiting for a new binding, swallow other input (joystick, etc.).
+		get_viewport().set_input_as_handled()
+		return
+	if Engine.get_process_frames() <= _opened_frame:
+		return
+	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_close()
+
+func _cancel_rebind() -> void:
+	if _rebind_btn != null and is_instance_valid(_rebind_btn) and _rebind_action != "":
+		_rebind_btn.text = Keys.label(_rebind_action)
+	if _status != null:
+		_status.text = "Rebinding cancelled."
+	_rebind_action = ""
+	_rebind_btn = null
+
+func _finish_rebind() -> void:
+	var action := _rebind_action
+	_rebind_action = ""
+	_rebind_btn = null
+	if _status != null:
+		_status.text = "%s bound to %s." % [UiTheme.action_label(action), Keys.label(action)]
+	for act_v: Variant in _bind_buttons.keys():
+		var act := str(act_v)
+		var b: Button = _bind_buttons[act_v]
+		if is_instance_valid(b):
+			b.text = Keys.label(act)
+			b.add_theme_color_override("font_color", UiTheme.AMBER if Keys.spec(act) != Keys.DEFAULTS.get(act, {}) else UiTheme.TEXT)
+
+# --- build ------------------------------------------------------------------------------------
+
+func _build() -> void:
+	if _built:
+		return
+	_built = true
+	var dim := ColorRect.new()
+	dim.name = "Dim"
+	dim.color = UiTheme.DIM_OVERLAY
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(dim)
+
+	var center := CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.name = "Panel"
+	panel.custom_minimum_size = Vector2(1060, 760)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 14, 1))
+	center.add_child(panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 30)
+	margin.add_theme_constant_override("margin_right", 30)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	panel.add_child(margin)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	margin.add_child(col)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 14)
+	col.add_child(head)
+	var title := UiTheme.make_label("SETTINGS", 32, UiTheme.TEAL)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	_back_btn = UiTheme.make_button("Back  [Esc]", true)
+	_back_btn.name = "BackButton"
+	_back_btn.custom_minimum_size = Vector2(170, 42)
+	_back_btn.pressed.connect(_close)
+	head.add_child(_back_btn)
+
+	var sub := UiTheme.make_label("Changes apply and save immediately. Graphics presets set the individual quality options below.", 13, UiTheme.TEXT_DIM)
+	col.add_child(sub)
+
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 8)
+	col.add_child(tab_row)
+	for tn: String in ["Graphics", "Audio", "Controls"]:
+		var tb := Button.new()
+		tb.name = "Tab_" + tn
+		tb.text = tn
+		tb.toggle_mode = true
+		tb.focus_mode = Control.FOCUS_ALL
+		tb.custom_minimum_size = Vector2(150, 40)
+		tb.add_theme_font_size_override("font_size", 17)
+		tb.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.05, 0.085, 0.11, 0.9), Color(1, 1, 1, 0.12), 1, 14, 8))
+		tb.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.06, 0.17, 0.175, 0.96), UiTheme.TEAL, 1, 14, 8))
+		tb.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.08, 0.2, 0.21, 0.96), UiTheme.TEAL_SOFT, 1, 14, 8))
+		tb.add_theme_stylebox_override("hover_pressed", UiTheme.button_style(Color(0.07, 0.2, 0.2, 0.98), UiTheme.TEAL, 1, 14, 8))
+		var tn_cap := tn
+		tb.pressed.connect(func() -> void: _show_tab(tn_cap))
+		_tabs[tn] = tb
+		tab_row.add_child(tb)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 520)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	col.add_child(scroll)
+
+	var body := VBoxContainer.new()
+	body.name = "Body"
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 8)
+	scroll.add_child(body)
+
+	_panels["Graphics"] = _build_graphics()
+	_panels["Audio"] = _build_audio()
+	_panels["Controls"] = _build_controls()
+	for pn: String in _panels:
+		var p: Control = _panels[pn]
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body.add_child(p)
+
+	_status = UiTheme.make_label("", 13, UiTheme.TEAL_SOFT)
+	_status.name = "Status"
+	col.add_child(_status)
+	_refresh_values()
+	_show_tab(_tab if _panels.has(_tab) else "Graphics")
+
+func _section_title(text: String, hint: String = "") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var l := UiTheme.make_label(text, 19, UiTheme.TEAL)
+	row.add_child(l)
+	if hint != "":
+		var h := UiTheme.make_label(hint, 13, UiTheme.TEXT_FAINT)
+		h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(h)
+	return row
+
+func _row(label_text: String, control: Control, hint: String = "") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.custom_minimum_size = Vector2(0, 40)
+	var l := UiTheme.make_label(label_text, 17, UiTheme.TEXT)
+	l.custom_minimum_size = Vector2(250, 0)
+	row.add_child(l)
+	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(control)
+	if hint != "":
+		var h := UiTheme.make_label(hint, 12, UiTheme.TEXT_FAINT)
+		h.custom_minimum_size = Vector2(230, 0)
+		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		h.clip_text = true
+		row.add_child(h)
+	return row
+
+func _make_check(key: String) -> CheckBox:
+	var cb := CheckBox.new()
+	cb.name = "Check_" + key
+	cb.focus_mode = Control.FOCUS_ALL
+	cb.add_theme_font_size_override("font_size", 16)
+	cb.add_theme_color_override("font_color", UiTheme.TEXT)
+	cb.toggled.connect(func(on: bool) -> void: _on_toggle(key, on))
+	_toggles[key] = cb
+	return cb
+
+func _make_slider(key: String, lo: float, hi: float) -> HSlider:
+	var s := HSlider.new()
+	s.name = "Slider_" + key
+	s.min_value = lo
+	s.max_value = hi
+	s.step = 0.01
+	s.focus_mode = Control.FOCUS_ALL
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.custom_minimum_size = Vector2(260, 26)
+	s.value_changed.connect(func(v: float) -> void: _on_slider(key, v))
+	_sliders[key] = s
+	return s
+
+func _slider_row(text: String, key: String, lo: float, hi: float) -> HBoxContainer:
+	var s := _make_slider(key, lo, hi)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.custom_minimum_size = Vector2(0, 40)
+	var l := UiTheme.make_label(text, 17, UiTheme.TEXT)
+	l.custom_minimum_size = Vector2(250, 0)
+	row.add_child(l)
+	row.add_child(s)
+	var v := UiTheme.make_label("", 15, UiTheme.TEAL)
+	v.custom_minimum_size = Vector2(60, 0)
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_value_labels[key] = v
+	row.add_child(v)
+	return row
+
+func _build_graphics() -> Control:
+	var v := VBoxContainer.new()
+	v.name = "GraphicsPanel"
+	v.add_theme_constant_override("separation", 6)
+
+	v.add_child(_section_title("QUALITY", "Low runs at 60 FPS on weak GPUs (no GI, no shadows, low particles)"))
+	_preset_opt = OptionButton.new()
+	_preset_opt.name = "PresetOption"
+	_preset_opt.focus_mode = Control.FOCUS_ALL
+	_preset_opt.add_theme_font_size_override("font_size", 17)
+	for p: String in PRESET_ORDER:
+		_preset_opt.add_item(p)
+	_preset_opt.item_selected.connect(func(idx: int) -> void:
+		var ps := PRESET_ORDER[clampi(idx, 0, PRESET_ORDER.size() - 1)]
+		if ps != "Custom":
+			Settings.set_preset(ps)
+		_refresh_values()
+		_status.text = "Quality preset: %s" % ps
+	)
+	v.add_child(_row("Graphics preset", _preset_opt, "Sets GI, shadows, glow, particles, debris, resolution"))
+	for key: String in GFX_KEYS:
+		v.add_child(_row(key.capitalize(), _make_check(key), "Lighting/effects quality"))
+	v.add_child(_slider_row("Particles", "particles", 0.0, 1.0))
+	v.add_child(_slider_row("Resolution scale", "res_scale", 0.5, 1.0))
+
+	v.add_child(_section_title("DISPLAY"))
+	_window_opt = OptionButton.new()
+	_window_opt.name = "WindowOption"
+	_window_opt.focus_mode = Control.FOCUS_ALL
+	_window_opt.add_theme_font_size_override("font_size", 17)
+	for wn: String in WINDOW_ORDER:
+		_window_opt.add_item(wn.capitalize())
+	_window_opt.item_selected.connect(func(idx: int) -> void:
+		var mode := WINDOW_ORDER[clampi(idx, 0, WINDOW_ORDER.size() - 1)]
+		Settings.set_value("window_mode", mode)
+		_status.text = "Window mode: %s" % mode.capitalize()
+	)
+	v.add_child(_row("Window mode", _window_opt))
+	_vsync_chk = _make_check("vsync")
+	v.add_child(_row("VSync", _vsync_chk))
+	_fps_opt = OptionButton.new()
+	_fps_opt.name = "FpsOption"
+	_fps_opt.focus_mode = Control.FOCUS_ALL
+	_fps_opt.add_theme_font_size_override("font_size", 17)
+	for cap: int in FPS_OPTIONS:
+		_fps_opt.add_item("Uncapped" if cap == 0 else "%d FPS" % cap)
+	_fps_opt.item_selected.connect(func(idx: int) -> void:
+		var cap := FPS_OPTIONS[clampi(idx, 0, FPS_OPTIONS.size() - 1)]
+		Settings.set_value("fps_cap", cap)
+		_status.text = "FPS cap: %s" % ("Uncapped" if cap == 0 else str(cap))
+	)
+	v.add_child(_row("FPS cap", _fps_opt, "Display refresh stays VSync'd"))
+
+	v.add_child(_section_title("GAMEPLAY"))
+	v.add_child(_row("Screen shake", _make_slider("screen_shake", 0.0, 1.5), "0 = off, 1 = default, 1.5 = heavy"))
+	_toggles["auto_pause_aim"] = _make_check("auto_pause_aim")
+	v.add_child(_row("Pause-and-aim auto pause", _toggles["auto_pause_aim"], "Pause again after each queued on-foot action"))
+	_toggles["flight_assist"] = _make_check("flight_assist")
+	v.add_child(_row("Flight assist", _toggles["flight_assist"], "Brake/assist keeps the ship steady"))
+	return v
+
+func _build_audio() -> Control:
+	var v := VBoxContainer.new()
+	v.name = "AudioPanel"
+	v.add_theme_constant_override("separation", 6)
+	v.add_child(_section_title("VOLUME", "Applied live to the Master / Music / SFX buses"))
+	v.add_child(_slider_row("Master volume", "vol_master", 0.0, 1.0))
+	v.add_child(_slider_row("Music volume", "vol_music", 0.0, 1.0))
+	v.add_child(_slider_row("SFX volume", "vol_sfx", 0.0, 1.0))
+	var note := UiTheme.make_label("Synthesised soundtrack: menu/lullaby layers, flight pulse, danger tension and station ambience. Music responds to combat and location.", 14, UiTheme.TEXT_DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(note)
+	return v
+
+func _build_controls() -> Control:
+	var v := VBoxContainer.new()
+	v.name = "ControlsPanel"
+	v.add_theme_constant_override("separation", 4)
+	v.add_child(_section_title("KEY BINDINGS", "Click a binding, then press a key or mouse button. Esc cancels. Amber = changed from default."))
+	var scroll := ScrollContainer.new()
+	scroll.name = "BindScroll"
+	scroll.custom_minimum_size = Vector2(0, 470)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	v.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.name = "BindGrid"
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 28)
+	grid.add_theme_constant_override("v_separation", 4)
+	scroll.add_child(grid)
+	for act: String in Keys.actions():
+		var row := HBoxContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 8)
+		row.custom_minimum_size = Vector2(470, 34)
+		var l := UiTheme.make_label(UiTheme.action_label(act), 15, UiTheme.TEXT_DIM)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.clip_text = true
+		row.add_child(l)
+		var b := Button.new()
+		b.name = "Bind_" + act
+		b.text = Keys.label(act)
+		b.custom_minimum_size = Vector2(150, 30)
+		b.focus_mode = Control.FOCUS_ALL
+		b.add_theme_font_size_override("font_size", 14)
+		b.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.05, 0.085, 0.11, 0.92), Color(1, 1, 1, 0.14), 1, 10, 4))
+		b.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.08, 0.2, 0.21, 0.96), UiTheme.TEAL_SOFT, 1, 10, 4))
+		b.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.06, 0.17, 0.175, 0.96), UiTheme.TEAL, 1, 10, 4))
+		var act_cap := act
+		b.pressed.connect(func() -> void: _begin_rebind(act_cap, b))
+		_bind_buttons[act] = b
+		row.add_child(b)
+		grid.add_child(row)
+	var reset_btn := UiTheme.make_button("Reset All Bindings", false)
+	reset_btn.name = "ResetBindingsButton"
+	reset_btn.custom_minimum_size = Vector2(0, 40)
+	reset_btn.pressed.connect(func() -> void:
+		_cancel_rebind()
+		Keys.reset_all()
+		for act_v: Variant in _bind_buttons.keys():
+			var act := str(act_v)
+			var b: Button = _bind_buttons[act_v]
+			if is_instance_valid(b):
+				b.text = Keys.label(act)
+				b.add_theme_color_override("font_color", UiTheme.TEXT)
+		_status.text = "All key bindings reset to defaults."
+	)
+	v.add_child(reset_btn)
+	return v
+
+func _show_tab(tab_name: String) -> void:
+	if not _panels.has(tab_name):
+		return
+	_tab = tab_name
+	for tn: String in _panels:
+		(_panels[tn] as Control).visible = tn == tab_name
+	for tn2: Variant in _tabs:
+		(_tabs[tn2] as Button).set_pressed_no_signal(str(tn2) == tab_name)
+
+# --- value binding ----------------------------------------------------------------------------
+
+func _refresh_values() -> void:
+	if _preset_opt != null:
+		var preset := str(Settings.get_value("gfx_preset"))
+		var pi := PRESET_ORDER.find(preset)
+		_preset_opt.selected = pi if pi >= 0 else 4
+	for key: String in GFX_KEYS:
+		if _toggles.has(key) and is_instance_valid(_toggles[key]):
+			(_toggles[key] as CheckBox).set_pressed_no_signal(bool(Settings.get_value(key)))
+	for key2: String in ["vsync", "auto_pause_aim", "flight_assist"]:
+		if _toggles.has(key2) and is_instance_valid(_toggles[key2]):
+			(_toggles[key2] as CheckBox).set_pressed_no_signal(bool(Settings.get_value(key2)))
+	for key3: Variant in _sliders:
+		var sk := str(key3)
+		var s: HSlider = _sliders[key3]
+		if is_instance_valid(s):
+			s.set_value_no_signal(float(Settings.get_value(sk)))
+		_update_value_label(sk)
+	if _window_opt != null:
+		var wi := WINDOW_ORDER.find(str(Settings.get_value("window_mode")))
+		_window_opt.selected = wi if wi >= 0 else 0
+	if _fps_opt != null:
+		var fi := FPS_OPTIONS.find(int(Settings.get_value("fps_cap")))
+		_fps_opt.selected = fi if fi >= 0 else 0
+
+func _update_value_label(key: String) -> void:
+	if not _value_labels.has(key):
+		return
+	var l: Label = _value_labels[key]
+	if not is_instance_valid(l):
+		return
+	var v := float(Settings.get_value(key))
+	if key == "particles" or key == "vol_master" or key == "vol_music" or key == "vol_sfx":
+		l.text = "%d%%" % int(round(v * 100.0))
+	elif key == "res_scale":
+		l.text = "%.2fx" % v
+	else:
+		l.text = "%.2f" % v
+
+func _on_toggle(key: String, on: bool) -> void:
+	Settings.set_value(key, on)
+	if GFX_KEYS.has(key):
+		Settings.set_value("gfx_preset", "Custom", false)
+		Settings.save_settings()
+		_refresh_values()
+	_status.text = "%s: %s" % [key.capitalize(), "On" if on else "Off"]
+
+func _on_slider(key: String, value: float) -> void:
+	Settings.set_value(key, clampf(value, 0.0, 10.0))
+	if key == "particles" or key == "res_scale":
+		Settings.set_value("gfx_preset", "Custom", false)
+		Settings.save_settings()
+		_refresh_values()
+	_update_value_label(key)
+
+func _begin_rebind(action: String, btn: Button) -> void:
+	if _rebind_action != "":
+		_cancel_rebind()
+	_rebind_action = action
+	_rebind_btn = btn
+	btn.text = "Press a key..."
+	_status.text = "Press a key or mouse button for %s (Esc cancels)..." % UiTheme.action_label(action)
