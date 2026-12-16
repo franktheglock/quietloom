@@ -31,6 +31,15 @@ const CATEGORIES: Array[String] = [
 	"weapons", "utility", "crew", "logic", "station",
 ]
 
+## On-foot / boarding icons (16x16, same icon set as UI_NAMES). Some of these names are already
+## painted as resource icons (grenades, breach charge) or UI glyphs (heart, o2); the rest are
+## painted by paint_ui() below. Bakers must bake each name only once.
+const ONFOOT_NAMES: Array[String] = [
+	"gun_pistol", "gun_smg", "gun_shotgun", "gun_rifle",
+	"grenade_frag", "grenade_emp", "grenade_smoke", "breach_charge",
+	"multitool", "eye", "o2", "heart", "door", "hack", "melee", "sneak", "interact",
+]
+
 # ================================================================== helpers
 
 static func _c() -> PixelCanvas:
@@ -900,6 +909,154 @@ static func paint_ui(name: String) -> PixelCanvas:
 			c.fill(4, 12, 3, 2, GR)
 			c.fill(9, 2, 1, 12, Color(1.0, 1.0, 1.0))
 			c.fill(10, 12, 3, 2, GR)
+		# ---------------------------------------------------------- on-foot / boarding icons
+		"gun_pistol":
+			# compact sidearm pointing right
+			_rr(c, 4, 4, 10, 5, Color(0.56, 0.62, 0.72), 1)
+			c.fill(5, 4, 8, 1, Color(0.86, 0.9, 0.97))
+			c.fill(5, 8, 8, 1, Color(0.34, 0.38, 0.47))
+			c.fill(12, 5, 2, 3, Color(0.32, 0.36, 0.45))
+			c.px(13, 6, INK)
+			c.px(13, 7, INK)
+			c.poly(PackedVector2Array([Vector2(5, 9), Vector2(9, 9), Vector2(7, 14), Vector2(3, 14)]), Color(0.38, 0.31, 0.26))
+			c.line(5, 10, 4, 13, Color(0.58, 0.48, 0.38), 1)
+			c.fill(9, 9, 2, 2, INK)
+			c.px(6, 3, C)
+			c.px(12, 3, C)
+		"gun_smg":
+			# stubby SMG with a long magazine
+			_rr(c, 1, 5, 4, 3, Color(0.34, 0.38, 0.47), 1)
+			_rr(c, 4, 4, 9, 5, Color(0.5, 0.56, 0.66), 1)
+			c.fill(5, 4, 7, 1, Color(0.82, 0.88, 0.95))
+			c.fill(5, 8, 7, 1, Color(0.32, 0.36, 0.45))
+			c.fill(13, 5, 2, 2, Color(0.36, 0.4, 0.49))
+			c.px(14, 5, Color(0.86, 0.9, 0.96))
+			c.fill(8, 9, 3, 5, Color(0.28, 0.32, 0.4))
+			c.fill(8, 9, 1, 5, Color(0.48, 0.53, 0.62))
+			c.px(10, 13, O)
+			c.fill(11, 9, 2, 2, Color(0.36, 0.3, 0.26))
+			c.px(5, 6, O)
+			c.px(11, 5, C)
+		"gun_shotgun":
+			# pump shotgun: long barrel, wooden stock and fore-end
+			c.fill(4, 6, 11, 2, Color(0.46, 0.51, 0.6))
+			c.fill(4, 6, 11, 1, Color(0.8, 0.85, 0.93))
+			c.px(14, 6, Color(0.22, 0.25, 0.31))
+			c.px(14, 7, Color(0.22, 0.25, 0.31))
+			c.poly(PackedVector2Array([Vector2(2, 8), Vector2(6, 7), Vector2(6, 10), Vector2(3, 13), Vector2(1, 12)]), Color(0.62, 0.42, 0.24))
+			c.line(3, 9, 5, 8, Color(0.86, 0.64, 0.4), 1)
+			_rr(c, 7, 8, 5, 3, Color(0.72, 0.5, 0.3), 1)
+			c.fill(8, 8, 3, 1, Color(0.9, 0.68, 0.44))
+			c.px(8, 10, O)
+		"gun_rifle":
+			# long rifle with a cyan scope
+			c.fill(1, 7, 4, 3, Color(0.24, 0.27, 0.33))
+			c.fill(2, 7, 2, 1, Color(0.46, 0.51, 0.6))
+			_rr(c, 5, 6, 8, 3, Color(0.4, 0.46, 0.44), 1)
+			c.fill(6, 6, 6, 1, Color(0.64, 0.72, 0.64))
+			c.fill(12, 7, 3, 1, Color(0.5, 0.56, 0.64))
+			c.px(14, 7, Color(0.84, 0.9, 0.97))
+			_rr(c, 5, 3, 7, 3, Color(0.26, 0.3, 0.38), 1)
+			c.fill(6, 3, 4, 1, Color(0.46, 0.52, 0.62))
+			c.px(10, 4, C)
+			c.px(9, 4, Color(0.72, 0.96, 1.0))
+			c.fill(8, 9, 2, 3, Color(0.26, 0.3, 0.38))
+			c.px(8, 11, O)
+			c.fill(5, 9, 2, 2, Color(0.3, 0.33, 0.4))
+		"multitool":
+			# crossed screwdriver (orange handle) and wrench
+			c.line(4, 4, 11, 11, Color(0.7, 0.77, 0.86), 2)
+			c.line(4, 4, 11, 11, Color(0.94, 0.97, 1.0), 1)
+			_rr(c, 2, 2, 4, 4, O, 1)
+			c.px(3, 3, Y)
+			c.px(12, 12, Color(0.92, 0.96, 1.0))
+			c.line(2, 13, 9, 6, Color(0.56, 0.63, 0.74), 2)
+			c.line(2, 13, 9, 6, Color(0.84, 0.89, 0.96), 1)
+			c.disc(11.2, 4.4, 2.9, Color(0.6, 0.67, 0.77))
+			_erase_disc(c, 11.2, 4.4, 1.3)
+			for p: Vector2i in [Vector2i(13, 2), Vector2i(14, 2), Vector2i(13, 3), Vector2i(14, 3), Vector2i(14, 4)]:
+				c.erase_px(p.x, p.y)
+			c.px(10, 3, W)
+			c.px(1, 14, Color(0.4, 0.3, 0.24))
+			c.px(2, 14, Color(0.4, 0.3, 0.24))
+		"eye":
+			# watchful eye: pale sclera, cyan iris, dark pupil
+			c.poly(PackedVector2Array([Vector2(2, 8), Vector2(4.5, 4.8), Vector2(8, 3.2), Vector2(11.5, 4.8), Vector2(14, 8), Vector2(11.5, 11.2), Vector2(8, 12.8), Vector2(4.5, 11.2)]), Color(0.84, 0.93, 1.0))
+			c.poly(PackedVector2Array([Vector2(3, 8), Vector2(5, 5.6), Vector2(8, 4.4), Vector2(8, 11.6), Vector2(5, 10.4)]), Color(0.96, 0.99, 1.0))
+			PartPainter.arc(c, 8.0, 10.6, 6.4, 5.2, 205, 335, Color(0.42, 0.58, 0.8))
+			c.disc(8.2, 8.0, 4.0, Color(0.14, 0.56, 0.74))
+			c.disc(8.2, 8.0, 3.1, Color(0.3, 0.84, 0.96))
+			c.disc(8.2, 8.0, 1.6, INK)
+			c.px(6, 6, W)
+			c.px(7, 5, Color(0.94, 1.0, 1.0))
+			c.px(10, 10, Color(0.16, 0.62, 0.78))
+		"door":
+			# amber bulkhead door with steel frame and handle
+			_rr(c, 3, 1, 10, 14, Color(0.28, 0.33, 0.42), 1)
+			c.fill(4, 1, 8, 1, Color(0.58, 0.64, 0.74))
+			c.fill(4, 2, 8, 12, Color(0.76, 0.6, 0.28))
+			c.fill(4, 2, 8, 1, Color(0.96, 0.82, 0.48))
+			c.fill(4, 2, 1, 12, Color(0.88, 0.74, 0.4))
+			c.fill(4, 13, 8, 1, Color(0.5, 0.38, 0.16))
+			c.fill(11, 3, 1, 11, Color(0.54, 0.42, 0.18))
+			c.fill(6, 4, 4, 3, Color(0.6, 0.46, 0.2))
+			c.fill(6, 4, 4, 1, Color(0.7, 0.56, 0.28))
+			c.px(9, 9, Y)
+			c.px(9, 10, Color(1.0, 0.94, 0.66))
+			c.fill(6, 11, 4, 1, Color(0.56, 0.44, 0.2))
+		"hack":
+			# terminal screen with a lightning bolt
+			_rr(c, 2, 2, 12, 9, Color(0.3, 0.36, 0.46), 1)
+			c.fill(3, 2, 10, 1, Color(0.62, 0.7, 0.82))
+			c.fill(4, 4, 8, 5, Color(0.07, 0.2, 0.24))
+			c.fill(4, 4, 8, 1, Color(0.12, 0.34, 0.38))
+			c.fill(7, 11, 2, 3, Color(0.36, 0.42, 0.52))
+			c.fill(5, 14, 6, 1, Color(0.3, 0.36, 0.46))
+			c.px(5, 5, G)
+			c.px(6, 5, G)
+			c.px(5, 6, Color(0.3, 0.7, 0.4))
+			c.px(9, 7, G)
+			c.px(10, 7, G)
+			c.px(10, 8, G)
+			c.poly(PackedVector2Array([Vector2(8.6, 3.6), Vector2(5.6, 8.2), Vector2(7.6, 8.2), Vector2(6.8, 12.4), Vector2(10.6, 6.8), Vector2(8.6, 6.8)]), Y)
+			c.px(7, 6, Color(1.0, 0.96, 0.7))
+		"melee":
+			# combat knife: steel blade, gold guard, dark handle
+			c.poly(PackedVector2Array([Vector2(13.4, 1.6), Vector2(13.8, 3.1), Vector2(9, 9), Vector2(6.6, 9.2), Vector2(6, 7.5), Vector2(8, 4.6)]), Color(0.7, 0.77, 0.88))
+			c.poly(PackedVector2Array([Vector2(13.1, 2.4), Vector2(13.3, 3.1), Vector2(8.6, 8.3), Vector2(7.4, 6.6)]), Color(0.95, 0.97, 1.0))
+			c.line(11, 4, 8, 8, Color(0.48, 0.55, 0.67), 1)
+			c.line(4, 8, 8, 12, Y, 2)
+			c.px(4, 8, Color(1.0, 0.95, 0.66))
+			c.line(5, 11, 2, 14, Color(0.62, 0.38, 0.22), 2)
+			c.px(3, 13, Color(0.92, 0.64, 0.38))
+			c.px(4, 12, Color(0.86, 0.56, 0.32))
+		"sneak":
+			# crouched hooded figure with glinting eyes and quiet motion arcs
+			PartPainter.arc(c, 1.0, 9.0, 3.2, 1.6, -52, 52, Color(0.48, 0.76, 0.9))
+			PartPainter.arc(c, 1.0, 6.0, 2.4, 0.8, -52, 52, Color(0.48, 0.76, 0.9))
+			c.poly(PackedVector2Array([Vector2(4, 14), Vector2(5, 10), Vector2(7, 8), Vector2(11, 8), Vector2(13, 10), Vector2(13, 14)]), Color(0.22, 0.3, 0.44))
+			c.fill(6, 9, 5, 1, Color(0.38, 0.5, 0.68))
+			c.line(5, 13, 12, 13, Color(0.13, 0.19, 0.3), 1)
+			c.px(11, 11, Color(0.44, 0.56, 0.74))
+			c.disc(9.0, 5.8, 3.8, Color(0.26, 0.36, 0.52))
+			PartPainter.arc(c, 9.0, 5.8, 3.8, 2.3, 190, 280, Color(0.52, 0.66, 0.86))
+			c.disc(9.8, 6.2, 2.1, Color(0.07, 0.09, 0.15))
+			c.px(9, 6, W)
+			c.px(11, 6, W)
+			c.px(9, 7, Color(0.5, 0.82, 0.94))
+		"interact":
+			# press / use: a downward pointer pressing a bright amber button
+			_rr(c, 2, 10, 12, 4, Color(0.32, 0.38, 0.48), 1)
+			c.fill(3, 10, 10, 1, Color(0.62, 0.7, 0.82))
+			c.disc(8.0, 11.2, 2.9, Color(0.86, 0.6, 0.16))
+			c.disc(8.0, 10.8, 2.0, Y)
+			c.px(7, 10, Color(1.0, 0.96, 0.72))
+			c.fill(7, 1, 2, 6, Color(0.9, 0.94, 0.98))
+			c.fill(5, 6, 6, 2, Color(0.9, 0.94, 0.98))
+			c.fill(6, 8, 4, 1, Color(0.9, 0.94, 0.98))
+			c.fill(7, 2, 1, 4, W)
+			c.px(5, 7, Color(0.64, 0.7, 0.8))
+			c.px(10, 7, Color(0.64, 0.7, 0.8))
 		_:
 			c.disc(8.0, 8.0, 5.0, GR)
 	return _ex(c)

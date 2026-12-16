@@ -123,6 +123,73 @@ static func icons_sheet(entries: Array, scale: int, cols: int, title: String, ce
 		text(img, cx + maxi(2, (cell_w - 4 - tw) / 2), cy + cell_h - 14, name, LABEL)
 	return img
 
+## Labelled grid of interior tiles (keyed rects, usually 8x8) scaled up. `atlas` may be the
+## albedo, normal or emissive image. `cols` tiles per row.
+static func interior_tiles_sheet(atlas: Image, rects: Dictionary, keys: Array, scale: int, title: String, cols: int = 8) -> Image:
+	var max_label: int = 0
+	for k: String in keys:
+		max_label = maxi(max_label, text_width(k))
+	var cell_w: int = maxi(8 * scale, max_label) + 14
+	var cell_h: int = 8 * scale + 20
+	var rows: int = int(ceil(float(keys.size()) / float(maxi(cols, 1))))
+	var img_w: int = cols * cell_w + 8
+	var img_h: int = rows * cell_h + 34
+	var img := Image.create_empty(img_w, img_h, false, Image.FORMAT_RGBA8)
+	img.fill(BG)
+	img.fill_rect(Rect2i(0, 0, img_w, 24), Color(0.1, 0.13, 0.2, 1.0))
+	text(img, 10, 7, title, ACCENT, 2)
+	for i in keys.size():
+		var k2: String = str(keys[i])
+		if not rects.has(k2):
+			continue
+		var r: Array = rects[k2]
+		var src := Rect2i(int(r[0]), int(r[1]), int(r[2]), int(r[3]))
+		var col: int = i % cols
+		var row: int = i / cols
+		var cx: int = 8 + col * cell_w
+		var cy: int = 30 + row * cell_h
+		img.fill_rect(Rect2i(cx, cy, cell_w - 4, cell_h - 4), PANEL)
+		var reg: Image = atlas.get_region(src)
+		if reg.detect_alpha() != Image.ALPHA_NONE:
+			_checker(img, cx + 3, cy + 2, src.size.x * scale, src.size.y * scale)
+		_paste(img, reg, cx + 3, cy + 2, scale)
+		text(img, cx + 3, cy + src.size.y * scale + 5, k2, LABEL)
+	return img
+
+## Labelled line-up of character kinds (3 frames each) scaled up. `rects` maps kind -> [3 rects].
+static func character_sheet(atlas: Image, rects: Dictionary, kinds: Array, scale: int, title: String) -> Image:
+	var label_w: int = 64
+	var cell_w: int = 12 * scale + 10
+	var row_h: int = 12 * scale + 14
+	var block_w: int = label_w + 3 * cell_w + 8
+	var block_h: int = int(ceil(float(kinds.size()) / 2.0)) * row_h
+	var img_w: int = 2 * block_w + 16
+	var img_h: int = block_h + 38
+	var img := Image.create_empty(img_w, img_h, false, Image.FORMAT_RGBA8)
+	img.fill(BG)
+	img.fill_rect(Rect2i(0, 0, img_w, 24), Color(0.1, 0.13, 0.2, 1.0))
+	text(img, 10, 7, title, ACCENT, 2)
+	var per_col: int = int(ceil(float(kinds.size()) / 2.0))
+	for i in kinds.size():
+		var kind: String = str(kinds[i])
+		var col: int = i / per_col
+		var row: int = i % per_col
+		var x0: int = 8 + col * block_w
+		var y0: int = 30 + row * row_h
+		img.fill_rect(Rect2i(x0, y0, block_w - 6, row_h - 4), PANEL)
+		text(img, x0 + 5, y0 + 12 * scale / 2 - 2, kind, LABEL)
+		var arr: Variant = rects.get(kind, [])
+		if not (arr is Array):
+			continue
+		for f in (arr as Array).size():
+			var ra: Array = arr[f]
+			var src := Rect2i(int(ra[0]), int(ra[1]), int(ra[2]), int(ra[3]))
+			var reg: Image = atlas.get_region(src)
+			if reg.detect_alpha() != Image.ALPHA_NONE:
+				_checker(img, x0 + label_w + f * cell_w, y0 + 2, 12 * scale, 12 * scale)
+			_paste(img, reg, x0 + label_w + f * cell_w, y0 + 2, scale)
+	return img
+
 ## Auto-flow sheet for arbitrary sized images. entries: Array of [label, Image, scale].
 static func flow_sheet(entries: Array, sheet_w: int, title: String) -> Image:
 	var place: Array[Vector2i] = []
