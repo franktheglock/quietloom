@@ -391,7 +391,7 @@ func _sync_hp() -> void:
 func _trim_cargo() -> void:
 	if cargo.is_empty():
 		return
-	var cap := int(stats.get("cargo_cap", 0.0))
+	var cap := cargo_cap()
 	var total := 0
 	for k_v: Variant in cargo:
 		total += int(cargo[k_v])
@@ -1178,7 +1178,7 @@ func _eval_sensor(uid: int) -> void:
 				else:
 					metric = 100.0 if heat > 0.0 else 0.0
 			"cargo_pct":
-				var ccap := float(stats.get("cargo_cap", 0.0))
+				var ccap := float(cargo_cap())
 				if ccap > 0.0:
 					metric = float(cargo_used()) / ccap * 100.0
 				else:
@@ -1370,10 +1370,18 @@ func cargo_used() -> int:
 
 # --- cargo ----------------------------------------------------------------------------------
 
+## Effective cargo capacity for the player's ship: the design's cargo_cap stat plus the shared
+## Inventory cargo_cap gear bonus when an Inventory is registered active (otherwise the stat).
+func cargo_cap() -> int:
+	var cap := int(stats.get("cargo_cap", 0.0))
+	if team == C.TEAM_PLAYER:
+		cap += Inventory.player_cargo_bonus()
+	return maxi(cap, 0)
+
 func add_cargo(id: String, n: int) -> int:
 	if id == "" or n <= 0:
 		return 0
-	var cap := int(stats.get("cargo_cap", 0.0))
+	var cap := cargo_cap()
 	var space := cap - cargo_used()
 	if space <= 0:
 		return 0

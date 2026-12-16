@@ -16,6 +16,17 @@ extends Node
 const INTERACT_RANGE := 16.0
 const RELOAD_TIME := 1.2
 const HACK_MOVE_TOLERANCE := 2.5
+# --- surface survival tuning ---
+const MINE_REACH := 42.0
+const MINE_TICK := 0.1
+const MINE_POWER_PER_TICK := 0.8
+const HARVEST_REACH := 18.0
+const BOARD_REACH := 20.0
+const LOOT_REACH := 30.0
+const LOOT_AUTO_REACH := 14.0
+const O2_DRAIN_RATE := 4.0
+const O2_REFILL_RATE := 12.0
+const HAZARD_DRAIN_RATE := 10.0
 
 var player: Player = null
 var character: Character = null
@@ -23,6 +34,23 @@ var character: Character = null
 var oxygen: float = 100.0
 var gadgets: Dictionary = {"frag": 3, "emp": 3, "smoke": 2, "breach": 2}
 var selected_gadget: String = "frag"
+
+# --- surface (outside on a planet) state ---
+var hazard_meters: Dictionary = {"thermal": 100.0, "cold": 100.0, "toxic": 100.0, "acid": 100.0, "radiation": 100.0}
+var surface_active: bool = false
+var surface_planet: Planet = null
+var surface_breathable: bool = false
+var surface_hazard_type: String = "none"
+var surface_hazard_intensity: float = 0.0
+var surface_env_label: String = ""
+var mining_active: bool = false
+var mining_progress: float = 0.0
+var mining_tile_name: String = ""
+var mining_target: Vector2 = Vector2.ZERO
+var _mine_acc: float = 0.0
+var _mine_tile: Vector2i = Vector2i(-1, -1)
+var _surface_drops: Array[Dictionary] = []
+var _surface_next_shot: float = -999.0
 
 var aim_override_active: bool = false
 var aim_override_world: Vector2 = Vector2.ZERO
@@ -50,6 +78,15 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 func _init() -> void:
 	_rng.randomize()
+
+func _ready() -> void:
+	Ev.on("creature_died", _on_creature_died)
+	Ev.on("character_hurt", _on_character_hurt)
+
+func _exit_tree() -> void:
+	Ev.off("creature_died", _on_creature_died)
+	Ev.off("character_hurt", _on_character_hurt)
+	_stop_mining()
 
 # =============================================================================================
 # Static interior helpers
@@ -108,7 +145,7 @@ static func helm_stand_spot(inter: ShipInterior) -> Vector2:
 # Lifecycle (called by Player)
 # =============================================================================================
 
-## The player stood up: `ch` is now walking around inside its vessel.
+## The player stood up: `ch` is now walking around inside its vessel (or outside on a surface).
 func on_stand(ch: Character) -> void:
 	character = ch
 	_cancel_hack()
@@ -119,6 +156,7 @@ func on_stand(ch: Character) -> void:
 	prompt = ""
 	prompt_alt = ""
 	aim_override_active = false
+	_clear_surface_state()
 	for v: Vessel in _touched_vessels:
 		if v != null and is_instance_valid(v):
 			v.interior_visible = false
@@ -134,6 +172,7 @@ func on_seat() -> void:
 	prompt = ""
 	prompt_alt = ""
 	aim_override_active = false
+	_clear_surface_state()
 	for v: Vessel in _touched_vessels:
 		if v != null and is_instance_valid(v):
 			v.interior_visible = false
@@ -145,6 +184,7 @@ func on_respawn() -> void:
 	cancel_reload()
 	release_visibility()
 	character = null
+	_clear_surface_state()
 	reset_loadout()
 
 func forget() -> void:
@@ -152,6 +192,7 @@ func forget() -> void:
 	cancel_reload()
 	release_visibility()
 	character = null
+	_clear_surface_state()
 
 func reset_loadout() -> void:
 	gadgets = Gadgets.START_COUNTS.duplicate()
@@ -160,6 +201,15 @@ func reset_loadout() -> void:
 	_interaction = {}
 	prompt = ""
 	prompt_alt = ""
+	surface_active = false
+	surface_planet = null
+	surface_env_label = ""
+	mining_active = false
+	mining_progress = 0.0
+	_surface_drops.clear()
+	for k: String in hazard_meters.keys():
+		hazard_meters[k] = 100.0
+	_surface_next_shot = -999.0
 
 func release_visibility() -> void:
 	for v: Vessel in _touched_vessels:
@@ -273,6 +323,733 @@ func hack_state() -> Dictionary:
 		p = clampf(_hack_elapsed / _hack_duration, 0.0, 1.0)
 	return {"active": true, "progress": p, "label": _hack_label}
 
+## True while the player is outside on a planet surface (Character.vessel == null).
+func is_surface_outside() -> bool:
+	return surface_active and _char_valid() and character.vessel == null
+
+## Suit oxygen capacity including the o2_cap gear upgrade.
+func o2_capacity() -> float:
+	return Crafting.o2_cap(_inventory())
+
+## Hazard protection capacity including the hazard_cap gear upgrade.
+func hazard_capacity() -> float:
+	return Crafting.hazard_cap(_inventory())
+
+func hazard_meter(kind: String) -> float:
+	return float(hazard_meters.get(kind, 0.0))
+
+## Mining beam HUD state: {active, progress (0..1), name, target}.
+func mining_state() -> Dictionary:
+	return {"active": mining_active, "progress": mining_progress, "name": mining_tile_name, "target": mining_target}
+
+func surface_drop_count() -> int:
+	return _surface_drops.size()
+
+func surface_drops() -> Array[Dictionary]:
+	return _surface_drops
+
+# --- survival helpers --------------------------------------------------------------------------
+
+func _inventory() -> Inventory:
+	return Inventory.current()
+
+func _fx() -> OnFootFx:
+	if player == null or not is_instance_valid(player):
+		return null
+	if player.has_method("fx_overlay"):
+		var fx_v: Variant = player.call("fx_overlay")
+		if fx_v is OnFootFx and is_instance_valid(fx_v):
+			return fx_v as OnFootFx
+	return null
+
+func _surface_planet() -> Planet:
+	if not _char_valid() or character.vessel != null:
+		return null
+	if player == null or not is_instance_valid(player):
+		return null
+	if not player.has_method("landed_planet"):
+		return null
+	var pv: Variant = player.call("landed_planet")
+	if pv is Planet and is_instance_valid(pv):
+		return pv as Planet
+	return null
+
+func _end_surface_mode() -> void:
+	if not surface_active:
+		return
+	surface_active = false
+	surface_planet = null
+	surface_env_label = ""
+	_stop_mining()
+	var fx := _fx()
+	if fx != null:
+		fx.clear_surface_fx()
+	_surface_drops.clear()
+
+## Stops any surface action (beam, drops, prompts) when the player dies or is seated.
+func stop_surface_action() -> void:
+	prompt = ""
+	prompt_alt = ""
+	_end_surface_mode()
+
+func _clear_surface_state() -> void:
+	surface_active = false
+	surface_planet = null
+	surface_env_label = ""
+	surface_breathable = false
+	surface_hazard_type = "none"
+	surface_hazard_intensity = 0.0
+	_stop_mining()
+	var fx := _fx()
+	if fx != null:
+		fx.clear_surface_fx()
+	_surface_drops.clear()
+
+func _stop_mining() -> void:
+	var was := mining_active
+	mining_active = false
+	mining_progress = 0.0
+	mining_tile_name = ""
+	_mine_acc = 0.0
+	_mine_tile = Vector2i(-1, -1)
+	if was:
+		var fx := _fx()
+		if fx != null:
+			fx.set_beam(false)
+
+## Uses a consumable from the shared bank on the on-foot character. Returns true when consumed.
+func use_inventory_item(id: String) -> bool:
+	var inv := _inventory()
+	if inv == null or inv.count(id) <= 0:
+		return false
+	if not _char_valid() or not character.alive:
+		return false
+	match id:
+		"medkit":
+			if character.hp >= character.max_hp - 0.5:
+				return false
+			if inv.remove(id, 1) <= 0:
+				return false
+			character.heal(50.0)
+			Ev.toast("Medkit used (+50 HP)", "good")
+			return true
+		"oxygen_can":
+			var cap := o2_capacity()
+			if oxygen >= cap - 0.5:
+				return false
+			if inv.remove(id, 1) <= 0:
+				return false
+			oxygen = minf(cap, oxygen + 60.0)
+			Ev.toast("Oxygen canister used (+60 O2)", "good")
+			return true
+		"hazard_cell":
+			var hcap := hazard_capacity()
+			var need := false
+			for k_v: Variant in hazard_meters:
+				if float(hazard_meters[k_v]) < hcap - 0.5:
+					need = true
+					break
+			if not need:
+				return false
+			if inv.remove(id, 1) <= 0:
+				return false
+			for k2_v: Variant in hazard_meters:
+				hazard_meters[k2_v] = hcap
+			Ev.toast("Hazard cell used (protection recharged)", "good")
+			return true
+	return false
+
+func _handle_consumable_hotkeys() -> void:
+	var slots: Array = Keys.SLOT_ACTIONS
+	if slots.size() < 9:
+		return
+	if Input.is_action_just_pressed(str(slots[6])):
+		use_inventory_item("medkit")
+	if Input.is_action_just_pressed(str(slots[7])):
+		use_inventory_item("oxygen_can")
+	if Input.is_action_just_pressed(str(slots[8])):
+		use_inventory_item("hazard_cell")
+
+func _on_character_hurt(data: Dictionary) -> void:
+	if not _char_valid():
+		return
+	var cv: Variant = data.get("character", null)
+	if not (cv is Character) or cv != character:
+		return
+	var armor := Crafting.suit_armor(_inventory())
+	if armor <= 0.0:
+		return
+	var amount := float(data.get("amount", 0.0))
+	if amount > 0.0 and character.alive:
+		character.heal(amount * armor)
+
+# =============================================================================================
+# Surface walking / mining / harvesting / looting (Character.vessel == null)
+# =============================================================================================
+
+func _tick_surface(delta: float, planet: Planet) -> void:
+	surface_active = true
+	surface_planet = planet
+	character.tick(delta)
+	if not character.alive:
+		_stop_mining()
+		prompt = ""
+		prompt_alt = ""
+		return
+	_tick_surface_suit(delta, planet)
+	if not character.alive:
+		_stop_mining()
+		return
+	_ensure_camera_target()
+	_update_surface_aim()
+	_handle_surface_movement(delta)
+	_handle_surface_combat(delta)
+	_tick_surface_drops(delta)
+	var tgt := _aim_mine_target(planet)
+	_update_surface_interaction(planet, tgt)
+	_update_surface_mining(delta, planet, tgt)
+
+func _tick_surface_suit(delta: float, planet: Planet) -> void:
+	var inv := _inventory()
+	var o2_max := Crafting.o2_cap(inv)
+	var hz_max := Crafting.hazard_cap(inv)
+	var pos := character.world_pos()
+	var atmo: Dictionary = planet.atmosphere
+	var pressure := planet.pressure_at(pos)
+	var breathable: bool = bool(atmo.get("breathable", false)) and pressure >= 0.1
+	var hz: Dictionary = planet.hazard_at(pos)
+	var htype := str(hz.get("type", "none"))
+	var hint := float(hz.get("intensity", 0.0))
+	if hint < 0.02:
+		htype = "none"
+		hint = 0.0
+	surface_breathable = breathable
+	surface_hazard_type = htype
+	surface_hazard_intensity = hint
+	var hazard_on := htype != "none" and hint > 0.0
+	if Game.is_creative():
+		oxygen = o2_max
+		for k_v: Variant in hazard_meters:
+			hazard_meters[k_v] = hz_max
+		surface_env_label = "CREATIVE"
+		return
+	# Recharge protections that are not currently being drained.
+	for k2_v: Variant in hazard_meters:
+		var k := str(k2_v)
+		if k != htype:
+			hazard_meters[k] = minf(hz_max, float(hazard_meters.get(k, 0.0)) + 10.0 * delta)
+	if breathable and not hazard_on:
+		oxygen = minf(o2_max, oxygen + O2_REFILL_RATE * delta)
+	elif not breathable:
+		oxygen = maxf(0.0, oxygen - O2_DRAIN_RATE * delta)
+	if oxygen <= 0.0:
+		character.take_damage(3.0 * delta, "vacuum", null)
+		if not character.alive:
+			return
+	if hazard_on:
+		var cur := float(hazard_meters.get(htype, 0.0))
+		cur = maxf(0.0, cur - HAZARD_DRAIN_RATE * hint * delta)
+		hazard_meters[htype] = cur
+		if cur <= 0.0:
+			character.take_damage((2.0 + 4.0 * hint) * delta, htype, null)
+			if not character.alive:
+				return
+	if not breathable:
+		surface_env_label = "VACUUM  ·  O2 DRAINING" if pressure < 0.1 else "THIN AIR  ·  O2 DRAINING"
+	elif hazard_on:
+		surface_env_label = "HAZARD  ·  %s" % str(atmo.get("hazard_name", htype)).to_upper()
+	else:
+		surface_env_label = "BREATHABLE"
+		if oxygen < o2_max - 0.5:
+			surface_env_label = "BREATHABLE  ·  O2 REFILLING"
+
+func _update_surface_aim() -> void:
+	var pos := character.world_pos()
+	var d := aim_world() - pos
+	if d.length_squared() > 0.25:
+		character.face_local(d.angle())
+
+func _handle_surface_movement(delta: float) -> void:
+	if not character.can_act():
+		character.vel = Vector2.ZERO
+		character.sprinting = false
+		return
+	var sneak: bool = Input.is_action_pressed("sneak")
+	var sprint: bool = Input.is_action_pressed("sprint") and not sneak
+	character.sneaking = sneak
+	var ix: float = Input.get_axis("move_left", "move_right")
+	var iy: float = Input.get_axis("move_up", "move_down")
+	var dir := Vector2(ix, iy)
+	if dir.length_squared() > 1.0:
+		dir = dir.normalized()
+	var speed := OnFootData.WALK_SPEED
+	if sneak:
+		speed = OnFootData.SNEAK_SPEED
+	elif sprint:
+		speed = OnFootData.SPRINT_SPEED
+	var planet := surface_planet
+	if planet == null:
+		return
+	var from := character.world_pos()
+	if dir.length_squared() > 0.0001:
+		if planet.is_liquid_at(from):
+			speed *= 0.45
+		var ship: Vessel = player.vessel if (player != null and player.vessel != null and is_instance_valid(player.vessel)) else null
+		var to := SurfaceWalk.move(planet, ship, from, dir, speed, delta, character.radius)
+		_place_character_world(to)
+		character.vel = dir * speed
+		character.sprinting = sprint
+	else:
+		character.vel = Vector2.ZERO
+		character.sprinting = false
+
+func _place_character_world(world_pos: Vector2) -> void:
+	character.interior_pos = world_pos
+	var parent_node := character.get_parent()
+	if parent_node is Node2D:
+		character.position = (parent_node as Node2D).to_local(world_pos)
+	else:
+		character.position = world_pos
+
+func _handle_surface_combat(delta: float) -> void:
+	if reload_left > 0.0:
+		reload_left -= delta
+		if reload_left <= 0.0:
+			_finish_reload()
+	if not character.can_act():
+		return
+	var n: int = mini(OnFootData.WEAPON_ORDER.size(), Keys.SLOT_ACTIONS.size())
+	for i in n:
+		if Input.is_action_just_pressed(str(Keys.SLOT_ACTIONS[i])):
+			select_weapon(str(OnFootData.WEAPON_ORDER[i]))
+	if Input.is_action_just_pressed("reload"):
+		start_reload()
+	if Input.is_action_just_pressed("melee"):
+		surface_melee()
+	_handle_consumable_hotkeys()
+	var wid: String = character.weapon
+	var w: Dictionary = OnFootData.weapon(wid)
+	if w.is_empty():
+		return
+	var automatic: bool = wid == "smg"
+	var want_fire: bool = Input.is_action_pressed("fire") if automatic else Input.is_action_just_pressed("fire")
+	if not want_fire or reload_left > 0.0:
+		return
+	surface_fire(wid, w)
+
+## On-foot gunplay on the planet surface: hitscan rays against nearby creatures.
+func surface_fire(wid: String, w: Dictionary) -> bool:
+	if not _char_valid() or not character.alive or not character.can_act():
+		return false
+	if surface_planet == null:
+		return false
+	if Game.time + 0.00001 < _surface_next_shot:
+		return false
+	if reload_left > 0.0:
+		return false
+	var uses_ammo: bool = bool(w.get("ammo", true))
+	if uses_ammo and not Game.is_creative() and int(character.ammo.get(wid, 0)) <= 0:
+		if not start_reload():
+			Sfx.play("error", 0.35)
+		return false
+	var pos := character.world_pos()
+	var aim := aim_world()
+	var base_dir := aim - pos
+	if base_dir.length_squared() < 0.04:
+		base_dir = Vector2.RIGHT.rotated(character.facing)
+	base_dir = base_dir.normalized()
+	character.face_local(base_dir.angle())
+	var wrange: float = float(w.get("range", 260.0))
+	var dmg: float = float(w.get("dmg", 0.0)) * Crafting.weapon_damage_mult(_inventory())
+	var spread_rad: float = deg_to_rad(float(w.get("spread", 0.0)))
+	var pellets: int = maxi(1, int(w.get("pellets", 1)))
+	var col_v: Variant = w.get("color", Color(1, 1, 1))
+	var col: Color = col_v if col_v is Color else Color(1.0, 1.0, 1.0)
+	var planet := surface_planet
+	var creatures := planet.get_creatures()
+	var muzzle := pos + base_dir * 3.5
+	if uses_ammo and not Game.is_creative():
+		character.ammo[wid] = maxi(0, int(character.ammo.get(wid, 0)) - 1)
+	elif uses_ammo:
+		character.ammo[wid] = int(character.ammo.get(wid, 0)) + 1
+	character.last_shot_time = Game.time
+	_surface_next_shot = Game.time + 1.0 / maxf(float(w.get("rate", 1.0)), 0.001)
+	var fx := _fx()
+	for _i in pellets:
+		var ang := base_dir.angle() + _rng.randf_range(-spread_rad, spread_rad)
+		var pdir := Vector2.RIGHT.rotated(ang)
+		var max_d := wrange
+		var tr: Dictionary = planet.terrain_ray(muzzle, muzzle + pdir * wrange)
+		if bool(tr.get("hit", false)):
+			var hp_v: Variant = tr.get("pos", null)
+			if hp_v is Vector2:
+				max_d = minf(wrange, muzzle.distance_to(hp_v as Vector2))
+		var best_c: Creature = null
+		var best_t := max_d
+		for c_v: Variant in creatures:
+			if not (c_v is Creature) or not is_instance_valid(c_v):
+				continue
+			var c: Creature = c_v as Creature
+			if not c.alive:
+				continue
+			var cp := c.get_world_pos()
+			var oc := cp - muzzle
+			var b := oc.dot(pdir)
+			if b < 0.0:
+				continue
+			var cr := maxf(c.size * 0.6, 6.0)
+			var cval := oc.dot(oc) - cr * cr
+			var disc := b * b - cval
+			if disc < 0.0:
+				continue
+			var t := b - sqrt(disc)
+			if t < 0.0:
+				t = 0.0
+			if t <= best_t:
+				best_t = t
+				best_c = c
+		var end_p := muzzle + pdir * best_t
+		if best_c != null:
+			best_c.take_damage(dmg, "kinetic", character)
+			Sfx.play_at("hit_flesh", end_p, 0.55)
+		if fx != null:
+			fx.add_burst(end_p, 3.0, col, "frag", 0.14)
+		Ev.emit("fx_tracer", {"from": muzzle, "to": end_p, "color": col})
+	Ev.emit("fx_muzzle", {"pos": muzzle, "dir": base_dir, "color": col, "size": float(w.get("muzzle_size", 1.0))})
+	Ev.emit("noise", {"vessel": null, "pos": pos, "radius": float(w.get("noise", 90.0)), "kind": "gunshot", "source": character})
+	Sfx.play_at(str(w.get("sound", "gunshot")), muzzle, 0.7)
+	return true
+
+## On-foot melee on the surface: hits the nearest creature in a 70 degree cone within 16 px.
+func surface_melee() -> Creature:
+	if not _char_valid() or not character.alive or not character.can_act():
+		return null
+	if surface_planet == null:
+		return null
+	var pos := character.world_pos()
+	var fdir := Vector2.RIGHT.rotated(character.facing)
+	var best_c: Creature = null
+	var best_d := 16.0 + 0.0001
+	for c_v: Variant in surface_planet.get_creatures():
+		if not (c_v is Creature) or not is_instance_valid(c_v):
+			continue
+		var c: Creature = c_v as Creature
+		if not c.alive:
+			continue
+		var to_c := c.get_world_pos() - pos
+		var d := to_c.length()
+		if d > 16.0 + c.size * 0.4 or d >= best_d:
+			continue
+		if d > 0.0001 and absf(fdir.angle_to(to_c)) > deg_to_rad(40.0):
+			continue
+		best_d = d
+		best_c = c
+	if best_c == null:
+		return null
+	best_c.take_damage(30.0 * Crafting.melee_power_mult(_inventory()), "melee", character)
+	Sfx.play_at("melee", best_c.get_world_pos(), 0.7)
+	return best_c
+
+func _aim_mine_target(planet: Planet) -> Dictionary:
+	var out := {
+		"valid": false, "world": Vector2.ZERO, "tile": Vector2i(-1, -1), "name": "",
+		"progress": 0.0, "color": Color(1.0, 0.78, 0.42),
+	}
+	if not _char_valid() or not character.alive or planet == null:
+		return out
+	var pos := character.world_pos()
+	var aim := aim_world()
+	var dist := aim.distance_to(pos)
+	if dist > MINE_REACH or dist < 2.0:
+		return out
+	if not planet.contains_world(aim):
+		return out
+	var tid := planet.tile_at(aim)
+	if tid <= 0:
+		return out
+	var flags := TileWorld.flags_of(tid)
+	if (flags & C.T_LIQUID) != 0:
+		return out
+	var def := DB.tile(tid)
+	var hard := int(def.get("hard", 0))
+	if hard <= 0:
+		return out
+	var wt := planet.world_to_tile(aim)
+	out["valid"] = true
+	out["tile"] = wt
+	out["world"] = planet.tile_to_world(wt.x, wt.y)
+	out["name"] = str(def.get("name", "Rock"))
+	out["progress"] = clampf(planet.world.mine_progress(wt.x, wt.y) / float(hard), 0.0, 1.0)
+	var cv: Variant = def.get("color", null)
+	if cv is Array and (cv as Array).size() >= 3:
+		var ca: Array = cv as Array
+		out["color"] = Color(float(ca[0]), float(ca[1]), float(ca[2])).lightened(0.15)
+	return out
+
+func _update_surface_mining(delta: float, planet: Planet, tgt: Dictionary) -> void:
+	var want := Input.is_action_pressed("aim") and character.can_act() and bool(tgt.get("valid", false))
+	if not want:
+		_stop_mining()
+		return
+	var fx := _fx()
+	var tile_w: Vector2 = tgt.get("world", Vector2.ZERO)
+	var wt: Vector2i = tgt.get("tile", Vector2i(-1, -1))
+	var tid := planet.tile_at(tile_w)
+	var def := DB.tile(tid)
+	var hard := maxi(1, int(def.get("hard", 1)))
+	var col: Color = tgt.get("color", Color(1.0, 0.78, 0.42))
+	mining_active = true
+	mining_tile_name = str(tgt.get("name", "Rock"))
+	mining_target = tile_w
+	mining_progress = clampf(planet.world.mine_progress(wt.x, wt.y) / float(hard), 0.0, 1.0)
+	if wt != _mine_tile:
+		_mine_tile = wt
+		_mine_acc = 0.0
+	var from := character.world_pos() + Vector2.RIGHT.rotated(character.facing) * 4.0
+	if fx != null:
+		fx.set_beam(true, from, tile_w, col, mining_progress)
+	_mine_acc += delta
+	var guard := 0
+	while _mine_acc >= MINE_TICK and guard < 4:
+		guard += 1
+		_mine_acc -= MINE_TICK
+		var mult := Crafting.mining_mult(_inventory())
+		var res: Dictionary = planet.mine_tile(tile_w, MINE_POWER_PER_TICK * mult)
+		if bool(res.get("broken", false)):
+			var drop := str(res.get("drop", ""))
+			var broken_tid := int(res.get("tile", 0))
+			var bdef := DB.tile(broken_tid)
+			var bcolor := Color(1.0, 0.86, 0.6)
+			var bcv: Variant = bdef.get("color", null)
+			if bcv is Array and (bcv as Array).size() >= 3:
+				var ba: Array = bcv as Array
+				bcolor = Color(float(ba[0]), float(ba[1]), float(ba[2])).lightened(0.25)
+			if drop != "":
+				var amount := 1 + (1 if int(bdef.get("hard", 1)) >= 4 else 0)
+				var inv := _inventory()
+				if inv != null:
+					inv.add(drop, amount)
+				var rname := str(DB.res(drop).get("name", drop))
+				var msg := "+%d %s" % [amount, rname]
+				Ev.toast(msg, "good")
+				if fx != null:
+					fx.float_text(tile_w, msg, Color(1.0, 0.94, 0.72))
+			if fx != null:
+				fx.spark(tile_w, bcolor, 12)
+			Sfx.play_at("hit_rock", tile_w, 0.85, 1.08)
+			_stop_mining()
+			break
+		mining_progress = clampf(float(res.get("progress", 0.0)), 0.0, 1.0)
+		if fx != null:
+			fx.set_beam(true, from, tile_w, col, mining_progress)
+			fx.spark(tile_w, col, 2)
+		Sfx.play_at("hit_rock", tile_w, 0.3, 1.0 + 0.08 * float(guard))
+
+func _update_surface_interaction(planet: Planet, tgt: Dictionary) -> void:
+	prompt = ""
+	prompt_alt = ""
+	var pos := character.world_pos()
+	var ship: Vessel = player.vessel if (player != null and player.vessel != null and is_instance_valid(player.vessel)) else null
+	var near_ship := ship != null and not ship.is_queued_for_deletion() and SurfaceWalk.dist_to_ship(ship, pos) <= BOARD_REACH
+	var plant: Dictionary = {}
+	if planet.flora != null:
+		plant = planet.flora.nearest_plant(pos, HARVEST_REACH)
+	var drop_i := _nearest_drop(pos, LOOT_REACH)
+	var key := Keys.label("interact")
+	if near_ship:
+		prompt = "%s: Board ship" % key
+	elif not plant.is_empty():
+		prompt = "%s: Harvest %s" % [key, str(plant.get("species", "plant"))]
+	elif drop_i >= 0:
+		prompt = "%s: Collect %s" % [key, _drop_label(_surface_drops[drop_i])]
+	var mine_hint := ""
+	if bool(tgt.get("valid", false)):
+		mine_hint = "%s: Mine %s" % [Keys.label("aim"), str(tgt.get("name", "Rock"))]
+		if prompt == "":
+			prompt = mine_hint
+		else:
+			prompt_alt = mine_hint
+	var down := Input.is_action_pressed("interact")
+	if not down:
+		_interact_latch = false
+	var just := Input.is_action_just_pressed("interact") and not _interact_latch
+	if just and character.can_act():
+		if near_ship:
+			if player != null and player.has_method("board_surface_ship"):
+				player.call("board_surface_ship")
+		elif not plant.is_empty():
+			_harvest_surface_plant(planet, pos)
+		elif drop_i >= 0:
+			_collect_drop(drop_i)
+
+func _harvest_surface_plant(planet: Planet, pos: Vector2) -> void:
+	var res: Dictionary = planet.flora.harvest(pos)
+	var items_v: Variant = res.get("items", {})
+	var items: Dictionary = items_v if items_v is Dictionary else {}
+	var hazard := str(res.get("hazard", ""))
+	var ppos_v: Variant = res.get("pos", pos)
+	var ppos: Vector2 = ppos_v if ppos_v is Vector2 else pos
+	if items.is_empty():
+		Ev.toast("Nothing harvested from the plant.", "info")
+		Sfx.play_at("pickup", ppos, 0.35)
+	else:
+		var inv := _inventory()
+		var bonus := Crafting.harvest_bonus(inv)
+		var parts: Array[String] = []
+		for k_v: Variant in items:
+			var rid := str(k_v)
+			var base_n := int(items[k_v])
+			if base_n <= 0:
+				continue
+			var n := base_n + bonus
+			if inv != null:
+				inv.add(rid, n)
+			var rname := str(DB.res(rid).get("name", rid))
+			parts.append("+%d %s" % [n, rname])
+		if not parts.is_empty():
+			var msg := ", ".join(parts)
+			Ev.toast(msg, "good")
+			var fx := _fx()
+			if fx != null:
+				fx.float_text(ppos, msg, Color(0.75, 0.96, 0.65))
+				fx.spark(ppos, Color(0.6, 0.92, 0.55), 8)
+		Sfx.play_at("pickup", ppos, 0.7)
+	if hazard == "thorns":
+		character.take_damage(5.0, "melee", null)
+		Ev.toast("Thorns pricked you.", "warn")
+	elif hazard == "toxic":
+		var cap_h := hazard_capacity()
+		hazard_meters["toxic"] = maxf(0.0, float(hazard_meters.get("toxic", cap_h)) - 20.0)
+		Ev.toast("Toxic sap burns your suit!", "warn")
+
+func _drop_label(d: Dictionary) -> String:
+	var items: Dictionary = d.get("items", {})
+	if items.is_empty():
+		return "loot"
+	var keys: Array = items.keys()
+	keys.sort()
+	var rid := str(keys[0])
+	if items.size() == 1:
+		return "%dx %s" % [int(items[rid]), str(DB.res(rid).get("name", rid))]
+	return "%s +%d more" % [str(DB.res(rid).get("name", rid)), items.size() - 1]
+
+func _nearest_drop(pos: Vector2, max_dist: float) -> int:
+	var best := -1
+	var best_d := max_dist * max_dist
+	for i in _surface_drops.size():
+		var d: Dictionary = _surface_drops[i]
+		var dp: Vector2 = d.get("pos", Vector2.ZERO)
+		var d2 := dp.distance_squared_to(pos)
+		if d2 <= best_d:
+			best_d = d2
+			best = i
+	return best
+
+func _tick_surface_drops(delta: float) -> void:
+	if _surface_drops.is_empty():
+		return
+	var pos := character.world_pos()
+	var i := _surface_drops.size() - 1
+	while i >= 0:
+		var d: Dictionary = _surface_drops[i]
+		d["age"] = float(d.get("age", 0.0)) + delta
+		if d.get("planet", null) != surface_planet:
+			_remove_drop_at(i)
+		else:
+			var dp: Vector2 = d.get("pos", Vector2.ZERO)
+			if dp.distance_squared_to(pos) <= LOOT_AUTO_REACH * LOOT_AUTO_REACH:
+				_collect_drop(i)
+		i -= 1
+
+func _collect_drop(index: int) -> void:
+	if index < 0 or index >= _surface_drops.size():
+		return
+	var d: Dictionary = _surface_drops[index]
+	var items: Dictionary = d.get("items", {})
+	var pos: Vector2 = d.get("pos", Vector2.ZERO)
+	var inv := _inventory()
+	var parts: Array[String] = []
+	for k_v: Variant in items:
+		var rid := str(k_v)
+		var n := int(items[k_v])
+		if n <= 0:
+			continue
+		if inv != null:
+			inv.add(rid, n)
+		parts.append("+%d %s" % [n, str(DB.res(rid).get("name", rid))])
+	if not parts.is_empty():
+		var msg := ", ".join(parts)
+		Ev.toast(msg, "good")
+		var fx := _fx()
+		if fx != null:
+			fx.float_text(pos, msg, Color(1.0, 0.94, 0.72))
+	Sfx.play_at("pickup", pos, 0.7)
+	_remove_drop_at(index)
+
+func _remove_drop_at(index: int) -> void:
+	if index < 0 or index >= _surface_drops.size():
+		return
+	var d: Dictionary = _surface_drops[index]
+	var fx := _fx()
+	if fx != null and d.has("marker"):
+		fx.remove_marker(int(d["marker"]))
+	_surface_drops.remove_at(index)
+
+func _on_creature_died(data: Dictionary) -> void:
+	if player == null or not is_instance_valid(player) or player.state != Player.State.ON_FOOT:
+		return
+	if not _char_valid() or character.vessel != null:
+		return
+	var planet := _surface_planet()
+	if planet == null:
+		return
+	var dp: Variant = data.get("planet", null)
+	if dp != null and dp != planet:
+		return
+	var pos_v: Variant = data.get("pos", null)
+	var loot_v: Variant = data.get("loot", null)
+	if not (pos_v is Vector2) or not (loot_v is Dictionary):
+		return
+	var loot: Dictionary = loot_v
+	if loot.is_empty():
+		return
+	var items: Dictionary = {}
+	for k_v: Variant in loot:
+		var rid := str(k_v)
+		var n := int(loot[k_v])
+		if n > 0 and not DB.res(rid).is_empty():
+			items[rid] = n
+	if items.is_empty():
+		return
+	var drop_pos := _nearest_walkable_near(planet, pos_v as Vector2)
+	var marker := -1
+	var fx := _fx()
+	if fx != null:
+		var col := Color(1.0, 0.86, 0.45)
+		var keys: Array = items.keys()
+		keys.sort()
+		var cdef := DB.res(str(keys[0]))
+		var cv: Variant = cdef.get("color", null)
+		if cv is Array and (cv as Array).size() >= 3:
+			var ca: Array = cv as Array
+			col = Color(float(ca[0]), float(ca[1]), float(ca[2])).lightened(0.2)
+		marker = fx.add_marker(drop_pos, col)
+	var rec := {"pos": drop_pos, "items": items, "age": 0.0, "planet": planet}
+	if marker >= 0:
+		rec["marker"] = marker
+	_surface_drops.append(rec)
+
+func _nearest_walkable_near(planet: Planet, pos: Vector2) -> Vector2:
+	if planet.is_walkable_at(pos):
+		return pos
+	for ring in range(1, 5):
+		for i in 8:
+			var ang := float(i) * TAU / 8.0
+			var cand := pos + Vector2(cos(ang), sin(ang)) * float(ring) * 8.0
+			if planet.is_walkable_at(cand):
+				return cand
+	return pos
+
 # =============================================================================================
 # Per-tick simulation
 # =============================================================================================
@@ -290,10 +1067,16 @@ func _physics_process(delta: float) -> void:
 		_interaction = {}
 		prompt = ""
 		prompt_alt = ""
+		_stop_mining()
 		return
 	var pa: PauseAim = player.pause_aim
 	if pa != null and (pa.active or pa.executing):
 		return
+	var planet := _surface_planet()
+	if planet != null:
+		_tick_surface(delta, planet)
+		return
+	_end_surface_mode()
 	_tick_oxygen(delta)
 	character.tick(delta)
 	if not character.alive:
@@ -308,7 +1091,7 @@ func _physics_process(delta: float) -> void:
 
 func _tick_oxygen(delta: float) -> void:
 	if Game.is_creative():
-		oxygen = 100.0
+		oxygen = o2_capacity()
 		return
 	var env: Dictionary = character.environment()
 	var vacuum: bool = float(env.get("pressure", 1.0)) < 0.1
@@ -317,7 +1100,7 @@ func _tick_oxygen(delta: float) -> void:
 		if oxygen <= 0.0:
 			character.take_damage(12.0 * delta, "vacuum", null)
 	else:
-		oxygen = minf(100.0, oxygen + 20.0 * delta)
+		oxygen = minf(o2_capacity(), oxygen + 20.0 * delta)
 
 func _update_aim() -> void:
 	var v := _vessel()
@@ -431,6 +1214,7 @@ func _handle_weapons(delta: float) -> void:
 		use_gadget()
 	if Input.is_action_just_pressed("aim"):
 		cycle_gadget(1)
+	_handle_consumable_hotkeys()
 	var wid: String = character.weapon
 	var w: Dictionary = OnFootData.weapon(wid)
 	if w.is_empty():
@@ -461,10 +1245,19 @@ func fire_direction(dir_local: Vector2) -> Dictionary:
 	if not character.can_act():
 		return {"fired": false}
 	var res: Dictionary = character.fire_weapon(dir_local)
-	if bool(res.get("fired", false)) and Game.is_creative():
-		var w: Dictionary = OnFootData.weapon(character.weapon)
-		if bool(w.get("ammo", true)):
-			character.ammo[character.weapon] = int(character.ammo.get(character.weapon, 0)) + 1
+	if bool(res.get("fired", false)):
+		if Game.is_creative():
+			var w: Dictionary = OnFootData.weapon(character.weapon)
+			if bool(w.get("ammo", true)):
+				character.ammo[character.weapon] = int(character.ammo.get(character.weapon, 0)) + 1
+		# Gear weapon_damage bonus: apply the extra share of the hit to the character that was hit.
+		var mult := Crafting.weapon_damage_mult(_inventory())
+		var tgt_v: Variant = res.get("target", null)
+		if mult > 1.0 and str(res.get("hit_kind", "")) == "character" and tgt_v is Character and is_instance_valid(tgt_v):
+			var tgt := tgt_v as Character
+			if tgt.alive and tgt != character:
+				var base_dmg := float(OnFootData.weapon(character.weapon).get("dmg", 0.0))
+				tgt.take_damage(base_dmg * (mult - 1.0), "kinetic", character)
 	return res
 
 func select_weapon(id: String) -> bool:
@@ -521,7 +1314,11 @@ func _finish_reload() -> void:
 func melee() -> Character:
 	if not _char_valid() or not character.alive:
 		return null
-	return character.melee_attack()
+	var tgt := character.melee_attack()
+	var mult := Crafting.melee_power_mult(_inventory())
+	if tgt != null and is_instance_valid(tgt) and mult > 1.0 and tgt.alive and tgt.can_act():
+		tgt.take_damage(30.0 * (mult - 1.0), "melee", character)
+	return tgt
 
 # --- gadgets -----------------------------------------------------------------------------------
 

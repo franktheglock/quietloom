@@ -1,0 +1,112 @@
+{
+"ferrite_plate": {
+	"name": "Smelt Ferrite Plate", "cat": "refine",
+	"desc": "Refines ferrite ore into hull plating.",
+	"inputs": {"ferrite_ore": 2}, "output": {"ferrite_plate": 1}
+},
+"glass": {
+	"name": "Fuse Glass", "cat": "refine",
+	"desc": "Fuses silicate into clear, strong glass.",
+	"inputs": {"silicate": 2}, "output": {"glass": 1}
+},
+"copper_wire": {
+	"name": "Draw Copper Wire", "cat": "refine",
+	"desc": "Draws conductive wire from copper ore.",
+	"inputs": {"copper_ore": 2}, "output": {"copper_wire": 1}
+},
+"carbon_fiber": {
+	"name": "Weave Carbon Fiber", "cat": "refine",
+	"desc": "Weaves carbon into light composite fibre.",
+	"inputs": {"carbon": 2}, "output": {"carbon_fiber": 1}
+},
+"titanium_alloy": {
+	"name": "Forge Titanium Alloy", "cat": "refine",
+	"desc": "Alloys titanium ore with carbon for strong, light plate.",
+	"inputs": {"titanium_ore": 2, "carbon": 1}, "output": {"titanium_alloy": 1}
+},
+"circuits": {
+	"name": "Etch Circuits", "cat": "component",
+	"desc": "Etches logic boards from silicate and copper wire.",
+	"inputs": {"silicate": 2, "copper_wire": 1}, "output": {"circuits": 1}
+},
+"lumen_lens": {
+	"name": "Grind Lumen Lens", "cat": "component",
+	"desc": "Grinds a glowing lumen crystal into a focusing lens.",
+	"inputs": {"lumen_crystal": 1, "glass": 1}, "output": {"lumen_lens": 1}
+},
+"fuel_cell": {
+	"name": "Fill Fuel Cell", "cat": "refine",
+	"desc": "Packs helium-3 and carbon into a ship fuel cell.",
+	"inputs": {"helium3": 2, "carbon": 1}, "output": {"fuel_cell": 1}
+},
+"warp_fuel": {
+	"name": "Distill Warp Fuel", "cat": "refine",
+	"desc": "Distills fuel and lumen crystal into one jump of warp fuel.",
+	"inputs": {"fuel_cell": 1, "lumen_crystal": 1}, "output": {"warp_fuel": 1}
+},
+"precursor_alloy": {
+	"name": "Bond Lantern Alloy", "cat": "component",
+	"desc": "Bonds a relic shard with titanium and lens glass into Lantern alloy.",
+	"inputs": {"relic_shard": 1, "titanium_alloy": 2, "lumen_lens": 1}, "output": {"precursor_alloy": 1}
+},
+"ammo_rounds": {
+	"name": "Cast Cannon Rounds", "cat": "ammo",
+	"desc": "Casts a belt of cannon rounds.",
+	"inputs": {"ferrite_plate": 1, "sulfur": 1}, "output": {"ammo_rounds": 10}
+},
+"ammo_slugs": {
+	"name": "Machine Rail Slugs", "cat": "ammo",
+	"desc": "Machines dense slugs for railguns.",
+	"inputs": {"titanium_alloy": 1, "sulfur": 1}, "output": {"ammo_slugs": 6}
+},
+"ammo_missiles": {
+	"name": "Assemble Missiles", "cat": "ammo",
+	"desc": "Assembles guided missiles from alloy and circuits.",
+	"inputs": {"titanium_alloy": 1, "sulfur": 1, "circuits": 1}, "output": {"ammo_missiles": 2}
+},
+"ammo_mines": {
+	"name": "Build Mines", "cat": "ammo",
+	"desc": "Builds proximity mines for mine layers.",
+	"inputs": {"ferrite_plate": 1, "sulfur": 1, "circuits": 1}, "output": {"ammo_mines": 2}
+},
+"ammo_torpedoes": {
+	"name": "Build Torpedoes", "cat": "ammo",
+	"desc": "Builds heavy torpedoes with lumen-guided warheads.",
+	"inputs": {"titanium_alloy": 1, "sulfur": 1, "circuits": 1, "lumen_crystal": 1}, "output": {"ammo_torpedoes": 1}
+},
+"medkit": {
+	"name": "Mix Medkit", "cat": "consumable",
+	"desc": "Mixes biomass and sulfur into a field medkit.",
+	"inputs": {"biomass": 2, "sulfur": 1}, "output": {"medkit": 1}
+},
+"oxygen_can": {
+	"name": "Fill Oxygen Canister", "cat": "consumable",
+	"desc": "Electrolyses water ice with sulfur into a suit oxygen canister.",
+	"inputs": {"water_ice": 2, "sulfur": 1}, "output": {"oxygen_can": 1}
+},
+"hazard_cell": {
+	"name": "Charge Hazard Cell", "cat": "consumable",
+	"desc": "Charges a suit hazard-protection cell.",
+	"inputs": {"sulfur": 1, "copper_wire": 1}, "output": {"hazard_cell": 1}
+},
+"grenade_emp": {
+	"name": "Assemble EMP Grenade", "cat": "consumable",
+	"desc": "Wires a capacitor discharge into an EMP grenade.",
+	"inputs": {"circuits": 1, "copper_wire": 1, "sulfur": 1}, "output": {"grenade_emp": 1}
+},
+"grenade_frag": {
+	"name": "Assemble Frag Grenade", "cat": "consumable",
+	"desc": "Packs a ferrite casing with sulfur and carbon.",
+	"inputs": {"ferrite_plate": 1, "sulfur": 1, "carbon": 1}, "output": {"grenade_frag": 1}
+},
+"grenade_smoke": {
+	"name": "Assemble Smoke Grenade", "cat": "consumable",
+	"desc": "Packs biomass and sulfur into a smoke grenade.",
+	"inputs": {"biomass": 2, "sulfur": 1, "carbon": 1}, "output": {"grenade_smoke": 2}
+},
+"breach_charge": {
+	"name": "Assemble Breaching Charge", "cat": "consumable",
+	"desc": "Builds a shaped charge for walls and doors.",
+	"inputs": {"ferrite_plate": 1, "sulfur": 1, "circuits": 1}, "output": {"breach_charge": 1}
+}
+}

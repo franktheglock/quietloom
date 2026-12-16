@@ -15,7 +15,8 @@ extends Camera2D
 
 const PILOT_ZOOM_SMALL := 0.75      # small ship in pilot mode
 const PILOT_ZOOM_HUGE := 0.40       # huge ship in pilot mode
-const ON_FOOT_ZOOM := 2.6           # on foot
+const ON_FOOT_ZOOM := 2.6           # on foot inside a vessel
+const SURFACE_ZOOM := 3.2           # on foot outside on a planet surface
 const SMALL_RADIUS := 120.0         # world px: half-diagonal of a small ship
 const HUGE_RADIUS := 900.0          # world px: half-diagonal of a huge ship
 const ZOOM_MIN := 0.20
@@ -149,6 +150,8 @@ func _radius_of(node: Node2D) -> float:
 func _base_zoom() -> float:
 	var mode: int = Game.player_mode
 	if mode == C.PM_ON_FOOT:
+		if _target is Character and (_target as Character).vessel == null:
+			return SURFACE_ZOOM
 		return ON_FOOT_ZOOM
 	if zoom_context > 0.0:
 		return zoom_context
