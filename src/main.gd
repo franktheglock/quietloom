@@ -16,6 +16,7 @@ const SCREENS: Dictionary = {
 	"pause": "res://src/ui/pause_menu.gd",
 	"builder": "res://src/builder/builder_screen.gd",
 	"galaxy_map": "res://src/ui/galaxy_map.gd",
+	"logbook": "res://src/ui/logbook.gd",
 }
 
 const DEFAULT_ARENA := "default"
@@ -35,6 +36,8 @@ var is_galaxy: bool = false
 var galaxy: Galaxy = null
 var system: StarSystem = null
 var warp_overlay: WarpOverlay = null
+var discoveries: Discoveries = null
+var scanner: Scanner = null
 
 var _save_provider: Galaxy.SaveProvider = null
 var _start_system: int = Galaxy.HOME_ID
@@ -67,6 +70,12 @@ func _exit_tree() -> void:
 		if cur == _save_provider:
 			Save.unregister("galaxy")
 		_save_provider = null
+	if discoveries != null:
+		var cur_d: Variant = Save.providers.get(Discoveries.SAVE_KEY, null)
+		if cur_d == discoveries:
+			Save.unregister(Discoveries.SAVE_KEY)
+		discoveries = null
+	scanner = null
 	if is_inside_tree():
 		get_tree().paused = false
 	if Game.main == self:
@@ -174,6 +183,14 @@ func _build() -> void:
 	player.name = "Player"
 	add_child(player)
 	Game.player = player
+
+	# Discovery: logbook save provider + scanner. Created for the galaxy and the arena sandbox;
+	# the scanner lives on main so system rebuilds keep it, and pauses with the tree.
+	discoveries = Discoveries.new()
+	scanner = Scanner.new()
+	scanner.name = "Scanner"
+	scanner.discoveries = discoveries
+	add_child(scanner)
 
 	var hud := Hud.new()
 	hud.name = "Hud"

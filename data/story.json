@@ -1,0 +1,83 @@
+{
+	"title": "The Loom and the Quiet",
+	"summary": "Across the galaxy a lattice of lantern-stars once kept every jump safe. Something called the Quiet is putting them out. You carry a Relic Shard that still listens - and you are a thread.",
+	"steps": [
+		{
+			"id": "lens",
+			"title": "The Weeping Lens",
+			"objective": "Scan a lens anomaly with your ship scanner.",
+			"hint": {"anomaly_kind": "lens"},
+			"hint_text": "a system where gravity bends around a lens",
+			"trigger": {"event": "anomaly_scanned", "match": {"kind": "lens"}},
+			"clue": "The lens bends more than light. For a heartbeat it shows a web of golden filaments strung star to star - the Loom - and a stain of purple silence eating through it. Whatever scanned you back seemed to recognize the shard you carry.",
+			"reward_credits": 300,
+			"unlock_blueprint": []
+		},
+		{
+			"id": "quiet_pocket",
+			"title": "The Deaf Spot",
+			"objective": "Enter a quiet-pocket system at the rim of the galaxy.",
+			"hint": {"twist": "quiet"},
+			"hint_text": "a star with a Quiet pocket",
+			"trigger": {"event": "system_entered", "match": {"twist": "quiet"}},
+			"clue": "Inside the Quiet pocket the stars are still there; they have simply stopped speaking. The silence is not empty. It is listening, patiently, the way a held breath listens.",
+			"reward_credits": 500,
+			"unlock_blueprint": []
+		},
+		{
+			"id": "ruin",
+			"title": "The Unlit Cradle",
+			"objective": "Find a Lanternkeeper ruin on a planet and scan its glyphs.",
+			"hint": {"ruin": true},
+			"hint_text": "a world where Lanternkeeper ruins still stand",
+			"trigger": {"event": "poi_scanned", "match": {"kind": "ruins"}},
+			"clue": "The glyphs are a warning and an instruction. The Lanternkeepers lit the Loom star by star so no ship would ever fly blind, and when the Quiet came they chose to stay and keep the lights burning as long as they could. One line repeats: THE THREAD HOLDS WHILE ONE OF US REMEMBERS.",
+			"reward_credits": 700,
+			"unlock_blueprint": ["lantern_relay"]
+		},
+		{
+			"id": "relic",
+			"title": "A Splinter of the Loom",
+			"objective": "Recover a Relic Shard from a golden Lanternkeeper cradle.",
+			"hint": {"anomaly_kind": "cradle"},
+			"hint_text": "a golden cradle drifting in the dark",
+			"trigger": {"event": "relic_found", "match": {}},
+			"clue": "The cradle opens for a shard like a key. Inside, a sliver of golden alloy hums the same three notes as your relic - and for a moment you see yourself from outside: a bright thread in a dark tapestry, still holding.",
+			"reward_credits": 900,
+			"unlock_blueprint": ["relic_capacitor"]
+		},
+		{
+			"id": "word",
+			"title": "The First Word",
+			"objective": "Decode your first Loomtongue word at a Lanternkeeper ruin.",
+			"hint": {"ruin": true},
+			"hint_text": "a ruin that still remembers its tongue",
+			"trigger": {"event": "word_learned", "match": {}},
+			"clue": "The word is LOAMA - the Loom - and the glyph beside it means 'a thing that is kept'. You did not translate it so much as remember it. The shard in your pocket grows warm.",
+			"reward_credits": 1000,
+			"unlock_blueprint": []
+		},
+		{
+			"id": "lighthouse",
+			"title": "The Last Lighthouse",
+			"objective": "Reach a lighthouse star at the rim of the galaxy.",
+			"hint": {"twist": "lighthouse"},
+			"hint_text": "a lighthouse star at the rim",
+			"trigger": {"event": "system_entered", "match": {"twist": "lighthouse"}},
+			"clue": "The lighthouse still turns! One lantern of the old Loom, burning defiantly at the rim. Its beam sweeps across the Quiet and the dark does not swallow it. The tower's keeper-stones turn toward you as you approach.",
+			"reward_credits": 1500,
+			"unlock_blueprint": ["loom_lattice"]
+		},
+		{
+			"id": "finale",
+			"title": "The Loom Heart",
+			"objective": "Scan the Lighthouse signal at a lighthouse star and choose what the Loom becomes.",
+			"hint": {"twist": "lighthouse"},
+			"hint_text": "the heart of the Loom, beating in a lighthouse's shadow",
+			"trigger": {"event": "finale", "match": {}},
+			"clue": "At the heart of the Lighthouse the Loom's last thread hangs loose, waiting for a hand to tie it. You can rekindle it and teach the Quiet to fear the light again, or let it sleep and carry the last lantern yourself. Either way, you are the thread that holds.",
+			"reward_credits": 2500,
+			"unlock_blueprint": ["loom_heart"]
+		}
+	]
+}
