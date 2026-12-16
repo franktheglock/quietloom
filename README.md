@@ -128,6 +128,7 @@ physical key codes, so WASD stays in the same place on any keyboard layout.
 | Galaxy map | `M` | Open the star map (pan, zoom, select, warp). |
 | Logbook | `J` | Discovery logbook, story signal trail, rename entries. |
 | Inventory | `I` | Resources, crafting, upgrades and blueprint unlocks. |
+| Tactical map | `T` | Paused system overview: select own ships/drones, issue orders, take control. |
 | Builder | `B` | Edit the current ship (free in Creative; paid from inventory in normal play). |
 | Pause menu | `Esc` | Resume, Builder, Controls, Settings, Main Menu, Quit. |
 
@@ -143,9 +144,10 @@ physical key codes, so WASD stays in the same place on any keyboard layout.
 | Reload | `R` | Reload the current gun (also the Scan binding; on foot `R` reloads). |
 | Gadget | `G` | Use the selected gadget (Frag, EMP, Smoke, Breach charge). |
 | Weapons 1–4 / consumables 7–9 | `1`–`4` / `7`–`9` | Switch pistol/SMG/shotgun/rifle; use medkit / O2 / power cell from the inventory. |
-| Interact / hack / use | `F` | Use terminals, loot crates, harvest flora, collect drops, board your ship, hack doors/turrets/helms (hold). |
+| Interact / hack / use | `F` | Use terminals, loot crates, harvest flora, collect drops, board your ship, hack doors/turrets/helms (hold), claim/scrap derelicts in flight. |
+| Base build mode / panel (surface) | `B` / `U` | `B` toggles planet base build mode (`LMB` place, `RMB` remove, wheel/keys cycle part); `U` opens the Base panel near a module. |
 | Pause-and-aim | `Space` | Freeze time on foot; LMB queues a shot, RMB queues a move (up to 3), Backspace clears, Space/Enter executes. |
-| Inventory / Logbook / Pause | `I` / `J` / `Esc` | Same screens as in flight. |
+| Inventory / Logbook / Tactical / Pause | `I` / `J` / `T` / `Esc` | Same screens as in flight. |
 
 ### Screens
 
@@ -163,8 +165,19 @@ physical key codes, so WASD stays in the same place on any keyboard layout.
 - **Inventory:** mouse/tabs for Resources, Craft, Upgrades, Blueprints, transfer ship cargo; `I`/`Esc`
   close.
 
-> The input map also reserves `X` (Cruise), `T` (Tactical map) and `Y` (Fleet). Those entries appear in
-> Settings → Controls for forward compatibility but are not wired to gameplay in this branch snapshot.
+- **Tactical map (`T`):** paused system overview. Left-click selects an owned ship/drone or target;
+  right-click issues contextual orders (move, attack, guard, mine, salvage, return); keys switch
+  order modes/take direct control; the side panel lists your fleet with hull/shield/order/crew and
+  enemy contacts. `T`/`Esc` closes and resumes.
+- **Mothership, drones and fleets:** claim captured/derelict ships with `F` near a wreck or via the
+  helm/`Hacking.apply claim`, hire crew (mechanics repair out of combat, gunners boost fire rate,
+  marines defend against boarders) at station crew offices or the mothership crew office, and launch
+  drones/ships from `drone_bay` / `hangar` capacity (example: the Loom Mothership design). Drones
+  can be piloted directly (switching your active vessel; `PM_DRONE`) or given move/attack/guard/
+  mine/salvage/return/auto orders; the drone factory builds drones from blueprints/resources.
+  Hostile fleets (carrier + escorts + drones) spawn in paced waves, escort their carrier, focus your
+  ships and try to board you when you are disabled/slow; they despawn when far or defeated and all
+  state persists via the `fleet` save provider (`data/fleet.json`).
 
 ---
 
@@ -523,14 +536,14 @@ res://
 
 ## Known limitations
 
-- **Scope of this build:** this branch snapshot contains the game through Milestone 5a survival plus
-  discovery/logbook, combat/generation fixes, and Milestone 8 polish (GI wiring, settings menus,
-  adaptive audio, README). **Planet bases, the fleet/mothership/drone command layer and the tactical
-  map, and the station market/faction reputation/mission system are in separate branches and are not
-  part of this snapshot yet** (the data/code folders for `base/`, `fleet/`, `economy/` and related
-  data tables such as factions/missions do not exist here). Keys `X`, `T` and `Y` are reserved in the
-  input map for them. Station terminals currently provide interiors and docking rather than trading
-  or missions.
+- **Scope of this build:** all eight milestones are integrated in this branch: flight/builder,
+  combat, interiors/boarding, procedural galaxy/planets, survival inventory/crafting/surface mining,
+  planet bases, fleet/mothership/drones/tactical map/enemy fleets & boarding, economy/factions/
+  markets/missions/languages/ruins/mystery/death rules, and lighting/settings/menus/adaptive audio/
+  README. `Game` exposes managers via `Game`/main metadata (`inventory`, `fleet`, `bases`,
+  `reputation`, `market`, `missions`, `language`, `services`, `gi`, `fleet_director`) while keeping
+  the existing autoload API. `X` remains reserved for a future cruise-drive binding; `Y` (fleet) is
+  reserved. See `PROGRESS.md` and `BUGS.md` for final verification status and accepted limits.
 - **Accepted physics limits** (from `BUGS.md`): a 1×2 ship at 3000 px/s head-on into another 1×2
   ship can still swap sides (no custom continuous solver); transient contact overlaps of up to ~9 px
   at 500 px/s (up to ~25 px at 1500 px/s, asteroid penetration up to ~31 px at 2500 px/s) can occur
