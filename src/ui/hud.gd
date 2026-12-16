@@ -541,21 +541,41 @@ func _draw_speed(v: Vessel) -> void:
 		if cx <= x + 1.0:
 			_text_left(Vector2(cx, chip_y), "THRUSTERS ONLINE", 12, UiTheme.TEXT_FAINT)
 
+## Fills the reusable per-slot binding lists from `v.design` (parts with a `key` naming a
+## fire-group slot). Called by the binding bar draw and by the test/tooling helpers below.
+func _collect_binding_slots(v: Vessel) -> void:
+	for i in C.BIND_SLOTS:
+		(_slot_scratch[i] as Array).clear()
+	if v == null or v.design == null:
+		return
+	for uid_v: Variant in v.design.parts:
+		var p: Dictionary = v.design.parts[uid_v]
+		var key := str(p.get("key", ""))
+		if key == "":
+			continue
+		var idx := Keys.SLOT_ACTIONS.find(key)
+		if idx < 0 or idx >= C.BIND_SLOTS:
+			continue
+		(_slot_scratch[idx] as Array).append({"def": str(p.get("def", "")), "toggle": bool(p.get("toggle", false))})
+
+## Test/tooling: bound entries per binding slot (Array of 12 Arrays of {def, toggle}).
+func binding_slots(v: Vessel) -> Array:
+	_collect_binding_slots(v)
+	var out: Array = []
+	for i in C.BIND_SLOTS:
+		out.append((_slot_scratch[i] as Array).duplicate())
+	return out
+
+## Test/tooling: the icon the binding bar draws for a bound part definition: the part's art
+## crop from the baked part atlas (32x32 source rect) with its texture.
+func binding_icon(def_id: String) -> Dictionary:
+	var tex: Texture2D = Art.part_tex(def_id, 0)
+	var src: Rect2 = Art.part_rect(def_id, 0)
+	return {"tex": tex, "src": src, "is_part_art": tex != null}
+
 func _draw_bindings(v: Vessel) -> void:
 	var n := C.BIND_SLOTS
-	# Clear reusable per-slot lists.
-	for i in n:
-		(_slot_scratch[i] as Array).clear()
-	if v.design != null:
-		for uid_v: Variant in v.design.parts:
-			var p: Dictionary = v.design.parts[uid_v]
-			var key := str(p.get("key", ""))
-			if key == "":
-				continue
-			var idx := Keys.SLOT_ACTIONS.find(key)
-			if idx < 0 or idx >= n:
-				continue
-			(_slot_scratch[idx] as Array).append({"def": str(p.get("def", "")), "toggle": bool(p.get("toggle", false))})
+	_collect_binding_slots(v)
 
 	var total_w := float(n) * SLOT_W + float(n - 1) * SLOT_GAP
 	var x0 := (size.x - total_w) * 0.5
@@ -588,19 +608,23 @@ func _draw_bindings(v: Vessel) -> void:
 		if has_parts:
 			var first: Dictionary = parts[0]
 			var def_id := str(first.get("def", ""))
-			var icon_name := "icon:" + def_id
-			if Art.has(icon_name):
-				var icon_tex: Texture2D = Art.tex(icon_name)
-				if icon_tex != null:
-					var isz := Vector2(28.0, 28.0)
-					draw_texture_rect(icon_tex, Rect2(sx + (SLOT_W - isz.x) * 0.5, y0 + 27.0, isz.x, isz.y), false, Color(1, 1, 1, 1.0))
+			# Bound slots show the part's own art crop from the baked part atlas (no per-part
+			# UI icons exist for most parts; the atlas crop matches the builder palette).
+			var icon: Dictionary = binding_icon(def_id)
+			var icon_tex: Texture2D = icon.get("tex", null)
+			var icon_src: Rect2 = icon.get("src", Rect2(0, 0, 32, 32))
+			if icon_tex != null:
+				var isz := Vector2(30.0, 30.0)
+				var icon_dst := Rect2(sx + (SLOT_W - isz.x) * 0.5, y0 + 25.0, isz.x, isz.y)
+				var tint := Color(1, 1, 1, 1) if (active or pressed) else Color(0.94, 0.97, 1.0, 0.96)
+				draw_texture_rect_region(icon_tex, icon_dst, icon_src, tint)
 			else:
 				var short := UiTheme.short_part_name(def_id)
 				var txt_col := Color(0.92, 1.0, 0.99, 1.0) if (active or pressed) else UiTheme.TEXT
 				_text_center(sx + SLOT_W * 0.5, y0 + 48.0, short, 12, txt_col)
 			if parts.size() > 1:
 				var extra := "+%d" % (parts.size() - 1)
-				_text_right(sx + SLOT_W - 6.0, y0 + 56.0, extra, 11, UiTheme.AMBER)
+				_text_right(sx + SLOT_W - 6.0, y0 + 57.0, extra, 11, UiTheme.AMBER)
 		else:
 			draw_circle(Vector2(sx + SLOT_W * 0.5, y0 + 41.0), 1.6, UiTheme.TEXT_FAINT)
 

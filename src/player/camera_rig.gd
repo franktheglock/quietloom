@@ -13,9 +13,9 @@ extends Camera2D
 ## it within limits. Trauma-based screen shake is applied through `offset`, so the camera is always
 ## exactly centred again once the trauma has decayed (~0.6 s).
 
-const PILOT_ZOOM_SMALL := 0.75      # small ship in pilot mode
+const PILOT_ZOOM_SMALL := 1.00      # small ship in pilot mode (was 0.75; tiny on 1600x900)
 const PILOT_ZOOM_HUGE := 0.40       # huge ship in pilot mode
-const ON_FOOT_ZOOM := 2.6           # on foot inside a vessel
+const ON_FOOT_ZOOM := 3.20          # on foot inside a vessel (was 2.6; starter interior read small)
 const SURFACE_ZOOM := 3.2           # on foot outside on a planet surface
 const SMALL_RADIUS := 120.0         # world px: half-diagonal of a small ship
 const HUGE_RADIUS := 900.0          # world px: half-diagonal of a huge ship

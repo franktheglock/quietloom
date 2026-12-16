@@ -42,9 +42,22 @@ var warp_overlay: WarpOverlay = null
 var discoveries: Discoveries = null
 var scanner: Scanner = null
 var inventory: Inventory = null
+## 2D radiance-cascade GI + the bridge that submits the live world to it (Milestone 8).
+var gi: GI = null
+var gi_bridge: GIBridge = null
 
 var _save_provider: Galaxy.SaveProvider = null
 var _start_system: int = Galaxy.HOME_ID
+
+# --- adaptive audio state (title menu, flight, combat danger, landing/surface, station) ------
+const AUDIO_TICK := 0.2
+const AUDIO_COMBAT_HOLD := 4.0
+const AUDIO_COMBAT_RANGE := 2000.0
+const AMBIENCE_LOOPS: Array[String] = ["amb_space", "amb_planet_wind", "amb_rain", "amb_station"]
+var _audio_accum: float = 0.0
+var _audio_combat_hold: float = 0.0
+var _audio_combat_on: bool = false
+var _audio_loops_on: Dictionary = {}
 
 func _ready() -> void:
 	Game.main = self
@@ -64,13 +77,27 @@ func _ready() -> void:
 	_build()
 	Ev.on("settings_changed", _apply_settings)
 	Ev.on("screen_closed", _on_screen_closed)
+	Ev.on("screen_opened", _on_audio_screen_opened)
+	Ev.on("warp", _on_audio_event)
 	get_window().size_changed.connect(_apply_resolution)
 	_apply_settings()
 
 func _exit_tree() -> void:
 	Ev.off("settings_changed", _apply_settings)
 	Ev.off("screen_closed", _on_screen_closed)
+	Ev.off("screen_opened", _on_audio_screen_opened)
+	Ev.off("warp", _on_audio_event)
 	Ev.off("save_request", _on_save_request)
+	if Game.main == self:
+		_stop_audio_loops()
+		Sfx.music("")
+		_audio_combat_on = false
+		_audio_combat_hold = 0.0
+		if Game.has_meta("gi"):
+			Game.remove_meta("gi")
+		Game.set("gi", null)
+		gi = null
+		gi_bridge = null
 	if _save_provider != null:
 		var cur: Variant = Save.providers.get("galaxy", null)
 		if cur == _save_provider:
@@ -188,6 +215,26 @@ func _build() -> void:
 	cam.make_current()
 	Game.camera = cam
 
+	# 2D global illumination (radiance cascades): GI lives under the world viewport and renders
+	# its pass chain + multiply overlay above the world image. GIBridge feeds it each frame and
+	# maps the Settings preset/toggle onto GI's quality; when GI is off it costs nothing.
+	_apply_resolution()
+	var gi_node := GI.new()
+	gi_node.name = "GI"
+	gi_node.follow_settings = true
+	world_viewport.add_child(gi_node)
+	gi_node.setup(world_viewport, cam)
+	gi = gi_node
+	# Game.gd is lead-owned; expose the reference through Game metadata and main.gi for direct
+	# access (Game.set matches the Inventory pattern and starts working if lead adds `var gi`).
+	Game.set("gi", gi_node)
+	Game.set_meta("gi", gi_node)
+	var bridge := GIBridge.new()
+	bridge.name = "GIBridge"
+	world_viewport.add_child(bridge)
+	bridge.setup(gi_node, world_viewport, cam)
+	gi_bridge = bridge
+
 	# Effects layer: pooled particles, explosions, debris, flashes, shake and the glow environment.
 	# Lives directly in the world viewport (not under the world content).
 	var fx := Fx.new()
@@ -274,6 +321,163 @@ func _on_screen_closed(data: Dictionary) -> void:
 	var action := str(d.get("action", ""))
 	if action == "new_game" or action == "load":
 		call_deferred("_apply_menu_action", d.duplicate())
+	_audio_combat_hold = 0.0
+	_sync_audio_state()
+
+# --- adaptive music / ambience ----------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	_audio_accum += delta
+	if _audio_accum < AUDIO_TICK:
+		return
+	_audio_accum = 0.0
+	_sync_audio_state()
+
+func _on_audio_screen_opened(data: Dictionary) -> void:
+	if str(data.get("name", "")) == "main_menu":
+		_sync_audio_state()
+
+func _on_audio_event(_data: Dictionary) -> void:
+	_sync_audio_state()
+
+## Current music base ("menu" | "space" | "planet") and ambience loop volumes for the live game
+## state. Exposed for tests/tooling; no side effects.
+func audio_plan() -> Dictionary:
+	var ui_v: Variant = Game.ui
+	var menu_open: bool = false
+	if ui_v != null and is_instance_valid(ui_v) and ui_v is ScreenManager:
+		menu_open = (ui_v as ScreenManager).is_open("main_menu")
+	var p: Player = null
+	var pv: Variant = Game.player
+	if pv != null and is_instance_valid(pv) and pv is Player:
+		p = pv as Player
+	var on_foot: bool = p != null and p.state == Player.State.ON_FOOT
+	var landed: bool = p != null and p.state == Player.State.LANDED
+	var warping: bool = p != null and p.state == Player.State.WARPING
+	var surface_outside: bool = on_foot and p.onfoot != null and is_instance_valid(p.onfoot) and p.onfoot.is_surface_outside()
+	var planet: Planet = null
+	if landed or surface_outside:
+		planet = _audio_planet(p)
+	var base := "space"
+	if menu_open:
+		base = "menu"
+	elif landed or surface_outside:
+		base = "planet"
+	var loops: Dictionary = {}
+	if menu_open:
+		loops["amb_station"] = 0.30
+	elif on_foot and not surface_outside:
+		loops["amb_station"] = 0.55
+	elif landed or surface_outside:
+		var wid := "clear"
+		if planet != null and planet.weather != null:
+			wid = planet.weather.current_id
+		if wid == "rain" or wid == "storm":
+			loops["amb_rain"] = 0.55
+		else:
+			loops["amb_planet_wind"] = 0.45
+	elif warping:
+		pass
+	else:
+		loops["amb_space"] = 0.40
+		if p != null and p.vessel != null and p.boarding != null and is_instance_valid(p.boarding) and p.boarding.is_docked(p.vessel):
+			loops["amb_station"] = 0.32
+	var danger := false
+	if not menu_open and not warping and not landed and not surface_outside and p != null and p.state == Player.State.PILOT:
+		danger = _player_in_danger(p)
+	return {"base": base, "loops": loops, "danger": danger, "menu_open": menu_open, "warping": warping}
+
+func _audio_planet(p: Player) -> Planet:
+	if p != null and p.has_method("landed_planet"):
+		var pv: Variant = p.call("landed_planet")
+		if pv is Planet and is_instance_valid(pv):
+			return pv as Planet
+	if Game.has_meta("planet"):
+		var mv: Variant = Game.get_meta("planet")
+		if mv is Planet and is_instance_valid(mv):
+			return mv as Planet
+	return null
+
+func _player_in_danger(p: Player) -> bool:
+	if p == null or p.vessel == null or not is_instance_valid(p.vessel) or p.vessel.design == null:
+		return false
+	var mine: Vessel = p.vessel
+	var pc: Vector2 = Targeting.center(mine)
+	var r2: float = AUDIO_COMBAT_RANGE * AUDIO_COMBAT_RANGE
+	# A fresh shield hit means combat is underway even if the attacker already broke off.
+	var cap: float = float(mine.stats.get("shield_cap", 0.0))
+	if cap > 0.0 and mine.shield > 0.0 and mine.shield < cap - 0.5:
+		return true
+	if not is_inside_tree():
+		return false
+	for n_v: Node in get_tree().get_nodes_in_group("vessels"):
+		if not (n_v is Vessel) or not is_instance_valid(n_v):
+			continue
+		var v: Vessel = n_v as Vessel
+		if v == mine or v.design == null or v.is_derelict or v.is_queued_for_deletion():
+			continue
+		if not C.hostile(mine.team, v.team):
+			continue
+		if Targeting.center(v).distance_squared_to(pc) <= r2:
+			return true
+	return false
+
+func _sync_audio_state() -> void:
+	if not is_inside_tree():
+		return
+	var plan: Dictionary = audio_plan()
+	var base := str(plan.get("base", "space"))
+	var menu_open := bool(plan.get("menu_open", false))
+	var warping := bool(plan.get("warping", false))
+	var danger := bool(plan.get("danger", false))
+	if danger:
+		_audio_combat_hold = AUDIO_COMBAT_HOLD
+	else:
+		_audio_combat_hold = maxf(0.0, _audio_combat_hold - AUDIO_TICK)
+
+	# --- music base + combat layer (crossfaded by Sfx) ---
+	var cur_base: String = Sfx.music_base()
+	if menu_open:
+		_audio_combat_on = false
+		if cur_base != "menu":
+			Sfx.music("menu")
+	elif warping:
+		# Warp: drop any combat layer and return to the calm base while the world is frozen.
+		if _audio_combat_on:
+			Sfx.music("")
+			Sfx.music(base)
+			_audio_combat_on = false
+		elif cur_base != base:
+			Sfx.music(base)
+	else:
+		if cur_base != base:
+			Sfx.music(base)
+		var want_combat: bool = _audio_combat_hold > 0.0
+		if want_combat and not _audio_combat_on:
+			Sfx.music("combat")
+			_audio_combat_on = true
+		elif not want_combat and _audio_combat_on:
+			# Sfx.music("space"/"planet") keeps the combat layer on; a quick "" + base clears it
+			# while leaving the base layer's target unchanged (combat fades out, base stays).
+			Sfx.music("")
+			Sfx.music(base)
+			_audio_combat_on = false
+
+	# --- ambience loops ---
+	var loops: Dictionary = plan.get("loops", {})
+	for lname: String in AMBIENCE_LOOPS:
+		var want_vol: float = float(loops.get(lname, 0.0))
+		if want_vol > 0.0:
+			Sfx.loop(lname, true, want_vol)
+			_audio_loops_on[lname] = true
+		elif bool(_audio_loops_on.get(lname, false)):
+			Sfx.loop(lname, false)
+			_audio_loops_on.erase(lname)
+
+func _stop_audio_loops() -> void:
+	for k_v: Variant in _audio_loops_on.keys():
+		Sfx.loop(str(k_v), false)
+	_audio_loops_on.clear()
 
 func _apply_menu_action(d: Dictionary) -> void:
 	var action := str(d.get("action", ""))

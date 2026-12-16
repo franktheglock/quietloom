@@ -71,6 +71,10 @@ static func starter_ship() -> ShipDesign:
 	var gun_uid := _put(d, "wpn_pulse", 5, 0, 0)
 	if gun_uid > 0:
 		d.parts[gun_uid]["key"] = "part_1"
+	# Sensor array in the nose tip: gives the starter a real 900 px targeting range instead of
+	# falling back to the 600 px minimum. Sits inside the existing bounds (the docking clamp
+	# below already reaches x=6), so the hull footprint and interior room layout do not change.
+	_put(d, "sensor", 6, 0)
 	return d
 
 # --- starter drone --------------------------------------------------------------------------
