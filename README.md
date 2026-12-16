@@ -103,6 +103,54 @@ live in `tests/reports/`:
 
 ---
 
+## Redesign WIP: onboarding, living ship interiors, crew and GUI
+
+The current build starts with a **guided, NPC-driven onboarding** instead of dropping you into a
+hostile fleet:
+
+- **Fresh start:** 150 cr, a small starter kit and a roomy 13×7 **Wren-class Pathfinder** with
+  11 interior rooms (corridor, cockpit/helm, quarters, medbays, cargo holds, reactor rooms,
+  airlock). Home space is calm: no ambient pirate/fleet waves until the combat chapters unlock
+  them in dangerous systems.
+- **Intro card + NPC comms:** *Mara Voss* (Guild dispatcher), *Orin Kade* (shipwright),
+  *Juno Pell* (quartermaster), *Tarn Ives* (prospector), *Sefa Orr* (gunnery), *Kael Ryn*
+  (salvage broker) and *Lio Marrow* (archivist) call you on comms, teach one thing at a time and
+  hand out the tutorial contracts. The intro can be skipped to free flight from the card.
+- **Always one objective + waypoint:** a compact objective card sits top-right; a single amber
+  waypoint marker/distance (or edge arrow) points at the next thing; contextual hints disappear
+  once done. The HUD only reveals widgets as chapters unlock them.
+- **Chapters:** Wake Up (dock, walk ship, station services) → Scrap & Craft (scan/board/loot a
+  derelict, return, land, mine, craft) → First Refit (builder) → First Blood (practice drone,
+  pirate scout, first crew hire) → Living Ship (waypoint autopilot, board & claim a raider) →
+  The Signal (first warp, scan) → Free Play.
+- **Crew with perks:** hire specialists at **Station Services → Crew Office**. They stand at
+  posts inside your ship (talk with `F`) and grant perks:
+  - **Pilot** — set a waypoint on the tactical map (`T`, then `B`); the ship flies itself there,
+    even while you walk around the ship.
+  - **Gunner** — auto-fires your bound weapons at hostile ships in range while you pilot.
+  - **Engineer** — repairs damaged hull parts over time.
+  - **Medic** — heals you on foot while aboard.
+  - **Scavenger** — +25% loot from crates and scrapped wrecks.
+  Press `C` for the crew panel; hired crew show floating name tags inside your ship.
+- **Interior detail & dynamic zoom:** walking inside a ship lets you zoom much closer (wheel up
+  to ~9×; standing still eases in, walking eases back out) with crisp nearest-filtered pixel art
+  for doors, bunks, medbeds, crates, reactors and crew. Use `V` to step out of your ship while
+  docked at a station (where `F` opens Station Services), or `F` in open space.
+- **Mouse-tracking turrets:** player-piloted weapons aim at the cursor by default; toggle in
+  **Settings → Gameplay → Turrets follow cursor**.
+- **H toggles the Controls sheet** (only unlocked controls shown) and `C` toggles the crew sheet.
+- **4K backdrops:** the three painted nebula skies are now 4096×4096 textures
+  (`tools/make_4k_textures.py`), lazy-loaded so startup stays fast. Pixel-art atlases, tiles and
+  icons stay at native pixel resolution and render nearest-neighbour so they stay crisp on a 4K
+  display; fullscreen uses your display's native resolution (3840×2160 on a 4K monitor).
+- **Adaptive performance:** a frame-time watchdog automatically sheds GI, glow, FX lights and
+  redraw rate if frames stay slow (Settings → Adaptive performance, on by default); HUD redraws
+  at 30 Hz. `tools/perf_probe.tscn` measures per-scene frame times.
+- **Save isolation:** automated/headless runs write to `user://saves_test/`, never your real
+  campaign saves. Creative/sandbox cheats are only enabled with the `--creative` CLI flag.
+
+See `FRIEND_GUI_BRIEF.md` for the GUI architecture, style palette and good places to help.
+
 ## Default controls
 
 Every action is rebindable in **Settings → Controls** (click a binding, press a key or mouse button;
@@ -122,13 +170,16 @@ physical key codes, so WASD stays in the same place on any keyboard layout.
 | Fire-group slots | `1 2 3 4 5 6 7 8 9 0 - =` | Fire any part bound to that slot in the Builder. |
 | Target next hostile | `Tab` | Cycles hostiles inside your sensor range (starter sensor: 900 px). |
 | Camera zoom | Mouse wheel | Nudge the follow camera in/out within its limits. |
-| Dock / leave cockpit | `F` | Dock to a nearby clamp target; tap to stand up inside your ship; hold to undock. |
+| Dock / interact | `F` | Dock to a nearby clamp target; docked at a station tap to open Station Services; docked at a wreck tap to board it; in open space tap to leave the cockpit. Hold `F` to undock. |
+| Walk ship while docked | `V` | Step out of the pilot seat into your own ship interior while clamped to a station. |
+| Controls sheet / Crew panel | `H` / `C` | `H` shows only the controls unlocked so far; `C` shows hired crew and perk status. |
 | Land / take off | `L` | Land when low and slow over clear ground; press again to lift off. |
 | Scan | `R` | Scan the highlighted target (ship scanner, 0.7 s channel). |
 | Galaxy map | `M` | Open the star map (pan, zoom, select, warp). |
 | Logbook | `J` | Discovery logbook, story signal trail, rename entries. |
 | Inventory | `I` | Resources, crafting, upgrades and blueprint unlocks. |
-| Tactical map | `T` | Paused system overview: select own ships/drones, issue orders, take control. |
+| Tactical map | `T` | Paused system overview: select own ships/drones, issue orders, take control. Press `B` at the cursor to set a navigation waypoint (a hired Pilot flies you there). |
+| Extra turret / cursor aim | `LMB` / `Q E` | Player weapons track the mouse cursor by default (`pilot_turrets_follow_mouse`). On foot inside a ship, the mouse wheel zooms in for details. |
 | Builder | `B` | Edit the current ship (free in Creative; paid from inventory in normal play). |
 | Pause menu | `Esc` | Resume, Builder, Controls, Settings, Main Menu, Quit. |
 

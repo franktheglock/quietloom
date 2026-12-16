@@ -14,7 +14,7 @@ const ROLES: Dictionary = {
 	"pilot": {
 		"id": "pilot", "title": "Pilot", "cost": 180, "color": Color(0.50, 0.73, 0.92, 1.0),
 		"names": ["Rook Callis", "Ivy Sarn", "Dax Mercer"],
-		"summary": "Autopilot: set a waypoint (T then G) and the ship flies itself there.",
+		"summary": "Autopilot: set a waypoint (T then B) and the ship flies itself there.",
 		"perk": "Auto-flight to any navigation waypoint",
 	},
 	"gunner": {
@@ -350,7 +350,7 @@ func talk_to(role_id: String) -> String:
 	match role_id:
 		"pilot":
 			if not has_custom_destination():
-				msg = "%s (%s): Set a waypoint on the tactical map (T, then G) and I'll fly us there." % [nm, role_title(role_id)]
+				msg = "%s (%s): Set a waypoint on the tactical map (T, then B) and I'll fly us there." % [nm, role_title(role_id)]
 			elif autopilot_active():
 				_autopilot_off = true
 				msg = "%s: Autopilot paused — taking the stick." % nm
@@ -359,7 +359,7 @@ func talk_to(role_id: String) -> String:
 					_autopilot_off = false
 					msg = "%s: Course set for %s — autopilot engaged." % [nm, _dest_label if _dest_label != "" else "the waypoint"]
 				else:
-					msg = "%s: No waypoint set. Tactical map (T), then G." % nm
+					msg = "%s: No waypoint set. Tactical map (T), then B." % nm
 		"gunner":
 			_gunner_enabled = not _gunner_enabled
 			if not _gunner_enabled:

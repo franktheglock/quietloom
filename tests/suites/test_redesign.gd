@@ -84,6 +84,27 @@ func _test_fresh_start(t: TestCtx) -> void:
 	t.ok(not _player.vessel.stats.is_empty(), "starter ship stats computed")
 	# Fresh campaign shows the skippable intro, not free flight.
 	t.ok(_tut.needs_intro(), "new game shows the onboarding intro card")
+	var guide := _main.get("guide_ui") as GuideUI
+	t.ok(guide != null, "GuideUI overlay exists")
+	if guide != null:
+		guide._layout_intro()
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = guide._begin_rect.get_center()
+		guide._input(click)
+		await t.step(2)
+		t.ok(_tut.is_started() and not _tut.needs_intro(), "clicking BEGIN on the intro card starts the tutorial")
+		t.ok(_comms.has_call(), "Mara's first call opens after BEGIN")
+		var idx0 := int(_comms.current_call().get("line_index", 0))
+		var adv := InputEventKey.new()
+		adv.keycode = KEY_F
+		adv.physical_keycode = KEY_F
+		adv.pressed = true
+		guide._input(adv)
+		await t.step(1)
+		t.ok(int(_comms.current_call().get("line_index", 0)) > idx0 or not _comms.has_call(), "F advances the comms card")
+		_comms.clear_all()
 	t.eq(_tut.feature_unlocked("builder"), false, "builder is locked during the intro")
 	t.eq(_tut.feature_unlocked("galaxy_map"), false, "galaxy map is locked during the intro")
 	var hud := Game.hud as Hud
@@ -160,13 +181,10 @@ func _advance(t: TestCtx, expect_next: String, msg: String) -> void:
 	t.eq(str(_tut.current_step().get("id", "")), expect_next, msg)
 
 func _test_tutorial_chapters(t: TestCtx) -> void:
-	# Intro -> BEGIN
-	_tut.start_tutorial(false)
-	await t.step(2)
-	t.ok(_tut.is_started() and not _tut.needs_intro(), "starting the tutorial dismisses the intro")
+	# The intro was started by the BEGIN click in _test_fresh_start.
+	t.ok(_tut.is_started() and not _tut.needs_intro(), "tutorial was started from the intro card")
 	t.eq(str(_tut.current_step().get("id", "")), "dock", "first objective is docking at Meridian Station")
 	t.eq(str(_tut.objective_title()), "Dock at Meridian Station", "objective title is visible for the HUD card")
-	t.ok(_comms.has_call(), "Mara Voss calls on comms when the tutorial starts")
 	_comms.clear_all()
 	# Waypoint points at the station.
 	var wp := _waypoints.resolve(_player)

@@ -1975,7 +1975,16 @@ func _try_land_on(world: Node) -> bool:
 		return false
 	var chk_v: Variant = p.call("landing_check", vessel.global_position, _landing_footprint(vessel))
 	var chk: Dictionary = chk_v if chk_v is Dictionary else {}
-	if not bool(chk.get("ok", false)):
+	var chk_ok := bool(chk.get("ok", false))
+	if not chk_ok:
+		# A station-style landing pad smooths the ground for you: any ship whose centre is over
+		# an enabled base landing pad can touch down there even on rough terrain.
+		var bm_pad := _bases()
+		if bm_pad != null and bm_pad.has_method("_base_pad_at"):
+			var pb_v: Variant = bm_pad.call("_base_pad_at", p, vessel_center())
+			if pb_v is PlayerBase:
+				chk_ok = true
+	if not chk_ok:
 		Ev.toast(_landing_reason_text(str(chk.get("reason", ""))), "warn")
 		return false
 	_complete_landing(world, atmo, p)

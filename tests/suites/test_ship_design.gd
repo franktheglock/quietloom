@@ -612,7 +612,7 @@ func _test_examples(t: TestCtx) -> void:
 				holes += 1
 	t.gt(float(holes), 0.0, "wreck has holes in its bounding box")
 	var allfx := ExampleDesigns.all()
-	t.eq(allfx.size(), 7, "ExampleDesigns.all has 7 designs")
+	t.eq(allfx.size(), 8, "ExampleDesigns.all has 8 designs (including the roomy Pathfinder)")
 
 func _test_clone_extract(t: TestCtx) -> void:
 	var d := _blank()

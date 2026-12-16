@@ -23,6 +23,14 @@ const PROP_FALLBACK: Dictionary = {
 	"prop_turret": Color(0.85, 0.3, 0.25),
 }
 const DOOR_LOCKED_FALLBACK := Color(0.85, 0.3, 0.22)
+## Human-readable room labels painted at each seen room's centre (helps read the cut-away at zoom).
+const ROOM_LABELS: Dictionary = {
+	"corridor": "CORRIDOR", "cockpit": "COCKPIT", "engine": "ENGINE", "reactor": "REACTOR",
+	"cargo": "CARGO", "quarters": "QUARTERS", "medbay": "MEDBAY", "hangar": "HANGAR",
+	"airlock": "AIRLOCK", "lab": "LAB", "factory": "FACTORY", "dronebay": "DRONE BAY",
+	"brig": "BRIG", "market": "MARKET", "bar": "BAR", "missions": "MISSIONS",
+	"shipyard": "SHIPYARD", "crew_office": "CREW", "station_core": "CORE",
+}
 
 class Chunk extends Node2D:
 	var view: InteriorView = null
@@ -354,3 +362,30 @@ func draw_chunk(ch: Chunk) -> void:
 				if pk != "":
 					key = pk
 			_draw_one(ch, dst, tile, key, tint)
+
+	# Room name tags at each seen room centre (drawn only by the chunk that owns the centre tile).
+	var rfont: Font = ThemeDB.fallback_font
+	if rfont != null:
+		var fsize := 7
+		for rid_v: Variant in rooms_dict:
+			var room: Dictionary = rooms_dict[rid_v]
+			if not bool(room.get("seen", false)):
+				continue
+			var c_v: Variant = room.get("center", null)
+			if not (c_v is Vector2):
+				continue
+			var center: Vector2 = c_v
+			var ccx := floori((floorf(center.x / cs) - float(inter.origin.x)) / float(CHUNK_TILES))
+			var ccy := floori((floorf(center.y / cs) - float(inter.origin.y)) / float(CHUNK_TILES))
+			if ccx != ch.cx or ccy != ch.cy:
+				continue
+			var rtype := str(room.get("type", ""))
+			var label := str(ROOM_LABELS.get(rtype, rtype.capitalize()))
+			if label == "":
+				continue
+			var w: float = rfont.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
+			var llocal: Vector2 = center - Vector2(float(ch.tx0) * cs, float(ch.ty0) * cs)
+			var is_vis := bool(visible_rooms.get(int(rid_v), false))
+			var alpha := 0.72 if is_vis else 0.34
+			ch.draw_rect(Rect2(llocal.x - w * 0.5 - 1.5, llocal.y - fsize * 0.5 - 1.0, w + 3.0, float(fsize) + 2.0), Color(0.055, 0.046, 0.036, 0.55 * alpha))
+			ch.draw_string(rfont, Vector2(llocal.x - w * 0.5, llocal.y + float(fsize) * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color(0.949, 0.918, 0.847, alpha))

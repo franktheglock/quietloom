@@ -257,7 +257,7 @@ func _input(event: InputEvent) -> void:
 			accept_event()
 			cycle_selection(-1 if k.shift_pressed else 1)
 			return
-		if kc == KEY_G or pc == KEY_G:
+		if kc == KEY_B or pc == KEY_B:
 			accept_event()
 			set_waypoint_at_cursor()
 			return
@@ -1523,7 +1523,7 @@ func _draw_vessel_tooltip(sz: Vector2, font: Font, v: Vessel) -> void:
 		var order := fleet.order_of(v)
 		var ot := "Piloted by you" if _active_owned(v) else _order_text_for(order)
 		lines.append({"t": "Order: " + ot, "s": 13, "c": UiTheme.AMBER})
-		lines.append({"t": "Click: select  ·  RMB: order  ·  G: set waypoint", "s": 12, "c": UiTheme.TEXT_FAINT})
+		lines.append({"t": "Click: select  ·  RMB: order  ·  B: set waypoint", "s": 12, "c": UiTheme.TEXT_FAINT})
 	elif not v.is_derelict and C.hostile(C.TEAM_PLAYER, v.team):
 		lines.append({"t": "Hostile — select a unit, RMB to attack", "s": 12, "c": Color(1.0, 0.56, 0.50, 0.9)})
 	elif v.is_derelict:

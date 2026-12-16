@@ -33,7 +33,7 @@ Godot 4.8 portable wrapper: `tools\godot.cmd`. After adding new `class_name` scr
   objective card (top-right), waypoint marker/edge arrow, one-line contextual hint, NPC comms
   card, BEGIN/SKIP intro card, `H` controls overlay, `C` crew panel.
 - **Waypoints**: `WaypointSystem` (`src/onboarding/waypoint_system.gd`). Custom waypoint is set
-  with `G` on the tactical map (`src/ui/tactical_map.gd`).
+  with `B` on the tactical map (`src/ui/tactical_map.gd`).
 - **NPCs/comms**: `CommsDirector` (`src/onboarding/comms_director.gd`) + `data/onboarding_npcs.json`
   (Mara Voss, Orin Kade, Juno Pell, Tarn Ives, Sefa Orr, Kael Ryn, Lio Marrow).
 - **Tutorial**: `TutorialGuide` (`src/onboarding/tutorial_guide.gd`), 25 steps across 7 chapters,

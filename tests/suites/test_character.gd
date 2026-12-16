@@ -928,7 +928,7 @@ func _test_setup_and_api(t: TestCtx) -> void:
 	t.eq(c.position, c.interior_pos, "position equals interior_pos")
 	t.eq(c.world_pos(), v.to_global(c.interior_pos), "world_pos is vessel-local to global")
 	t.eq(c.z_index, 1, "z_index above interior")
-	t.eq(c.texture_filter, CanvasItem.TEXTURE_FILTER_LINEAR, "linear texture filter")
+	t.eq(c.texture_filter, CanvasItem.TEXTURE_FILTER_NEAREST, "nearest texture filter keeps pixel-art characters crisp at interior zoom")
 	t.eq(c.eye_local(), c.interior_pos + Vector2.RIGHT * 3.0, "eye_local at facing 0")
 	c.face_local(PI * 0.5)
 	t.approx(c.facing, PI * 0.5, 0.0001, "face_local updates facing")
