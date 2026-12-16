@@ -39,6 +39,7 @@ func _exit_tree() -> void:
 		Game.hud = null
 		Game.ui = null
 		Game.fx = null
+		Game.director = null
 
 func _build() -> void:
 	# --- world viewport and root-viewport display (structure kept from the bootstrap) ---
@@ -82,6 +83,16 @@ func _build() -> void:
 	arena.variant = arena_variant
 	world_viewport.add_child(arena)
 	Game.world = arena
+
+	# Encounter director: procedural pirate waves and neutral traders around the player. Ambient
+	# spawning is off for the empty sandbox and in headless runs (tests drive it explicitly).
+	var director := AIDirector.new()
+	director.name = "AIDirector"
+	var ambient := arena_variant != "empty" and DisplayServer.get_name() != "headless"
+	director.auto_waves = ambient
+	director.ambient_traders = ambient
+	arena.add_child(director)
+	Game.director = director
 
 	var cam := CameraRig.new()
 	cam.name = "CameraRig"

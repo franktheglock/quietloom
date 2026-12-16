@@ -18,6 +18,7 @@ var fx: Node = null                      # effects layer (src/fx/fx.gd), created
 var projectiles: Node = null             # Projectiles node owned by the combat manager
 var combat: Node = null                  # CombatManager (weapons, projectiles, salvage)
 var crew: Node = null                    # CrewSpawner (crew, turrets, interior crew brains)
+var director: Node = null                # AIDirector (encounter waves, traders)
 
 var action_paused: bool = false          # tactical map / pause-and-aim: world frozen, UI live
 
