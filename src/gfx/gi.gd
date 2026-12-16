@@ -1,0 +1,689 @@
+class_name GI
+extends Node
+## 2D global illumination with radiance cascades for QUIETLOOM.
+##
+## Adds bounced light (colour bleed, soft fill from bright emitters) on top of the world's
+## direct lighting. The world SubViewport stays the direct-lit source of truth; this module
+## never writes into it. Instead it renders, every frame and in this order:
+##   1. a quarter-resolution occluder map (white = blocks light) and emitter map built from
+##      the per-frame submissions,
+##   2. a jump-flooding distance field of the occluder map,
+##   3. K radiance-cascade levels coarse -> fine: each probe traces its interval with sphere
+##      tracing against the distance field, samples the lit world texture / emitter map at
+##      the first hit or interval end, and, if unblocked, adds the two child angular bins of
+##      the already-rendered coarser level,
+##   4. a scalar irradiance map (angular average of the finest cascade),
+##   5. a multiply-blend overlay above the world display in the root viewport.
+## All helper viewports live under world_viewport's parent so that they render AFTER the
+## world viewport and BEFORE the root viewport in the same frame (Godot draws siblings in
+## tree order and parents after children). This keeps the GI same-frame: no lag, no ghosting,
+## no feedback loop. When disabled every helper viewport is UPDATE_DISABLED and the overlay
+## is hidden: zero cost.
+
+const SHADER_DIR := "res://src/gfx/shaders/"
+
+const QUALITY_OFF := 0
+const QUALITY_LOW := 1
+const QUALITY_HIGH := 2
+
+## base: level-0 probe spacing in view pixels; levels: number of cascades;
+## r0: length of the level-0 ray interval in view pixels (doubles each level);
+## df_scale: distance-field resolution relative to the world viewport.
+const QUALITY_CFG := {
+	QUALITY_LOW: {"base": 8.0, "levels": 4, "r0": 32.0, "df_scale": 0.125, "hit_frac": 1.1, "min_frac": 0.4},
+	QUALITY_HIGH: {"base": 4.0, "levels": 6, "r0": 16.0, "df_scale": 0.25, "hit_frac": 0.9, "min_frac": 0.35},
+}
+const N0 := 8                 # angular bins at level 0 (doubles every level)
+const OCCL_SCALE := 0.25      # occluder / emitter map resolution relative to the world viewport
+const OCCL_GROW_VIEW_PX := 2.0  # grow occluders by half an occluder-map texel so thin walls survive
+
+## Master switch. false = fully off, zero per-frame cost (all passes disabled, overlay hidden).
+var enabled: bool = true:
+	set(v):
+		if enabled == v:
+			return
+		enabled = v
+		_on_props_changed()
+## 0 = off, 1 = low, 2 = high.
+var quality: int = QUALITY_HIGH:
+	set(v):
+		var q: int = clampi(v, QUALITY_OFF, QUALITY_HIGH)
+		if quality == q:
+			return
+		quality = q
+		_on_props_changed()
+
+## Bounce strength: overlay brightens by (1 + strength * irradiance).
+var strength: float = 0.38
+## Upper clamp of the multiply factor (limits glow blowouts around very bright emitters).
+var max_boost: float = 1.9
+## View-pixel scale attenuating radiance sampled at the open end of unblocked rays (0 = off).
+var falloff_scale: float = 500.0
+## When true, setup() and the "settings_changed" event sync enabled/quality from the Settings autoload.
+var follow_settings: bool = true
+
+var _world_vp: SubViewport = null
+var _camera: Camera2D = null
+var _host: Node = null
+var _pass_root: Node = null
+var _overlay: ColorRect = null
+var _overlay_mat: ShaderMaterial = null
+var _overlay_layer: CanvasLayer = null
+var _overlay_layer_owned: bool = false
+
+var _built: bool = false
+var _built_quality: int = -1
+var _built_size: Vector2i = Vector2i.ZERO
+var _active: bool = false
+var _pre_connected: bool = false
+var _settings_cb: Callable
+
+# --- per-frame submissions -------------------------------------------------------------
+var _rect_xf: Array[Transform2D] = []
+var _rect_rect: Array[Rect2] = []
+var _tex_xf: Array[Transform2D] = []
+var _tex_rect: Array[Rect2] = []
+var _tex_tex: Array[Texture2D] = []
+var _em_pos: PackedVector2Array = PackedVector2Array()
+var _em_radius: PackedFloat32Array = PackedFloat32Array()
+var _em_color: PackedColorArray = PackedColorArray()
+
+# --- built GPU-side objects ------------------------------------------------------------
+var _white_tex: Texture2D = null
+var _grad_tex: Texture2D = null
+var _occ_vp: SubViewport = null
+var _occ_proxy: OccluderProxy = null
+var _em_vp: SubViewport = null
+var _em_proxy: EmitterProxy = null
+var _jfa_vps: Array[SubViewport] = []
+var _level_vps: Array[SubViewport] = []
+var _level_mats: Array[ShaderMaterial] = []
+var _irr_vp: SubViewport = null
+var _irr_mat: ShaderMaterial = null
+var _occ_size: Vector2i = Vector2i.ZERO
+var _df_size: Vector2i = Vector2i.ZERO
+var _grid0: Vector2i = Vector2i.ZERO
+var _base: float = 4.0
+var _levels: int = 6
+var _em_update_on: bool = false
+var _cur_zoom: Vector2 = Vector2.ONE
+
+
+# =========================================================================================
+# Public API
+# =========================================================================================
+
+## Binds the module to the world viewport and its camera. GI must already be a child of
+## world_viewport (or about to be added to the tree).
+func setup(world_viewport: SubViewport, camera: Camera2D) -> void:
+	if world_viewport != _world_vp or camera != _camera:
+		_teardown()
+		_world_vp = world_viewport
+		_camera = camera
+	if is_inside_tree():
+		_sync_settings()
+		_on_props_changed()
+
+
+## World transform + local rect that blocks light. Valid for this frame only.
+func add_occluder_rect(xf: Transform2D, rect: Rect2) -> void:
+	if not _wants_active() or rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	_rect_xf.append(xf)
+	_rect_rect.append(rect)
+
+
+## World transform + local rect of a texture whose red channel > 0.5 blocks light.
+## Valid for this frame only.
+func add_occluder_tex(xf: Transform2D, rect: Rect2, tex: Texture2D) -> void:
+	if not _wants_active() or tex == null or rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	_tex_xf.append(xf)
+	_tex_rect.append(rect)
+	_tex_tex.append(tex)
+
+
+## Explicit glow source: adds a soft disc of `color` (HDR values allowed) of the given radius
+## (world px) to the radiance field rays can reach. Valid for this frame only.
+func add_emitter(pos: Vector2, radius: float, color: Color) -> void:
+	if not _wants_active() or radius <= 0.0:
+		return
+	_em_pos.append(pos)
+	_em_radius.append(radius)
+	_em_color.append(color)
+
+
+## Clears the per-frame occluder and emitter submissions. Call once per frame before submitting.
+func clear_frame() -> void:
+	_rect_xf.clear()
+	_rect_rect.clear()
+	_tex_xf.clear()
+	_tex_rect.clear()
+	_tex_tex.clear()
+	_em_pos.clear()
+	_em_radius.clear()
+	_em_color.clear()
+
+
+## Reads the Settings autoload ("gi" toggle, gfx_preset) into enabled/quality.
+func sync_settings() -> void:
+	_sync_settings()
+
+
+# --- introspection helpers (tests, tooling, bench) -------------------------------------
+
+func is_active() -> bool:
+	return _active
+
+func is_built() -> bool:
+	return _built
+
+func get_built_quality() -> int:
+	return _built_quality
+
+func get_occluder_count() -> int:
+	return _rect_rect.size() + _tex_rect.size()
+
+func get_emitter_count() -> int:
+	return _em_pos.size()
+
+func get_level_count() -> int:
+	return _levels if _built else 0
+
+func get_pass_count() -> int:
+	if not _built:
+		return 0
+	return 2 + _jfa_vps.size() + _level_vps.size() + 1
+
+func get_irradiance_size() -> Vector2i:
+	return _grid0 if _built else Vector2i.ZERO
+
+func get_overlay() -> ColorRect:
+	return _overlay
+
+
+# =========================================================================================
+# Node lifecycle
+# =========================================================================================
+
+func _ready() -> void:
+	_settings_cb = Callable(self, "_sync_settings")
+	if has_node("/root/Ev"):
+		Ev.on("settings_changed", _settings_cb)
+	_sync_settings()
+	_on_props_changed()
+
+
+func _exit_tree() -> void:
+	if _settings_cb.is_valid() and has_node("/root/Ev"):
+		Ev.off("settings_changed", _settings_cb)
+	_teardown()
+	_set_active(false)
+
+
+func _process(_delta: float) -> void:
+	if _world_vp == null or not is_instance_valid(_world_vp):
+		return
+	if _camera == null or not is_instance_valid(_camera):
+		return
+	if not is_inside_tree() or not _world_vp.is_inside_tree():
+		return
+	if not _built:
+		if enabled and quality > QUALITY_OFF:
+			_on_props_changed()
+		return
+	if _built_size != _world_vp.size or _host != _world_vp.get_parent():
+		_on_props_changed()
+		if not _built:
+			return
+	if _active:
+		# Redraw requests are flushed before rendering; the proxies' _draw() reads the
+		# submissions during draw, after every node's _process has run.
+		_occ_proxy.queue_redraw()
+		_em_proxy.queue_redraw()
+
+
+# =========================================================================================
+# State handling
+# =========================================================================================
+
+func _wants_active() -> bool:
+	return enabled and quality > QUALITY_OFF
+
+
+func _sync_settings() -> void:
+	if not follow_settings or not is_inside_tree():
+		return
+	var settings: Node = get_node_or_null("/root/Settings")
+	if settings == null:
+		return
+	enabled = bool(settings.get_value("gi"))
+	var preset: String = str(settings.get_value("gfx_preset"))
+	match preset:
+		"Ultra":
+			quality = QUALITY_HIGH
+		"Low", "Medium", "High":
+			quality = QUALITY_LOW
+		_:
+			pass
+
+
+func _on_props_changed() -> void:
+	if not is_inside_tree() or _world_vp == null or not is_instance_valid(_world_vp) \
+			or not _world_vp.is_inside_tree() or _camera == null or not is_instance_valid(_camera):
+		_set_active(false)
+		return
+	var host: Node = _world_vp.get_parent()
+	if host == null:
+		_set_active(false)
+		return
+	var size: Vector2i = _world_vp.size
+	if size.x < 8 or size.y < 8:
+		_set_active(false)
+		return
+	if _wants_active():
+		if not _built or _built_quality != quality or _built_size != size or _host != host:
+			_teardown()
+			_build(host, quality, size)
+		_set_active(true)
+	else:
+		_set_active(false)
+		if _built and (_built_size != size or _host != host):
+			_teardown()
+
+
+func _set_active(on: bool) -> void:
+	_active = on and _built
+	if _built:
+		var mode: int = SubViewport.UPDATE_ALWAYS if _active else SubViewport.UPDATE_DISABLED
+		_set_all_vp_modes(mode)
+		_em_update_on = _active
+		if _overlay != null and is_instance_valid(_overlay):
+			_overlay.visible = _active
+	if _active:
+		if not _pre_connected:
+			RenderingServer.frame_pre_draw.connect(_on_frame_pre_draw)
+			_pre_connected = true
+	elif _pre_connected:
+		RenderingServer.frame_pre_draw.disconnect(_on_frame_pre_draw)
+		_pre_connected = false
+
+
+func _set_all_vp_modes(mode: int) -> void:
+	if _occ_vp != null and is_instance_valid(_occ_vp):
+		_occ_vp.render_target_update_mode = mode
+	if _em_vp != null and is_instance_valid(_em_vp):
+		_em_vp.render_target_update_mode = mode
+	for vp: SubViewport in _jfa_vps:
+		if is_instance_valid(vp):
+			vp.render_target_update_mode = mode
+	for vp: SubViewport in _level_vps:
+		if is_instance_valid(vp):
+			vp.render_target_update_mode = mode
+	if _irr_vp != null and is_instance_valid(_irr_vp):
+		_irr_vp.render_target_update_mode = mode
+
+
+## Called by RenderingServer right before the frame is rendered: after all _process calls
+## (so the camera has its final transform and all submissions are in) and before any
+## viewport is drawn. Camera-derived transforms and uniforms are written here.
+func _on_frame_pre_draw() -> void:
+	if not _built or not _active:
+		return
+	if _camera == null or not is_instance_valid(_camera) or _world_vp == null or not is_instance_valid(_world_vp):
+		return
+	var size: Vector2i = _world_vp.size
+	if size != _built_size or size.x <= 0 or size.y <= 0:
+		return
+	var w: float = float(size.x)
+	var h: float = float(size.y)
+	var view_size := Vector2(w, h)
+	# The world viewport's own canvas transform is the exact world -> view transform the
+	# world is being rendered with this frame (it already includes camera smoothing,
+	# limits, offset, physics interpolation and zoom). Map it to occluder-map pixels.
+	var world_ct: Transform2D = _world_vp.canvas_transform
+	var zoom: Vector2 = world_ct.get_scale()
+	_cur_zoom = Vector2(maxf(absf(zoom.x), 0.0001), maxf(absf(zoom.y), 0.0001))
+	var qx: float = float(_occ_size.x) / w
+	var qy: float = float(_occ_size.y) / h
+	var ct: Transform2D = Transform2D(0.0, Vector2(qx, qy), 0.0, Vector2.ZERO) * world_ct
+	_occ_vp.canvas_transform = ct
+	_em_vp.canvas_transform = ct
+
+	var has_em: bool = _em_pos.size() > 0
+	var em_val: float = 1.0 if has_em else 0.0
+	for k: int in _levels:
+		var mat: ShaderMaterial = _level_mats[k]
+		mat.set_shader_parameter("view_size", view_size)
+		mat.set_shader_parameter("em_has", em_val)
+		mat.set_shader_parameter("end_falloff", falloff_scale)
+	if _overlay_mat != null:
+		_overlay_mat.set_shader_parameter("strength", strength)
+		_overlay_mat.set_shader_parameter("max_boost", max_boost)
+
+	var want_em_update: bool = has_em
+	if want_em_update != _em_update_on:
+		_em_update_on = want_em_update
+		_em_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if want_em_update else SubViewport.UPDATE_DISABLED
+
+
+# =========================================================================================
+# Build / teardown
+# =========================================================================================
+
+func _teardown() -> void:
+	if _pre_connected:
+		RenderingServer.frame_pre_draw.disconnect(_on_frame_pre_draw)
+		_pre_connected = false
+	# Stop all work before detaching: the nodes are freed at the end of the frame, and must
+	# not render (or throw errors during a tree teardown) in the meantime.
+	_set_all_vp_modes(SubViewport.UPDATE_DISABLED)
+	if _overlay != null and is_instance_valid(_overlay):
+		_overlay.visible = false
+		_overlay.queue_free()
+	_overlay = null
+	_overlay_mat = null
+	if _overlay_layer_owned and _overlay_layer != null and is_instance_valid(_overlay_layer):
+		_overlay_layer.queue_free()
+	_overlay_layer = null
+	_overlay_layer_owned = false
+	if _pass_root != null and is_instance_valid(_pass_root):
+		_pass_root.queue_free()
+	_pass_root = null
+	_occ_proxy = null
+	_em_proxy = null
+	_occ_vp = null
+	_em_vp = null
+	_irr_vp = null
+	_irr_mat = null
+	_jfa_vps.clear()
+	_level_vps.clear()
+	_level_mats.clear()
+	_built = false
+	_built_quality = -1
+	_built_size = Vector2i.ZERO
+	_host = null
+	_active = false
+	_em_update_on = false
+
+
+func _build(host: Node, q: int, size: Vector2i) -> void:
+	var cfg: Dictionary = QUALITY_CFG[q]
+	_base = float(cfg["base"])
+	_levels = int(cfg["levels"])
+	var r0: float = float(cfg["r0"])
+	var df_scale: float = float(cfg["df_scale"])
+	var hit_frac: float = float(cfg["hit_frac"])
+	var min_frac: float = float(cfg["min_frac"])
+	var w: float = float(size.x)
+	var h: float = float(size.y)
+	_host = host
+	_built_quality = q
+	_built_size = size
+	_white_tex = _make_white_tex()
+	_grad_tex = _make_grad_tex()
+	_pass_root = Node.new()
+	_pass_root.name = "GI_Passes"
+	host.add_child(_pass_root)
+
+	# --- occluder map + emitter map (quarter resolution, same view as the camera) ---
+	_occ_size = Vector2i(maxi(1, roundi(w * OCCL_SCALE)), maxi(1, roundi(h * OCCL_SCALE)))
+
+	_occ_vp = _make_vp("GIOccluders", _occ_size)
+	_occ_proxy = OccluderProxy.new()
+	_occ_proxy.name = "Proxy"
+	_occ_proxy.gi = self
+	var occ_mat := ShaderMaterial.new()
+	occ_mat.shader = load(SHADER_DIR + "occluder_proxy.gdshader") as Shader
+	_occ_proxy.material = occ_mat
+	_occ_vp.add_child(_occ_proxy)
+
+	_em_vp = _make_vp("GIEmitters", _occ_size)
+	_em_proxy = EmitterProxy.new()
+	_em_proxy.name = "Proxy"
+	_em_proxy.gi = self
+	var em_mat := CanvasItemMaterial.new()
+	em_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	em_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	_em_proxy.material = em_mat
+	_em_vp.add_child(_em_proxy)
+
+	# --- jump-flooding distance field ---
+	_df_size = Vector2i(maxi(1, roundi(w * df_scale)), maxi(1, roundi(h * df_scale)))
+	var df_texel := Vector2(w / float(_df_size.x), h / float(_df_size.y))
+	var max_dim: int = maxi(_df_size.x, _df_size.y)
+	var jump: int = 1
+	while jump * 2 < max_dim:
+		jump = jump << 1
+	var steps: Array[int] = []
+	var j: int = jump
+	while j >= 1:
+		steps.append(j)
+		j = j >> 1
+
+	var init_vp: SubViewport = _make_vp("GIJfaInit", _df_size)
+	var init_mat := ShaderMaterial.new()
+	init_mat.shader = load(SHADER_DIR + "jfa_init.gdshader") as Shader
+	init_mat.set_shader_parameter("occl_tex", _occ_vp.get_texture())
+	init_mat.set_shader_parameter("df_size", Vector2(_df_size))
+	init_mat.set_shader_parameter("threshold", 0.35 if _df_size == _occ_size else 0.2)
+	_attach_rect(init_vp, init_mat)
+	_jfa_vps.append(init_vp)
+	var prev_vp: SubViewport = init_vp
+	for si: int in steps.size():
+		var is_last: bool = si == steps.size() - 1
+		var vp: SubViewport = _make_vp("GIJfa%d" % si, _df_size)
+		var mat := ShaderMaterial.new()
+		mat.shader = load(SHADER_DIR + "jfa_step.gdshader") as Shader
+		mat.set_shader_parameter("prev_tex", prev_vp.get_texture())
+		mat.set_shader_parameter("df_size", Vector2(_df_size))
+		mat.set_shader_parameter("jump", steps[si])
+		mat.set_shader_parameter("final_pass", 1.0 if is_last else 0.0)
+		mat.set_shader_parameter("df_texel", df_texel)
+		_attach_rect(vp, mat)
+		_jfa_vps.append(vp)
+		prev_vp = vp
+	var df_tex: Texture2D = prev_vp.get_texture()
+
+	# --- cascade levels: viewport order coarse -> fine ---
+	var scene_tex: Texture2D = _world_vp.get_texture()
+	var em_tex: Texture2D = _em_vp.get_texture()
+	var k_grids: Array[Vector2i] = []
+	for k: int in _levels:
+		var s_k: float = _base * pow(2.0, float(k))
+		k_grids.append(Vector2i(maxi(1, int(ceil(w / s_k))), maxi(1, int(ceil(h / s_k)))))
+	_level_vps.resize(_levels)
+	_level_mats.resize(_levels)
+	var trace_shader: Shader = load(SHADER_DIR + "trace.gdshader") as Shader
+	var hit_eps: float = df_texel.x * hit_frac
+	var min_step: float = df_texel.x * min_frac
+	for k: int in range(_levels - 1, -1, -1):
+		var g: Vector2i = k_grids[k]
+		var n_k: int = N0 << k
+		var pass_size := Vector2i(g.x * n_k, g.y)
+		var vp: SubViewport = _make_vp("GITrace%d" % k, pass_size)
+		var mat := ShaderMaterial.new()
+		mat.shader = trace_shader
+		mat.set_shader_parameter("scene_tex", scene_tex)
+		mat.set_shader_parameter("em_tex", em_tex)
+		mat.set_shader_parameter("df_tex", df_tex)
+		mat.set_shader_parameter("pass_size", Vector2(pass_size))
+		mat.set_shader_parameter("texel", _base * pow(2.0, float(k)))
+		mat.set_shader_parameter("n_angles", n_k)
+		mat.set_shader_parameter("n_child", n_k * 2)
+		mat.set_shader_parameter("r_start", 0.0 if k == 0 else r0 * pow(2.0, float(k - 1)))
+		mat.set_shader_parameter("r_end", r0 * pow(2.0, float(k)))
+		mat.set_shader_parameter("has_child", 1.0 if k < _levels - 1 else 0.0)
+		mat.set_shader_parameter("em_has", 0.0)
+		mat.set_shader_parameter("view_size", Vector2(w, h))
+		mat.set_shader_parameter("hit_eps", hit_eps)
+		mat.set_shader_parameter("min_step", min_step)
+		mat.set_shader_parameter("end_falloff", falloff_scale)
+		if k < _levels - 1:
+			mat.set_shader_parameter("child_tex", _level_vps[k + 1].get_texture())
+			var cg: Vector2i = k_grids[k + 1]
+			mat.set_shader_parameter("child_size", Vector2(cg.x * (N0 << (k + 1)), cg.y))
+		else:
+			mat.set_shader_parameter("child_tex", _occ_vp.get_texture())
+			mat.set_shader_parameter("child_size", Vector2(1.0, 1.0))
+		_attach_rect(vp, mat)
+		_level_vps[k] = vp
+		_level_mats[k] = mat
+
+	# --- irradiance collapse ---
+	_grid0 = k_grids[0]
+	_irr_vp = _make_vp("GIIrradiance", _grid0)
+	_irr_mat = ShaderMaterial.new()
+	_irr_mat.shader = load(SHADER_DIR + "irradiance.gdshader") as Shader
+	_irr_mat.set_shader_parameter("m0_tex", _level_vps[0].get_texture())
+	_irr_mat.set_shader_parameter("m0_size", Vector2(_grid0.x * N0, _grid0.y))
+	_irr_mat.set_shader_parameter("irr_size", Vector2(_grid0))
+	_attach_rect(_irr_vp, _irr_mat)
+
+	# --- multiply overlay in the root viewport, right above the world texture ---
+	_build_overlay(host, w, h)
+
+	_built = true
+
+
+func _build_overlay(host: Node, w: float, h: float) -> void:
+	var world_rid: RID = _world_vp.get_texture().get_rid()
+	var layer: CanvasLayer = null
+	for c: Node in host.get_children():
+		if c is CanvasLayer:
+			for cc: Node in c.get_children():
+				if cc is TextureRect:
+					var tr := cc as TextureRect
+					if tr.texture != null and tr.texture.get_rid() == world_rid:
+						layer = c as CanvasLayer
+						break
+			if layer != null:
+				break
+	if layer == null:
+		layer = CanvasLayer.new()
+		layer.name = "GILayer"
+		layer.layer = -5
+		host.add_child(layer)
+		_overlay_layer_owned = true
+	_overlay_layer = layer
+	_overlay = ColorRect.new()
+	_overlay.name = "GIOverlay"
+	_overlay.color = Color.WHITE
+	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_overlay_mat = ShaderMaterial.new()
+	_overlay_mat.shader = load(SHADER_DIR + "composite.gdshader") as Shader
+	_overlay_mat.set_shader_parameter("irr_tex", _irr_vp.get_texture())
+	_overlay_mat.set_shader_parameter("occ_tex", _occ_vp.get_texture())
+	_overlay_mat.set_shader_parameter("view_size", Vector2(w, h))
+	_overlay_mat.set_shader_parameter("probe", Vector2(_base, _base))
+	_overlay_mat.set_shader_parameter("irr_size", Vector2(_grid0))
+	_overlay_mat.set_shader_parameter("strength", strength)
+	_overlay_mat.set_shader_parameter("max_boost", max_boost)
+	_overlay.material = _overlay_mat
+	layer.add_child(_overlay)
+	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+# =========================================================================================
+# Node / texture helpers
+# =========================================================================================
+
+func _make_vp(vp_name: String, size: Vector2i) -> SubViewport:
+	var vp := SubViewport.new()
+	vp.name = vp_name
+	vp.size = size
+	vp.disable_3d = true
+	vp.transparent_bg = false
+	vp.handle_input_locally = false
+	vp.use_hdr_2d = true
+	vp.msaa_2d = Viewport.MSAA_DISABLED
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.render_target_clear_mode = SubViewport.CLEAR_MODE_ALWAYS
+	vp.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	_pass_root.add_child(vp)
+	return vp
+
+
+func _attach_rect(vp: SubViewport, mat: ShaderMaterial) -> void:
+	var rect := ColorRect.new()
+	rect.name = "Pass"
+	rect.color = Color.WHITE
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.position = Vector2.ZERO
+	rect.size = Vector2(vp.size)
+	rect.material = mat
+	vp.add_child(rect)
+
+
+func _make_white_tex() -> Texture2D:
+	var img := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	img.fill(Color.WHITE)
+	return ImageTexture.create_from_image(img)
+
+
+func _make_grad_tex() -> Texture2D:
+	var n: int = 64
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	var c: float = float(n - 1) * 0.5
+	for y: int in n:
+		for x: int in n:
+			var d: float = Vector2(float(x) - c, float(y) - c).length() / c
+			var a: float = clampf(1.0 - d, 0.0, 1.0)
+			a = a * a * (3.0 - 2.0 * a)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	return ImageTexture.create_from_image(img)
+
+
+# =========================================================================================
+# Draw proxies (live inside the occluder / emitter SubViewports)
+# =========================================================================================
+
+class OccluderProxy:
+	extends Node2D
+	var gi: GI = null
+
+	func _draw() -> void:
+		if gi == null or gi._pass_root == null:
+			return
+		var white: Texture2D = gi._white_tex
+		if white == null:
+			return
+		var zoom: Vector2 = gi._cur_zoom
+		var grow := Vector2(
+			OCCL_GROW_VIEW_PX / maxf(absf(zoom.x), 0.0001),
+			OCCL_GROW_VIEW_PX / maxf(absf(zoom.y), 0.0001))
+		var rxf: Array[Transform2D] = gi._rect_xf
+		var rr: Array[Rect2] = gi._rect_rect
+		for i: int in rr.size():
+			var r: Rect2 = rr[i]
+			r.position -= grow
+			r.size += grow * 2.0
+			draw_set_transform_matrix(rxf[i])
+			draw_texture_rect(white, r, false, Color.WHITE)
+		var txf: Array[Transform2D] = gi._tex_xf
+		var tr: Array[Rect2] = gi._tex_rect
+		var tt: Array[Texture2D] = gi._tex_tex
+		for i: int in tr.size():
+			var r: Rect2 = tr[i]
+			r.position -= grow
+			r.size += grow * 2.0
+			draw_set_transform_matrix(txf[i])
+			draw_texture_rect(tt[i], r, false, Color.WHITE)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+class EmitterProxy:
+	extends Node2D
+	var gi: GI = null
+
+	func _draw() -> void:
+		if gi == null or gi._pass_root == null:
+			return
+		var grad: Texture2D = gi._grad_tex
+		if grad == null:
+			return
+		var n: int = gi._em_pos.size()
+		for i: int in n:
+			var r: float = gi._em_radius[i]
+			var p: Vector2 = gi._em_pos[i]
+			draw_texture_rect(grad, Rect2(p - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), false, gi._em_color[i])
