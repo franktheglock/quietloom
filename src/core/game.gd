@@ -14,6 +14,10 @@ var player: Node = null                  # Player state machine
 var system: Node = null                  # current star system (null in the arena)
 var hud: Node = null
 var ui: Node = null                      # screen manager (menus, builder, inventory, maps)
+var fx: Node = null                      # effects layer (src/fx/fx.gd), created by main inside the world viewport
+var projectiles: Node = null             # Projectiles node owned by the combat manager
+var combat: Node = null                  # CombatManager (weapons, projectiles, salvage)
+var crew: Node = null                    # CrewSpawner (crew, turrets, interior crew brains)
 
 var action_paused: bool = false          # tactical map / pause-and-aim: world frozen, UI live
 

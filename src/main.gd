@@ -38,6 +38,7 @@ func _exit_tree() -> void:
 		Game.player = null
 		Game.hud = null
 		Game.ui = null
+		Game.fx = null
 
 func _build() -> void:
 	# --- world viewport and root-viewport display (structure kept from the bootstrap) ---
@@ -88,6 +89,13 @@ func _build() -> void:
 	cam.make_current()
 	Game.camera = cam
 
+	# Effects layer: pooled particles, explosions, debris, flashes, shake and the glow environment.
+	# Lives directly in the world viewport (not under Arena, whose clear() removes everything).
+	var fx := Fx.new()
+	fx.name = "Fx"
+	world_viewport.add_child(fx)
+	Game.fx = fx
+
 	var player := Player.new()
 	player.name = "Player"
 	add_child(player)
@@ -120,7 +128,7 @@ func _parse_arena_arg() -> String:
 				return v
 	return DEFAULT_ARENA
 
-func _apply_settings() -> void:
+func _apply_settings(_data: Dictionary = {}) -> void:
 	_apply_resolution()
 
 func _apply_resolution() -> void:
