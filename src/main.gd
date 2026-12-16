@@ -25,6 +25,7 @@ const SCREENS: Dictionary = {
 	"services": "res://src/ui/services_screen.gd",
 	"decipher": "res://src/ui/decipher_screen.gd",
 	"epilogue": "res://src/ui/epilogue_screen.gd",
+	"base": "res://src/ui/base_panel.gd",
 }
 
 const DEFAULT_ARENA := "default"
@@ -59,6 +60,7 @@ var missions: MissionManager = null
 var language: LanguageManager = null
 var services: StationServices = null
 var fleet: Object = null                # optional FleetManager hook (duck-typed when present)
+var bases: BaseManager = null
 
 var _save_provider: Galaxy.SaveProvider = null
 var _start_system: int = Galaxy.HOME_ID
@@ -157,6 +159,13 @@ func _exit_tree() -> void:
 	if Game.has_meta("inventory"):
 		Game.remove_meta("inventory")
 	Game.set("inventory", null)
+	if bases != null:
+		var cur_b: Variant = Save.providers.get(BaseManager.SAVE_KEY, null)
+		if cur_b == bases:
+			Save.unregister(BaseManager.SAVE_KEY)
+		if Game.has_meta("bases"):
+			Game.remove_meta("bases")
+		bases = null
 	scanner = null
 	if is_inside_tree():
 		get_tree().paused = false
@@ -322,6 +331,11 @@ func _build() -> void:
 		var mgr_v: Variant = self.get(prop)
 		Game.set(prop, mgr_v)
 		Game.set_meta(prop, mgr_v)
+	# Planet bases: BaseManager save provider + runtime/views ("bases" meta; main.bases).
+	bases = BaseManager.new()
+	bases.name = "BaseManager"
+	add_child(bases)
+	Game.set_meta("bases", bases)
 
 	var hud := Hud.new()
 	hud.name = "Hud"

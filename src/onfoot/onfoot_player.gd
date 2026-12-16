@@ -51,6 +51,12 @@ var _mine_acc: float = 0.0
 var _mine_tile: Vector2i = Vector2i(-1, -1)
 var _surface_drops: Array[Dictionary] = []
 var _surface_next_shot: float = -999.0
+# --- base build mode state (on surface) ---
+var build_mode: bool = false
+var build_part_id: String = "outpost_core"
+var build_cursor_override_active: bool = false
+var build_cursor_override_world: Vector2 = Vector2.ZERO
+var _u_was_down: bool = false
 
 var aim_override_active: bool = false
 var aim_override_world: Vector2 = Vector2.ZERO
@@ -206,6 +212,9 @@ func reset_loadout() -> void:
 	surface_env_label = ""
 	mining_active = false
 	mining_progress = 0.0
+	build_mode = false
+	build_cursor_override_active = false
+	_u_was_down = false
 	_surface_drops.clear()
 	for k: String in hazard_meters.keys():
 		hazard_meters[k] = 100.0
@@ -380,6 +389,8 @@ func _end_surface_mode() -> void:
 	surface_active = false
 	surface_planet = null
 	surface_env_label = ""
+	build_mode = false
+	_u_was_down = false
 	_stop_mining()
 	var fx := _fx()
 	if fx != null:
@@ -399,6 +410,9 @@ func _clear_surface_state() -> void:
 	surface_breathable = false
 	surface_hazard_type = "none"
 	surface_hazard_intensity = 0.0
+	build_mode = false
+	build_cursor_override_active = false
+	_u_was_down = false
 	_stop_mining()
 	var fx := _fx()
 	if fx != null:
@@ -495,19 +509,245 @@ func _tick_surface(delta: float, planet: Planet) -> void:
 		_stop_mining()
 		prompt = ""
 		prompt_alt = ""
+		build_mode = false
 		return
 	_tick_surface_suit(delta, planet)
 	if not character.alive:
 		_stop_mining()
 		return
+	# B toggles base build mode on the planet surface.
+	if Input.is_action_just_pressed("builder") and character.can_act():
+		if build_mode:
+			exit_build_mode()
+		else:
+			enter_build_mode()
+	# U opens the base panel (palette in build mode, or near any base module).
+	var u_down := Input.is_physical_key_pressed(KEY_U)
+	if u_down and not _u_was_down:
+		_u_was_down = true
+		open_base_panel()
+	elif not u_down:
+		_u_was_down = false
 	_ensure_camera_target()
 	_update_surface_aim()
 	_handle_surface_movement(delta)
+	if build_mode:
+		prompt = ""
+		prompt_alt = ""
+		_handle_base_build(delta, planet)
+		return
 	_handle_surface_combat(delta)
 	_tick_surface_drops(delta)
 	var tgt := _aim_mine_target(planet)
 	_update_surface_interaction(planet, tgt)
 	_update_surface_mining(delta, planet, tgt)
+
+# =============================================================================================
+# Base building (on surface) + base panel hooks
+# =============================================================================================
+
+func _bases() -> BaseManager:
+	if Game.has_meta("bases"):
+		var mv: Variant = Game.get_meta("bases")
+		if mv is BaseManager and is_instance_valid(mv):
+			return mv as BaseManager
+	if Game.main != null and is_instance_valid(Game.main):
+		var bv: Variant = (Game.main as Object).get("bases")
+		if bv is BaseManager and is_instance_valid(bv):
+			return bv as BaseManager
+	return null
+
+func is_build_mode() -> bool:
+	return build_mode
+
+func enter_build_mode(part_id: String = "") -> bool:
+	if not is_surface_outside() or character == null or not character.alive:
+		return false
+	if part_id != "" and BaseBuild.has_part(part_id):
+		build_part_id = part_id
+	build_mode = true
+	build_cursor_override_active = false
+	prompt = ""
+	prompt_alt = ""
+	_stop_mining()
+	Sfx.play("click", 0.35)
+	return true
+
+func exit_build_mode() -> void:
+	if not build_mode:
+		return
+	build_mode = false
+	build_cursor_override_active = false
+	Sfx.play("cancel", 0.3)
+
+func toggle_build_mode() -> bool:
+	if build_mode:
+		exit_build_mode()
+		return false
+	return enter_build_mode()
+
+func set_build_part(part_id: String) -> bool:
+	if not BaseBuild.has_part(part_id):
+		return false
+	build_part_id = part_id
+	return true
+
+func cycle_build_part(step: int = 1) -> String:
+	var ids := BaseBuild.ids()
+	if ids.is_empty():
+		return build_part_id
+	var idx := ids.find(build_part_id)
+	if idx < 0:
+		idx = 0
+	idx = posmod(idx + step, ids.size())
+	build_part_id = ids[idx]
+	return build_part_id
+
+func set_build_cursor_override_world(p: Vector2) -> void:
+	build_cursor_override_active = true
+	build_cursor_override_world = p
+
+func clear_build_cursor_override() -> void:
+	build_cursor_override_active = false
+
+func build_cursor_world() -> Vector2:
+	if build_cursor_override_active:
+		return build_cursor_override_world
+	return Game.world_mouse()
+
+## Live build-mode ghost state for HUD and tests:
+## {active, part_id, part_name, origin, rect_world, ok, reason, cost_text, base_id, has_base}
+func build_state() -> Dictionary:
+	var out := {
+		"active": build_mode, "part_id": build_part_id, "part_name": BaseBuild.part_name(build_part_id),
+		"origin": Vector2i.ZERO, "rect_world": Rect2(), "ok": false, "reason": "",
+		"cost_text": BaseBuild.cost_text(BaseBuild.cost_of(build_part_id, Game.is_creative())),
+		"base_id": "", "has_base": false,
+	}
+	if not build_mode:
+		return out
+	var planet := _surface_planet()
+	if planet == null or not _char_valid():
+		out["reason"] = "Not on the surface"
+		return out
+	var cursor := build_cursor_world()
+	var tile := BaseBuild.tile_of(planet, cursor)
+	var fp := BaseBuild.footprint(build_part_id)
+	out["origin"] = tile
+	out["rect_world"] = BaseBuild.rect_from_tiles(planet, tile, fp)
+	var bm := _bases()
+	if bm == null:
+		out["reason"] = "Base manager unavailable"
+		return out
+	var target_base_id := ""
+	if build_part_id != "outpost_core":
+		var nb := bm.nearest_base_on_planet(planet, BaseBuild.rect_center(planet, tile, fp))
+		if nb != null:
+			target_base_id = nb.id
+	out["base_id"] = target_base_id
+	out["has_base"] = target_base_id != ""
+	var chk := bm.can_place(target_base_id, build_part_id, tile, planet)
+	out["ok"] = bool(chk.get("ok", false))
+	out["reason"] = str(chk.get("reason", ""))
+	return out
+
+func place_at_build_cursor() -> Dictionary:
+	if not build_mode:
+		return {"ok": false, "reason": "Not in build mode"}
+	var planet := _surface_planet()
+	if planet == null or not _char_valid():
+		return {"ok": false, "reason": "Not on the surface"}
+	var bm := _bases()
+	if bm == null:
+		return {"ok": false, "reason": "Base manager unavailable"}
+	var tile := BaseBuild.tile_of(planet, build_cursor_world())
+	var target_base_id := ""
+	if build_part_id != "outpost_core":
+		var fp := BaseBuild.footprint(build_part_id)
+		var nb := bm.nearest_base_on_planet(planet, BaseBuild.rect_center(planet, tile, fp))
+		if nb != null:
+			target_base_id = nb.id
+	var res := bm.place_part(target_base_id, build_part_id, tile, planet)
+	if bool(res.get("ok", false)):
+		Sfx.play("place", 0.5)
+		Ev.emit("base_changed")
+	else:
+		Sfx.play("error", 0.35)
+	return res
+
+func remove_at_build_cursor() -> bool:
+	if not build_mode:
+		return false
+	var planet := _surface_planet()
+	if planet == null or not _char_valid():
+		return false
+	var bm := _bases()
+	if bm == null:
+		return false
+	var hit := bm.module_at_world(planet, build_cursor_world())
+	if hit.is_empty():
+		return false
+	var bv: Variant = hit.get("base", null)
+	if not (bv is PlayerBase):
+		return false
+	var base: PlayerBase = bv as PlayerBase
+	var ov: Variant = hit.get("origin", Vector2i.ZERO)
+	var origin: Vector2i = ov as Vector2i if ov is Vector2i else Vector2i.ZERO
+	var mv: Variant = hit.get("module", {})
+	var id := str((mv as Dictionary).get("id", "")) if mv is Dictionary else ""
+	var ok := bm.remove_part(base.id, origin)
+	if ok:
+		Sfx.play("pickup", 0.45)
+		if id == "outpost_core":
+			Ev.toast("Dismantled outpost (%s returned)" % base.name, "info")
+		else:
+			Ev.toast("Picked up %s (+50%% materials)" % BaseBuild.part_name(id), "info")
+		Ev.emit("base_changed")
+	return ok
+
+func _handle_base_build(_delta: float, _planet: Planet) -> void:
+	if not build_mode:
+		return
+	if Input.is_action_just_pressed("gadget"):
+		cycle_build_part(1)
+		Sfx.play("hover", 0.35)
+	if Input.is_action_just_pressed("fire"):
+		place_at_build_cursor()
+	if Input.is_action_just_pressed("aim"):
+		remove_at_build_cursor()
+
+## Opens the "base" screen through the ScreenManager. Near a base (or in build mode) works on
+## foot; in build mode with no base nearby it shows the build palette only.
+func open_base_panel() -> Node:
+	var ui_v: Variant = Game.ui
+	if not (ui_v is ScreenManager) or not is_instance_valid(ui_v):
+		return null
+	var ui := ui_v as ScreenManager
+	if not ui.has_screen("base"):
+		Ev.toast("Base panel is not available.", "warn")
+		return null
+	if ui.is_open("base"):
+		return ui.top()
+	var bm := _bases()
+	var base_id := ""
+	var planet := _surface_planet()
+	if bm != null and planet != null and _char_valid():
+		var pos := character.world_pos()
+		var near := bm.nearest_base(pos, 60.0)
+		if not near.is_empty():
+			base_id = str(near.get("id", ""))
+		elif build_mode:
+			var near2 := bm.nearest_base(pos, 100.0)
+			if not near2.is_empty():
+				base_id = str(near2.get("id", ""))
+	if base_id == "" and not build_mode:
+		Ev.toast("No base nearby. Press %s to enter base build mode." % Keys.label("builder"), "warn")
+		return null
+	var args := {
+		"base_id": base_id, "build_mode": build_mode, "selected_part": build_part_id,
+		"onfoot": self, "planet": planet, "inventory": Inventory.current(), "manager": bm,
+	}
+	return ui.open("base", args)
 
 func _tick_surface_suit(delta: float, planet: Planet) -> void:
 	var inv := _inventory()
@@ -596,6 +836,14 @@ func _handle_surface_movement(delta: float) -> void:
 			speed *= 0.45
 		var ship: Vessel = player.vessel if (player != null and player.vessel != null and is_instance_valid(player.vessel)) else null
 		var to := SurfaceWalk.move(planet, ship, from, dir, speed, delta, character.radius)
+		var bm := _bases()
+		if bm != null:
+			var rects := bm.solid_rects_near(to)
+			if not rects.is_empty():
+				for _i in 2:
+					to = BaseBuild.resolve_rects(to, character.radius, rects)
+					to = SurfaceWalk.resolve_terrain(planet, to, character.radius)
+					to = SurfaceWalk.clamp_to_disc(planet, to)
 		_place_character_world(to)
 		character.vel = dir * speed
 		character.sprinting = sprint
@@ -869,6 +1117,15 @@ func _update_surface_interaction(planet: Planet, tgt: Dictionary) -> void:
 			prompt = mine_hint
 		else:
 			prompt_alt = mine_hint
+	var bm := _bases()
+	if bm != null:
+		var near_base := bm.nearest_base(pos, 60.0)
+		if not near_base.is_empty():
+			var base_hint := "U: Base panel  ·  %s: Build" % Keys.label("builder")
+			if prompt == "":
+				prompt = base_hint
+			elif prompt_alt == "":
+				prompt_alt = base_hint
 	var down := Input.is_action_pressed("interact")
 	if not down:
 		_interact_latch = false

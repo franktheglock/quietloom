@@ -320,6 +320,8 @@ func _draw() -> void:
 			_draw_onfoot_weapon(ofp)
 			_draw_mining(ofp)
 			_draw_detection(ofp)
+			_draw_base_status(ofp)
+			_draw_base_build(ofp)
 	else:
 		if v != null:
 			_draw_status(v)
@@ -653,7 +655,7 @@ func _draw_hint() -> void:
 		if surface_hint:
 			_hint_line(x, y, [[Keys.label("fire"), "fire"], [Keys.label("reload"), "reload"], [Keys.label("melee"), "melee"]], key_col, d_col)
 			y += HINT_LINE_H
-			_hint_line(x, y, [[Keys.label("interact"), "harvest / loot / board"], [Keys.label("aim"), "mine"]], key_col, d_col)
+			_hint_line(x, y, [[Keys.label("interact"), "harvest / loot / board"], [Keys.label("aim"), "mine"], [Keys.label("builder"), "base"]], key_col, d_col)
 			y += HINT_LINE_H
 			_hint_line(x, y, [["7/8/9", "medkit / O2 / cell"], [Keys.label("inventory"), "inventory"], ["Esc", "pause"]], key_col, d_col)
 		else:
@@ -1061,6 +1063,99 @@ func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
 
 func ch_is_surface(ofp: OnFootPlayer) -> bool:
 	return ofp.character != null and is_instance_valid(ofp.character) and ofp.character.vessel == null
+
+func _base_manager() -> BaseManager:
+	if Game.has_meta("bases"):
+		var mv: Variant = Game.get_meta("bases")
+		if mv is BaseManager and is_instance_valid(mv):
+			return mv as BaseManager
+	if Game.main != null and is_instance_valid(Game.main):
+		var bv: Variant = (Game.main as Object).get("bases")
+		if bv is BaseManager and is_instance_valid(bv):
+			return bv as BaseManager
+	return null
+
+## Nearby base status panel (top-left, under the supply strip) shown on foot within 60 px.
+func _draw_base_status(ofp: OnFootPlayer) -> void:
+	if ofp.character == null or not is_instance_valid(ofp.character):
+		return
+	var bm := _base_manager()
+	if bm == null:
+		return
+	var near := bm.nearest_base(ofp.character.world_pos(), 60.0)
+	if near.is_empty():
+		return
+	var bv: Variant = near.get("base", null)
+	if not (bv is PlayerBase):
+		return
+	var base: PlayerBase = bv as PlayerBase
+	var w := 368.0
+	var h := 78.0
+	var r := Rect2(MARGIN, MARGIN + 38.0, w, h)
+	draw_style_box(_hint_style, r)
+	var x := r.position.x + 13.0
+	var y := r.position.y
+	_text_left(Vector2(x, y + 20.0), base.name.to_upper().substr(0, 30), 15, UiTheme.TEAL)
+	_text_right(r.end.x - 13.0, y + 20.0, "BASE", 11, UiTheme.TEXT_FAINT)
+	var ratio := clampf(base.power_ratio, 0.0, 1.0)
+	var pwr_col := UiTheme.TEXT_DIM if ratio >= 0.999 else UiTheme.AMBER
+	var pwr_txt := "POWER +%.0f / %.0f" % [base.power_gen, base.power_demand]
+	if base.battery_cap > 0.0:
+		pwr_txt += "   BAT %.0f/%.0f" % [base.battery, base.battery_cap]
+	if ratio < 0.999:
+		pwr_txt += "   BROWNOUT %d%%" % roundi(ratio * 100.0)
+	_text_left(Vector2(x, y + 41.0), pwr_txt, 12, pwr_col)
+	if base.shield > 0.0 or base.has_module_id("shield_projector"):
+		_text_right(r.end.x - 13.0, y + 41.0, "SHIELD %.0f" % base.shield, 12, UiTheme.SHIELD)
+	_text_left(Vector2(x, y + 62.0), "STORAGE %d / %d    ·    U: Base panel    ·    %s: Build" % [bm.pool_used(base), bm.pool_capacity(base), Keys.label("builder")], 12, UiTheme.TEXT_DIM)
+
+## Build mode overlay: world-space tile ghost (green/red) + toolbar with module, cost and reason.
+func _draw_base_build(ofp: OnFootPlayer) -> void:
+	if not ofp.is_build_mode():
+		return
+	var st: Dictionary = ofp.build_state()
+	if not bool(st.get("active", false)):
+		return
+	var rw_v: Variant = st.get("rect_world", Rect2())
+	var ok := bool(st.get("ok", false))
+	var col := UiTheme.GREEN if ok else UiTheme.RED
+	if rw_v is Rect2:
+		var rw: Rect2 = rw_v as Rect2
+		if rw.size.x > 0.0:
+			var a := Game.world_to_screen(rw.position)
+			var b := Game.world_to_screen(rw.end)
+			var sr := Rect2(a, b - a)
+			var fill := Color(col.r, col.g, col.b, 0.20)
+			draw_rect(sr, fill, true)
+			draw_rect(sr, Color(0.0, 0.0, 0.0, 0.5), false, 4.0)
+			draw_rect(sr, Color(col.r, col.g, col.b, 0.95), false, 2.0)
+			# Footprint tile grid lines + centre cross.
+			var tiles := Vector2i.ZERO
+			var pid := str(st.get("part_id", ""))
+			tiles = BaseBuild.footprint(pid)
+			for ix in range(1, tiles.x):
+				var gx := sr.position.x + sr.size.x * float(ix) / float(tiles.x)
+				draw_line(Vector2(gx, sr.position.y), Vector2(gx, sr.end.y), Color(col.r, col.g, col.b, 0.28), 1.0)
+			for iy in range(1, tiles.y):
+				var gy := sr.position.y + sr.size.y * float(iy) / float(tiles.y)
+				draw_line(Vector2(sr.position.x, gy), Vector2(sr.end.x, gy), Color(col.r, col.g, col.b, 0.28), 1.0)
+			var c := sr.position + sr.size * 0.5
+			draw_line(c + Vector2(-6.0, 0.0), c + Vector2(6.0, 0.0), Color(col.r, col.g, col.b, 0.9), 1.6)
+			draw_line(c + Vector2(0.0, -6.0), c + Vector2(0.0, 6.0), Color(col.r, col.g, col.b, 0.9), 1.6)
+	# Toolbar.
+	var line1 := "BASE BUILD   ·   %s   ·   %s" % [str(st.get("part_name", "")), str(st.get("cost_text", ""))]
+	var line2 := "%s place   ·   %s pick up   ·   %s palette   ·   %s cycle   ·   %s / Esc exit" % [
+		Keys.label("fire"), Keys.label("aim"), "U", Keys.label("gadget"), Keys.label("builder")]
+	var reason := str(st.get("reason", ""))
+	var line3 := "Click the ground to place" if ok else reason
+	var w := maxf(maxf(_font.get_string_size(line1, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x, _font.get_string_size(line2, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x), _font.get_string_size(line3, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x) + 36.0
+	var h := 78.0
+	var r := Rect2((size.x - w) * 0.5, MARGIN + 64.0, w, h)
+	draw_style_box(_panel_style, r)
+	draw_rect(Rect2(r.position.x + 3.0, r.position.y + 8.0, 4.0, h - 16.0), col, true)
+	_text_left(Vector2(r.position.x + 16.0, r.position.y + 21.0), line1, 14, UiTheme.TEXT)
+	_text_left(Vector2(r.position.x + 16.0, r.position.y + 42.0), line2, 12, UiTheme.TEXT_DIM)
+	_text_left(Vector2(r.position.x + 16.0, r.position.y + 63.0), line3, 13, col)
 
 func _draw_onfoot_weapon(ofp: OnFootPlayer) -> void:
 	var hint_h := _hint_height()

@@ -51,6 +51,7 @@ var _landed_key: String = ""
 var _landed_planet_id: int = -1
 var _landed_moon_id: int = -1
 var _landed_planet_center: Vector2 = Vector2.ZERO
+var _pad_base_id: String = ""
 
 # --- warp state -------------------------------------------------------------------------------
 var _warp_target: int = -1
@@ -221,6 +222,18 @@ func _on_screen_closed(d: Dictionary) -> void:
 			_set_state(restore)
 	elif nm == "logbook":
 		_map_block_frame = Engine.get_physics_frames() + 2
+
+## The planet base manager created by main.gd (null in stripped-down test scenes).
+func _bases() -> BaseManager:
+	if Game.main != null and is_instance_valid(Game.main):
+		var bv: Variant = (Game.main as Object).get("bases")
+		if bv is BaseManager and is_instance_valid(bv):
+			return bv as BaseManager
+	if Game.has_meta("bases"):
+		var mv: Variant = Game.get_meta("bases")
+		if mv is BaseManager and is_instance_valid(mv):
+			return mv as BaseManager
+	return null
 
 ## The discovery scanner created by main.gd (null in stripped-down test scenes).
 func _scanner() -> Scanner:
@@ -811,8 +824,26 @@ func respawn() -> void:
 	_set_state(State.PILOT)
 	var galaxy_mode: bool = Game.world is StarSystem and current_galaxy() != null
 	var safe := _safe_station_info()
+	# Own planet base pad acts as a respawn anchor (bases milestone); otherwise the galaxy
+	# respawns at the last safe station with a fresh loaner pod, losing ship and cargo.
+	var anchor: Dictionary = {}
+	var anchor_bm := _bases()
+	if anchor_bm != null:
+		anchor = anchor_bm.respawn_anchor_for_player()
+	var anchor_ok := bool(anchor.get("ok", false))
+	var anchor_pos := Vector2.ZERO
+	var anchor_entry: Dictionary = {}
+	if anchor_ok:
+		var ap_v: Variant = anchor.get("pos", Vector2.ZERO)
+		if ap_v is Vector2 and (ap_v as Vector2).is_finite():
+			anchor_pos = ap_v as Vector2
+		var ev2: Variant = anchor.get("entry", {})
+		if ev2 is Dictionary:
+			anchor_entry = ev2 as Dictionary
 	var nv: Vessel = null
-	if galaxy_mode:
+	if anchor_ok:
+		nv = spawn_ship(ExampleDesigns.starter_ship(), anchor_pos, 0.0)
+	elif galaxy_mode:
 		var req_sid := int(safe.get("sid", -1))
 		if req_sid < 0:
 			var main_n := Game.main
@@ -860,9 +891,15 @@ func respawn() -> void:
 		if cam != null and is_instance_valid(cam):
 			cam.set_target(nv, _vessel_radius(nv))
 			cam.reset_zoom_nudge()
+		if anchor_ok and not anchor_entry.is_empty():
+			if restore_landed_state(anchor_entry, anchor_pos, 0.0):
+				var b_v: Variant = anchor.get("base", null)
+				if b_v is PlayerBase:
+					Ev.toast("Respawned at %s" % (b_v as PlayerBase).name, "good")
 	Ev.emit("player_respawned", {
 		"vessel": nv, "lost_ship_id": old_id, "lost_cargo": old_cargo,
 		"safe_station": safe, "galaxy_mode": galaxy_mode,
+		"base_id": str(anchor.get("base_id", "")) if anchor_ok else "",
 	})
 
 func _find_system_station(sys: StarSystem, station_id: int) -> Vessel:
@@ -1286,6 +1323,9 @@ func _physics_process(delta: float) -> void:
 			_die("ship destroyed")
 			return
 		if Input.is_action_just_pressed("pause"):
+			if onfoot != null and is_instance_valid(onfoot) and onfoot.is_build_mode():
+				onfoot.exit_build_mode()
+				return
 			open_pause()
 			return
 		if Input.is_action_just_pressed("inventory") and Engine.get_physics_frames() > _map_block_frame:
@@ -1754,6 +1794,14 @@ func _complete_landing(world: Node, atmo: Dictionary, p: Node2D, silent: bool = 
 	Game.set("planet", p)
 	Game.set_meta("planet", p)
 	_set_state(State.LANDED)
+	_pad_base_id = ""
+	var bm := _bases()
+	if bm != null:
+		var com_v0: Variant = v.stats.get("com", Vector2.ZERO)
+		var com0: Vector2 = com_v0 if com_v0 is Vector2 else Vector2.ZERO
+		var hook_res := bm.on_player_landed(p, v, v.global_transform * com0)
+		if bool(hook_res.get("on_pad", false)):
+			_pad_base_id = str(hook_res.get("base_id", ""))
 	var cam := Game.camera as CameraRig
 	if cam != null and is_instance_valid(cam):
 		cam.set_zoom_goal(_atmo_zoom_goal())
@@ -1823,7 +1871,7 @@ static func _planet_center_of(p: Node2D) -> Vector2:
 		return cv as Vector2
 	return p.global_position
 
-func _update_landed(_delta: float) -> void:
+func _update_landed(delta: float) -> void:
 	if vessel == null or not is_instance_valid(vessel) or vessel != _landed_vessel:
 		_clear_landed_refs()
 		if _vessel_valid():
@@ -1831,6 +1879,11 @@ func _update_landed(_delta: float) -> void:
 		else:
 			_die("ship destroyed")
 		return
+	# Landing pad service: repair the most damaged parts over time while parked on a pad.
+	if _pad_base_id != "":
+		var pad_bm := _bases()
+		if pad_bm != null:
+			pad_bm.tick_landed_pad(_pad_base_id, vessel, delta)
 	# Planets orbit: carry the landed ship along with the surface it sits on.
 	if _landed_planet != null and is_instance_valid(_landed_planet):
 		var cur_c := _planet_center_of(_landed_planet)
@@ -1895,6 +1948,7 @@ func _clear_landed_refs() -> void:
 	_landed_planet_id = -1
 	_landed_moon_id = -1
 	_landed_planet_center = Vector2.ZERO
+	_pad_base_id = ""
 
 func _exit_atmosphere(emit_event: bool) -> void:
 	if _atmo_planet != null:
