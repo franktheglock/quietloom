@@ -17,6 +17,7 @@ const SCREENS: Dictionary = {
 	"builder": "res://src/builder/builder_screen.gd",
 	"galaxy_map": "res://src/ui/galaxy_map.gd",
 	"logbook": "res://src/ui/logbook.gd",
+	"inventory": "res://src/ui/inventory_screen.gd",
 }
 
 const DEFAULT_ARENA := "default"
@@ -38,6 +39,7 @@ var system: StarSystem = null
 var warp_overlay: WarpOverlay = null
 var discoveries: Discoveries = null
 var scanner: Scanner = null
+var inventory: Inventory = null
 
 var _save_provider: Galaxy.SaveProvider = null
 var _start_system: int = Galaxy.HOME_ID
@@ -75,6 +77,16 @@ func _exit_tree() -> void:
 		if cur_d == discoveries:
 			Save.unregister(Discoveries.SAVE_KEY)
 		discoveries = null
+	if inventory != null:
+		var cur_i: Variant = Save.providers.get(Inventory.SAVE_KEY, null)
+		if cur_i == inventory:
+			Save.unregister(Inventory.SAVE_KEY)
+		Ev.off("docked", Callable(inventory, "on_docked"))
+		Inventory.clear_active(inventory)
+		inventory = null
+	if Game.has_meta("inventory"):
+		Game.remove_meta("inventory")
+	Game.set("inventory", null)
 	scanner = null
 	if is_inside_tree():
 		get_tree().paused = false
@@ -184,9 +196,18 @@ func _build() -> void:
 	add_child(player)
 	Game.player = player
 
+	# Survival: shared inventory bank (save provider, credits wallet, blueprint unlocks, gear) +
+	# station dock cargo transfer. The single active inventory also feeds the Vessel cargo bonus.
+	inventory = Inventory.new()
+	Inventory.set_active(inventory)
+	Game.set("inventory", inventory)
+	Game.set_meta("inventory", inventory)
+	Ev.on("docked", Callable(inventory, "on_docked"))
 	# Discovery: logbook save provider + scanner. Created for the galaxy and the arena sandbox;
-	# the scanner lives on main so system rebuilds keep it, and pauses with the tree.
-	discoveries = Discoveries.new()
+	# the scanner lives on main so system rebuilds keep it, and pauses with the tree. First-scan
+	# and story rewards are paid into the shared Inventory wallet through the credits_provider hook.
+	discoveries = SurvivalDiscoveries.new()
+	discoveries.set_credits_provider(Callable(inventory, "on_credit_reward"))
 	scanner = Scanner.new()
 	scanner.name = "Scanner"
 	scanner.discoveries = discoveries

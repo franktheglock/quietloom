@@ -186,7 +186,9 @@ func _on_screen_closed(d: Dictionary) -> void:
 	var nm := str(d.get("name", ""))
 	var data_v: Variant = d.get("data", {})
 	var data: Dictionary = data_v if data_v is Dictionary else {}
-	if nm == "pause":
+	if nm == "inventory":
+		_map_block_frame = Engine.get_physics_frames() + 2
+	elif nm == "pause":
 		if state == State.MENU:
 			var restore: int = _pre_menu_state
 			if restore != State.ON_FOOT and restore != State.PILOT:
@@ -232,6 +234,35 @@ func _call_scanner_scan() -> void:
 	var sc := _scanner()
 	if sc != null:
 		sc.request_scan()
+
+## Inventory action (I): toggles the "inventory" screen through the ScreenManager.
+func toggle_inventory() -> bool:
+	if Game.ui == null or not is_instance_valid(Game.ui) or not (Game.ui is ScreenManager):
+		return false
+	var ui := Game.ui as ScreenManager
+	if ui.is_open("inventory"):
+		var top := ui.top()
+		if top != null:
+			ui.close(top)
+		_map_block_frame = Engine.get_physics_frames() + 2
+		return true
+	if not ui.has_screen("inventory"):
+		return false
+	if state != State.PILOT and state != State.ON_FOOT and state != State.LANDED:
+		return false
+	_map_block_frame = Engine.get_physics_frames() + 2
+	_write_neutral()
+	return ui.open("inventory", {}) != null
+
+## Opens the inventory screen (non-toggling). Returns the screen node or null.
+func open_inventory() -> Node:
+	if Game.ui == null or not is_instance_valid(Game.ui) or not (Game.ui is ScreenManager):
+		return null
+	var ui := Game.ui as ScreenManager
+	if not ui.has_screen("inventory"):
+		return null
+	_map_block_frame = Engine.get_physics_frames() + 2
+	return ui.open("inventory", {})
 
 ## Logbook action (J): opens the "logbook" screen through the ScreenManager.
 func _open_logbook() -> bool:
@@ -424,15 +455,36 @@ func can_leave_cockpit() -> bool:
 		return false
 	return not OnFootPlayer.find_helm_prop(inter).is_empty()
 
-## Leaves the cockpit: the Character appears at the helm prop of the cockpit and the camera follows
-## it. Works while docked, landed or in the open sandbox. Returns true on success.
+## True when a planet node exposes the real surface API needed to walk outside.
+func _surface_ready(p: Node2D) -> bool:
+	if p == null or not is_instance_valid(p):
+		return false
+	if not p.has_method("is_walkable_at") or not p.has_method("mine_tile"):
+		return false
+	return p.get("gen") != null and p.get("world") != null
+
+## True when the landed ship sits on a walkable planet surface (F leaves the ship outside).
+func _can_leave_landed_surface() -> bool:
+	if not _vessel_valid():
+		return false
+	if _landed_vessel != vessel:
+		return false
+	if _landed_planet == null or not is_instance_valid(_landed_planet):
+		return false
+	return _surface_ready(_landed_planet)
+
+## Leaves the cockpit: on a landed planet the Character steps out into the world just beside the
+## ship; otherwise it appears at the helm prop of the cockpit. Works while docked, landed or in
+## the open sandbox. Returns true on success.
 func enter_on_foot() -> bool:
 	_ensure_helpers()
-	if state != State.PILOT:
-		return false
 	if boarding != null and boarding.is_docking():
 		return false
 	if not _vessel_valid():
+		return false
+	if (state == State.LANDED or state == State.PILOT) and _can_leave_landed_surface():
+		return _enter_on_foot_surface(_landed_planet)
+	if state != State.PILOT:
 		return false
 	var v: Vessel = vessel
 	var inter: ShipInterior = v.get_interior()
@@ -469,6 +521,88 @@ func enter_on_foot() -> bool:
 	var cam := Game.camera as CameraRig
 	if cam != null and is_instance_valid(cam):
 		cam.set_target(character, ON_FOOT_CAMERA_RADIUS)
+	return true
+
+## Steps out of the landed ship onto the planet surface: Character.vessel = null, parented to
+## Game.world at a walkable tile just outside the ship footprint.
+func _enter_on_foot_surface(planet: Node2D) -> bool:
+	var v: Vessel = vessel
+	pause_aim.cancel_all()
+	_write_neutral_to(v)
+	_clear_pilot_visibility()
+	if v.pilot == self or v.pilot == character:
+		v.pilot = null
+	seated = false
+	var planet_obj := planet as Planet
+	var spawn_world := SurfaceWalk.find_spawn(planet_obj, v, 4.0)
+	if not spawn_world.is_finite():
+		spawn_world = vessel_center()
+	var world_node: Node = Game.world
+	if character == null or not is_instance_valid(character) or not character.alive:
+		_free_character()
+		character = Character.new()
+		character.name = "PlayerCharacter"
+		if world_node != null and world_node.is_inside_tree():
+			world_node.add_child(character)
+		character.setup("player", C.TEAM_PLAYER, null, Vector2.ZERO)
+	else:
+		character.visible = true
+		character.sneaking = false
+		character.sprinting = false
+		character.vel = Vector2.ZERO
+	character.set_vessel(null, Vector2.ZERO)
+	character.interior_pos = spawn_world
+	character.facing = 0.0
+	_place_character_world(spawn_world)
+	onfoot.on_stand(character)
+	_set_state(State.ON_FOOT)
+	fx_overlay()
+	var cam := Game.camera as CameraRig
+	if cam != null and is_instance_valid(cam):
+		cam.set_zoom_goal(0.0)
+		cam.set_target(character, ON_FOOT_CAMERA_RADIUS)
+	return true
+
+func _place_character_world(world_pos: Vector2) -> void:
+	if character == null or not is_instance_valid(character):
+		return
+	character.interior_pos = world_pos
+	var parent_node := character.get_parent()
+	if parent_node is Node2D:
+		character.position = (parent_node as Node2D).to_local(world_pos)
+	else:
+		character.position = world_pos
+
+## Climbs back into the landed ship from the surface (within ~20 px of its footprint, or remote when
+## `ignore_reach` is true, used by take-off L while outside). Returns to PILOT/LANDED, seated.
+func board_surface_ship(ignore_reach: bool = false) -> bool:
+	_ensure_helpers()
+	if state != State.ON_FOOT or not _vessel_valid() or _landed_vessel != vessel:
+		return false
+	if character == null or not is_instance_valid(character) or not character.alive or character.vessel != null:
+		return false
+	if not ignore_reach and not SurfaceWalk.within_board_reach(vessel, character.world_pos(), OnFootPlayer.BOARD_REACH):
+		return false
+	pause_aim.cancel_all()
+	onfoot.on_seat()
+	var inter: ShipInterior = vessel.get_interior()
+	var spot := Vector2.ZERO
+	if inter != null and not inter.rooms.is_empty():
+		spot = OnFootPlayer.helm_stand_spot(inter)
+	character.set_vessel(vessel, spot)
+	character.vel = Vector2.ZERO
+	character.sneaking = false
+	character.sprinting = false
+	character.visible = false
+	vessel.pilot = character
+	seated = true
+	_write_neutral_to(vessel)
+	_set_state(State.LANDED)
+	_update_pilot_visibility()
+	var cam := Game.camera as CameraRig
+	if cam != null and is_instance_valid(cam):
+		cam.set_target(vessel, _vessel_radius(vessel))
+		cam.set_zoom_goal(_atmo_zoom_goal())
 	return true
 
 ## Sits at the helm of the vessel the character is in: the Character becomes the seated pilot
@@ -589,6 +723,8 @@ func _die(cause: String) -> void:
 	_last_death_cause = cause
 	if pause_aim != null and is_instance_valid(pause_aim):
 		pause_aim.cancel_all()
+	if onfoot != null and is_instance_valid(onfoot):
+		onfoot.stop_surface_action()
 	if boarding != null and is_instance_valid(boarding):
 		boarding.abort_dock()
 	_write_neutral()
@@ -693,8 +829,9 @@ func open_pause() -> Node:
 		return null
 	return ui.open("pause", {})
 
-## Opens the builder on the current ship (free editing in the arena). Returns the screen or null.
-func open_builder() -> Node:
+## Opens the builder on the current ship. Normal play attaches the shared-inventory EconomyAdapter
+## (costs, refunds, blueprint locks); Creative mode or args {"free": true} opens a free build.
+func open_builder(args: Dictionary = {}) -> Node:
 	var ui := Game.ui as ScreenManager
 	if ui == null or not is_instance_valid(ui):
 		return null
@@ -711,7 +848,12 @@ func open_builder() -> Node:
 	if not _vessel_valid():
 		Ev.toast("No ship to edit.", "warn")
 		return null
-	var scr: Node = ui.open("builder", {"design": vessel.design.clone(), "live": true})
+	var b_args := {"design": vessel.design.clone(), "live": true}
+	if not Game.is_creative() and not bool(args.get("free", false)):
+		var inv := Inventory.current()
+		if inv != null:
+			b_args["economy"] = EconomyAdapter.new(inv)
+	var scr: Node = ui.open("builder", b_args)
 	if scr == null:
 		Ev.toast("Ship builder could not be opened.", "warn")
 	return scr
@@ -721,6 +863,8 @@ func open_builder() -> Node:
 ## Primary interaction prompt for the HUD ("" when there is nothing to do).
 func prompt_text() -> String:
 	if state == State.LANDED:
+		if _can_leave_landed_surface() or (_vessel_valid() and can_leave_cockpit()):
+			return "%s: Leave ship   ·   %s: Take off" % [Keys.label("interact"), Keys.label("land")]
 		return "%s: Take off" % Keys.label("land")
 	if state == State.ON_FOOT:
 		return onfoot.prompt if (onfoot != null and is_instance_valid(onfoot)) else ""
@@ -739,6 +883,8 @@ func prompt_text() -> String:
 
 ## Secondary prompt line under the primary one (e.g. "Hold F: Undock" while docked in PILOT).
 func prompt_secondary_text() -> String:
+	if state == State.ON_FOOT:
+		return onfoot.prompt_alt if (onfoot != null and is_instance_valid(onfoot)) else ""
 	if state == State.PILOT and _vessel_valid() and boarding != null and is_instance_valid(boarding):
 		if boarding.is_docking():
 			return ""
@@ -799,14 +945,25 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("pause"):
 			open_pause()
 			return
+		if Input.is_action_just_pressed("inventory") and Engine.get_physics_frames() > _map_block_frame:
+			if toggle_inventory():
+				return
 		if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
 			if _open_logbook():
 				return
 		if Input.is_action_just_pressed("scan"):
 			_call_scanner_scan()
+		# Taking off with L while outside on the surface remote-seats the pilot and lifts off.
+		if Input.is_action_just_pressed("land") and onfoot != null and is_instance_valid(onfoot) and onfoot.is_surface_outside():
+			if board_surface_ship(true):
+				request_take_off()
+				return
 		return
 	if state == State.LANDED:
 		_write_neutral()
+		if Input.is_action_just_pressed("inventory") and Engine.get_physics_frames() > _map_block_frame:
+			if toggle_inventory():
+				return
 		if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
 			if _open_logbook():
 				return
@@ -821,6 +978,9 @@ func _physics_process(delta: float) -> void:
 		_write_neutral()
 		open_pause()
 		return
+	if Input.is_action_just_pressed("inventory") and Engine.get_physics_frames() > _map_block_frame:
+		if toggle_inventory():
+			return
 	if Input.is_action_just_pressed("builder"):
 		_write_neutral()
 		open_builder()
@@ -936,6 +1096,22 @@ func is_landed() -> bool:
 
 func is_warping() -> bool:
 	return state == State.WARPING
+
+## Planet node when the piloted vessel is resting on a planet surface (null otherwise).
+func landed_planet() -> Node2D:
+	if _landed_vessel == null or vessel != _landed_vessel:
+		return null
+	if _landed_planet == null or not is_instance_valid(_landed_planet):
+		return null
+	return _landed_planet
+
+## The vessel currently in the landed state (null otherwise).
+func landed_vessel() -> Vessel:
+	if _landed_vessel == null or vessel != _landed_vessel:
+		return null
+	if not is_instance_valid(_landed_vessel):
+		return null
+	return _landed_vessel
 
 func current_galaxy() -> Galaxy:
 	var main := Game.main
@@ -1304,6 +1480,12 @@ func _update_landed(_delta: float) -> void:
 	var overlay := _warp_overlay()
 	if overlay != null and _landed_planet != null:
 		overlay.set_atmo_tint(_body_atmo_color(_landed_planet), 0.0)
+	# F leaves the ship: outside onto the planet surface when landed on a real planet, otherwise
+	# inside the ship interior (existing behaviour).
+	if Input.is_action_just_pressed("interact"):
+		if _can_leave_landed_surface() or can_leave_cockpit():
+			if enter_on_foot():
+				return
 	if Input.is_action_just_pressed("land"):
 		request_take_off()
 

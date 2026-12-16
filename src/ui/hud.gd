@@ -318,12 +318,14 @@ func _draw() -> void:
 		if ofp != null:
 			_draw_onfoot_status(ofp)
 			_draw_onfoot_weapon(ofp)
+			_draw_mining(ofp)
 			_draw_detection(ofp)
 	else:
 		if v != null:
 			_draw_status(v)
 			_draw_speed(v)
 			_draw_bindings(v)
+	_draw_supplies(v)
 	_draw_paim_banner()
 	_draw_prompt()
 	_draw_hint()
@@ -618,14 +620,23 @@ func _draw_hint() -> void:
 	var key_col := UiTheme.TEAL
 	var d_col := UiTheme.TEXT_DIM
 	if on_foot:
+		var ofp_hint := _onfoot_player()
+		var surface_hint: bool = ofp_hint != null and ofp_hint.is_surface_outside()
 		var wasd: String = Keys.label("move_up") + Keys.label("move_left") + Keys.label("move_down") + Keys.label("move_right")
 		_hint_line(x, y, [[wasd, "move"], [Keys.label("sprint"), "sprint"], [Keys.label("sneak"), "sneak"]], key_col, d_col)
 		y += HINT_LINE_H
-		_hint_line(x, y, [[Keys.label("fire"), "fire"], [Keys.label("reload"), "reload"], [Keys.label("melee"), "melee"]], key_col, d_col)
-		y += HINT_LINE_H
-		_hint_line(x, y, [[Keys.label("gadget"), "gadget"], [Keys.label("aim"), "cycle"], ["1-4", "weapon"]], key_col, d_col)
-		y += HINT_LINE_H
-		_hint_line(x, y, [[Keys.label("interact"), "use / hack"], [Keys.label("pause_aim"), "pause-aim"], ["Esc", "pause"]], key_col, d_col)
+		if surface_hint:
+			_hint_line(x, y, [[Keys.label("fire"), "fire"], [Keys.label("reload"), "reload"], [Keys.label("melee"), "melee"]], key_col, d_col)
+			y += HINT_LINE_H
+			_hint_line(x, y, [[Keys.label("interact"), "harvest / loot / board"], [Keys.label("aim"), "mine"]], key_col, d_col)
+			y += HINT_LINE_H
+			_hint_line(x, y, [["7/8/9", "medkit / O2 / cell"], [Keys.label("inventory"), "inventory"], ["Esc", "pause"]], key_col, d_col)
+		else:
+			_hint_line(x, y, [[Keys.label("fire"), "fire"], [Keys.label("reload"), "reload"], [Keys.label("melee"), "melee"]], key_col, d_col)
+			y += HINT_LINE_H
+			_hint_line(x, y, [[Keys.label("gadget"), "gadget"], [Keys.label("aim"), "cycle"], ["1-4", "weapon"]], key_col, d_col)
+			y += HINT_LINE_H
+			_hint_line(x, y, [[Keys.label("interact"), "use / hack"], [Keys.label("pause_aim"), "pause-aim"], ["Esc", "pause"]], key_col, d_col)
 		return
 	# Each line: key labels in teal, descriptions in dim grey.
 	_hint_line(x, y, [[Keys.label("thrust_fwd") + "/" + Keys.label("thrust_back"), "thrust"], [Keys.label("turn_left") + "/" + Keys.label("turn_right"), "turn"]], key_col, d_col)
@@ -916,22 +927,31 @@ func _draw_radar(v: Vessel, tgt: Vessel) -> void:
 # --- on-foot HUD ----------------------------------------------------------------------------
 
 func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
-	var rect := Rect2(MARGIN, size.y - MARGIN - OF_STATUS_H, OF_PANEL_W, OF_STATUS_H)
+	var surface: bool = ch_is_surface(ofp)
+	var panel_h: float = OF_STATUS_H + (30.0 if surface else 0.0)
+	var rect := Rect2(MARGIN, size.y - MARGIN - panel_h, OF_PANEL_W, panel_h)
 	draw_style_box(_panel_style, rect)
 	var x := rect.position.x + 16.0
 	var w := rect.size.x - 32.0
 	var y := rect.position.y
 	var ch: Character = ofp.character if (ofp.character != null and is_instance_valid(ofp.character)) else null
-	_text_left(Vector2(x, y + 26.0), "ON FOOT", 16, UiTheme.TEAL)
+	_text_left(Vector2(x, y + 26.0), "ON FOOT  ·  SURFACE" if surface else "ON FOOT", 16, UiTheme.TEAL)
 	var env: Dictionary = ch.environment() if ch != null else {}
-	var vacuum: bool = ch != null and float(env.get("pressure", 1.0)) < 0.1
+	var vacuum: bool = ch != null and float(env.get("pressure", 1.0)) < 0.1 and not surface
 	var right_txt := "SUIT SEALED"
 	var right_col := UiTheme.TEXT_DIM
-	if vacuum:
-		var pulse: float = 0.55 + 0.45 * sin(_time * 9.0)
+	if surface:
+		right_txt = ofp.surface_env_label
+		if right_txt.find("DRAINING") >= 0 or right_txt.find("HAZARD") >= 0:
+			var pulse: float = 0.6 + 0.4 * sin(_time * 8.0)
+			right_col = Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, pulse) if right_txt.find("HAZARD") >= 0 else Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, pulse)
+		else:
+			right_col = UiTheme.TEAL_SOFT
+	elif vacuum:
+		var pulse2: float = 0.55 + 0.45 * sin(_time * 9.0)
 		right_txt = "VACUUM  ·  O2 DRAINING"
-		right_col = Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, pulse)
-	elif ch != null and ofp.oxygen < 99.5:
+		right_col = Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, pulse2)
+	elif ch != null and ofp.oxygen < ofp.o2_capacity() - 0.5:
 		right_txt = "REPRESSURISING"
 		right_col = UiTheme.TEAL_SOFT
 	_text_right(x + w, y + 26.0, right_txt, 12, right_col)
@@ -952,10 +972,11 @@ func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
 		draw_rect(Rect2(x, y + 58.0, w * hf, 12.0), hcol, true)
 	draw_rect(Rect2(x, y + 58.0, w, 12.0), Color(0.0, 0.0, 0.0, 0.3), false, 1.0)
 
-	# Suit oxygen
-	var of: float = clampf(ofp.oxygen / 100.0, 0.0, 1.0)
+	# Suit oxygen (capacity scales with the o2_cap gear upgrade).
+	var o2_cap: float = maxf(ofp.o2_capacity(), 1.0)
+	var of: float = clampf(ofp.oxygen / o2_cap, 0.0, 1.0)
 	var ocol := Color(0.46, 0.82, 1.0, 1.0)
-	var otxt := "%d%%" % roundi(ofp.oxygen)
+	var otxt := "%d / %d" % [roundi(ofp.oxygen), roundi(o2_cap)]
 	if of <= 0.001:
 		ocol = UiTheme.RED.lerp(Color(1.0, 0.75, 0.7, 1.0), 0.5 + 0.5 * sin(_time * 12.0))
 		otxt = "0%  ·  SUIT FAILING"
@@ -969,8 +990,23 @@ func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
 	if of > 0.0:
 		draw_rect(Rect2(x, y + 96.0, w * of, 10.0), ocol, true)
 
-	# Status chips
+	# Surface hazard protection meter (current biome hazard, capacity scales with hazard_cap).
 	var chip_y := y + 128.0
+	if surface:
+		var htype := ofp.surface_hazard_type
+		var hcap: float = maxf(ofp.hazard_capacity(), 1.0)
+		var hval: float = ofp.hazard_meter("thermal" if htype == "none" else htype)
+		var hfrac: float = clampf(hval / hcap, 0.0, 1.0)
+		var hz_label := "HAZARD PROTECTION" if htype == "none" else "HAZARD PROTECTION  ·  %s" % htype.to_upper()
+		var hz_col := UiTheme.TEAL_SOFT if htype == "none" else (UiTheme.RED if hfrac <= 0.25 else (UiTheme.AMBER if hfrac <= 0.5 else Color(1.0, 0.82, 0.42, 1.0)))
+		_text_left(Vector2(x, y + 124.0), hz_label, 13, UiTheme.TEXT_DIM)
+		_text_right(x + w, y + 124.0, "%d / %d" % [roundi(hval), roundi(hcap)], 14, hz_col)
+		draw_rect(Rect2(x, y + 130.0, w, 8.0), UiTheme.BG_TRACK, true)
+		if hfrac > 0.0:
+			draw_rect(Rect2(x, y + 130.0, w * hfrac, 8.0), hz_col, true)
+		chip_y = y + 160.0
+
+	# Status chips
 	var cx := x
 	if ch != null:
 		if ch.knocked_out:
@@ -985,18 +1021,21 @@ func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
 		elif ch.sprinting:
 			_text_left(Vector2(cx, chip_y), "SPRINTING", 12, UiTheme.AMBER)
 			cx += 92.0
-		if bool(env.get("fire", false)):
+		if not surface and bool(env.get("fire", false)):
 			_text_left(Vector2(cx, chip_y), "ON FIRE", 12, UiTheme.RED)
 			cx += 72.0
-		elif float(env.get("smoke", 0.0)) > 0.0:
+		elif not surface and float(env.get("smoke", 0.0)) > 0.0:
 			_text_left(Vector2(cx, chip_y), "SMOKE", 12, UiTheme.TEXT_DIM)
 			cx += 64.0
 		if cx <= x + 1.0:
 			var vessel: Vessel = ch.vessel
-			var ship_name := "ON FOOT"
+			var ship_name := "SURFACE" if surface else "ON FOOT"
 			if vessel != null and is_instance_valid(vessel) and vessel.design != null and vessel.design.name != "":
 				ship_name = vessel.design.name.to_upper()
 			_text_left(Vector2(cx, chip_y), ship_name.substr(0, 30), 12, UiTheme.TEXT_FAINT)
+
+func ch_is_surface(ofp: OnFootPlayer) -> bool:
+	return ofp.character != null and is_instance_valid(ofp.character) and ofp.character.vessel == null
 
 func _draw_onfoot_weapon(ofp: OnFootPlayer) -> void:
 	var hint_h := _hint_height()
@@ -1063,6 +1102,39 @@ func _draw_onfoot_weapon(ofp: OnFootPlayer) -> void:
 		if sel:
 			_text_center(gx + gs * 0.5, gy + gs + 12.0, str(Gadgets.NAMES.get(kind, kind)).to_upper(), 10, UiTheme.TEAL)
 		gx += gs + gap
+
+## Top-left supply summary: ship cargo used/capacity from the shared Inventory bank + net worth.
+func _draw_supplies(v: Vessel) -> void:
+	if Game.player == null or not is_instance_valid(Game.player):
+		return
+	var inv := Inventory.current()
+	if inv == null:
+		return
+	var parts: Array[String] = []
+	if v != null and is_instance_valid(v):
+		parts.append("CARGO %d/%d" % [v.cargo_used(), v.cargo_cap()])
+	parts.append("BANK %d cr" % inv.total_value())
+	parts.append("%s: Inventory" % Keys.label("inventory"))
+	var text := "   ·   ".join(parts)
+	var tw: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
+	var rect := Rect2(MARGIN, MARGIN, tw + 28.0, 30.0)
+	draw_style_box(_hint_style, rect)
+	_text_left(Vector2(rect.position.x + 14.0, rect.position.y + 20.0), text, 13, UiTheme.TEXT_DIM)
+
+## Mining beam progress banner above the interaction prompt.
+func _draw_mining(ofp: OnFootPlayer) -> void:
+	var ms: Dictionary = ofp.mining_state()
+	if not bool(ms.get("active", false)):
+		return
+	var prog: float = clampf(float(ms.get("progress", 0.0)), 0.0, 1.0)
+	var label := "MINING  %s  %d%%" % [str(ms.get("name", "Rock")).to_upper(), roundi(prog * 100.0)]
+	var rw := 300.0
+	var rect := Rect2((size.x - rw) * 0.5, size.y - MARGIN - 148.0, rw, 42.0)
+	draw_style_box(_hint_style, rect)
+	_text_left(Vector2(rect.position.x + 14.0, rect.position.y + 19.0), label, 12, UiTheme.AMBER)
+	draw_rect(Rect2(rect.position.x + 14.0, rect.position.y + 26.0, rw - 28.0, 8.0), UiTheme.BG_TRACK, true)
+	if prog > 0.0:
+		draw_rect(Rect2(rect.position.x + 14.0, rect.position.y + 26.0, (rw - 28.0) * prog, 8.0), UiTheme.AMBER, true)
 
 func _draw_detection(ofp: OnFootPlayer) -> void:
 	var cx: float = size.x * 0.5

@@ -1,0 +1,73 @@
+{
+"_unlock_cost_mult": 25,
+"mining_laser": {
+	"name": "Mining Laser", "effect": "mining_power", "per_level": 0.35, "max_level": 3,
+	"desc": "Focuses a hotter cutting beam. +35% mining power per level.",
+	"costs": [
+		{"ferrite_plate": 4, "copper_wire": 4, "credits": 120},
+		{"titanium_alloy": 4, "circuits": 2, "credits": 280},
+		{"titanium_alloy": 8, "lumen_crystal": 2, "credits": 600}
+	]
+},
+"harvest_gauntlet": {
+	"name": "Harvest Gauntlet", "effect": "harvest_bonus", "per_level": 1.0, "max_level": 2,
+	"desc": "A finer sampling claw. +1 yield from every harvested plant per level.",
+	"costs": [
+		{"biomass": 6, "copper_wire": 2, "credits": 80},
+		{"carbon_fiber": 4, "circuits": 2, "credits": 220}
+	]
+},
+"o2_tank": {
+	"name": "Extended O2 Tank", "effect": "o2_cap", "per_level": 25.0, "max_level": 3,
+	"desc": "Adds a spare suit oxygen tank. +25 suit oxygen capacity per level.",
+	"costs": [
+		{"ferrite_plate": 3, "glass": 2, "credits": 90},
+		{"titanium_alloy": 3, "circuits": 2, "credits": 200},
+		{"titanium_alloy": 6, "lumen_lens": 1, "credits": 420}
+	]
+},
+"hazard_shield": {
+	"name": "Hazard Shielding", "effect": "hazard_cap", "per_level": 25.0, "max_level": 3,
+	"desc": "Thickens suit hazard protection. +25 hazard protection capacity per level.",
+	"costs": [
+		{"copper_wire": 4, "sulfur": 4, "credits": 100},
+		{"circuits": 2, "titanium_alloy": 3, "credits": 220},
+		{"circuits": 4, "lumen_lens": 1, "credits": 460}
+	]
+},
+"weapon_tuning": {
+	"name": "Weapon Tuning", "effect": "weapon_damage", "per_level": 0.15, "max_level": 3,
+	"desc": "Trues barrels and hot-loads rounds. +15% on-foot weapon damage per level.",
+	"costs": [
+		{"ferrite_plate": 4, "circuits": 1, "credits": 110},
+		{"titanium_alloy": 4, "circuits": 3, "credits": 260},
+		{"titanium_alloy": 8, "lumen_lens": 1, "credits": 560}
+	]
+},
+"melee_amp": {
+	"name": "Kinetic Amplifier", "effect": "melee_power", "per_level": 0.25, "max_level": 2,
+	"desc": "Servo-assists melee strikes. +25% melee damage per level.",
+	"costs": [
+		{"ferrite_plate": 3, "carbon_fiber": 2, "credits": 80},
+		{"titanium_alloy": 3, "circuits": 2, "credits": 210}
+	]
+},
+"cargo_rack": {
+	"name": "Cargo Rack", "effect": "cargo_cap", "per_level": 8.0, "max_level": 3,
+	"desc": "Straps extra cargo pods into your ship. +8 cargo capacity per level.",
+	"costs": [
+		{"ferrite_plate": 6, "credits": 100},
+		{"titanium_alloy": 6, "ferrite_plate": 6, "credits": 240},
+		{"titanium_alloy": 12, "carbon_fiber": 4, "credits": 520}
+	]
+},
+"suit_plating": {
+	"name": "Suit Plating", "effect": "suit_armor", "per_level": 0.08, "max_level": 3,
+	"desc": "Laminate suit plates. Reduces on-foot damage taken by 8% per level.",
+	"costs": [
+		{"ferrite_plate": 5, "carbon_fiber": 2, "credits": 110},
+		{"titanium_alloy": 5, "carbon_fiber": 4, "credits": 260},
+		{"titanium_alloy": 10, "lumen_lens": 2, "credits": 580}
+	]
+}
+}
