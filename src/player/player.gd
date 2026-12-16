@@ -184,6 +184,9 @@ func _on_screen_opened(d: Dictionary) -> void:
 		_map_block_frame = Engine.get_physics_frames() + 2
 	elif nm == "logbook":
 		_map_block_frame = Engine.get_physics_frames() + 2
+	elif nm == "tactical":
+		_map_block_frame = Engine.get_physics_frames() + 2
+		Game.set_player_mode(C.PM_TACTICAL)
 
 func _on_screen_closed(d: Dictionary) -> void:
 	var nm := str(d.get("name", ""))
@@ -222,6 +225,13 @@ func _on_screen_closed(d: Dictionary) -> void:
 			_set_state(restore)
 	elif nm == "logbook":
 		_map_block_frame = Engine.get_physics_frames() + 2
+	elif nm == "tactical":
+		_map_block_frame = Engine.get_physics_frames() + 2
+		if Game.player_mode == C.PM_TACTICAL:
+			if state == State.ON_FOOT:
+				Game.set_player_mode(C.PM_ON_FOOT)
+			else:
+				Game.set_player_mode(_pilot_vessel_mode())
 
 ## The planet base manager created by main.gd (null in stripped-down test scenes).
 func _bases() -> BaseManager:
@@ -328,6 +338,8 @@ func set_vessel(v: Vessel) -> void:
 		vessel = null
 	if state == State.ON_FOOT or state == State.DEAD or (state == State.LANDED and landed_cleared):
 		_set_state(State.PILOT)
+	if (state == State.PILOT or state == State.LANDED) and (Game.player_mode == C.PM_PILOT or Game.player_mode == C.PM_DRONE):
+		Game.set_player_mode(_pilot_vessel_mode())
 	if _atmo_planet != null and not is_instance_valid(_atmo_planet):
 		_atmo_planet = null
 		_atmo_name = ""
@@ -339,6 +351,15 @@ func set_vessel(v: Vessel) -> void:
 			cam.set_target(v, _vessel_radius(v))
 		else:
 			cam.set_target(null, 0.0)
+
+func _is_drone_vessel(v: Vessel) -> bool:
+	return v != null and is_instance_valid(v) and (v.kind == "drone" or (v.design != null and v.design.kind == "drone"))
+
+## Player mode while at the helm: PM_DRONE when piloting a drone vessel, otherwise PM_PILOT.
+func _pilot_vessel_mode() -> int:
+	if _vessel_valid() and _is_drone_vessel(vessel):
+		return C.PM_DRONE
+	return C.PM_PILOT
 
 ## Half-diagonal of a vessel's footprint in world px (camera framing radius).
 func _vessel_radius(v: Vessel) -> float:
@@ -655,6 +676,7 @@ func sit_at_helm() -> bool:
 	seated = true
 	_write_neutral_to(vessel)
 	_set_state(State.PILOT)
+	Game.set_player_mode(_pilot_vessel_mode())
 	_update_pilot_visibility()
 	var cam := Game.camera as CameraRig
 	if cam != null and is_instance_valid(cam):
@@ -1224,7 +1246,14 @@ func prompt_text() -> String:
 				var wn := "wreck"
 				if scrap.design != null and scrap.design.name != "":
 					wn = scrap.design.name
+				if not boarding.is_docked(vessel) and salvage_claim_candidate() != null:
+					return "%s: Claim %s / Scrap" % [key, wn]
 				return "%s: Scrap %s" % [key, wn]
+		if _vessel_valid() and not boarding.is_docked(vessel):
+			var claim := salvage_claim_candidate()
+			if claim != null:
+				var cname := str(claim.design.name) if claim.design != null else "derelict"
+				return "%s: Claim %s" % [key, cname]
 		if _vessel_valid() and can_leave_cockpit():
 			return "%s: Leave cockpit" % key
 		return ""
@@ -1334,6 +1363,9 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
 			if _open_logbook():
 				return
+		if Input.is_action_just_pressed("tactical") and Engine.get_physics_frames() > _map_block_frame:
+			if open_tactical_map() != null:
+				return
 		if Input.is_action_just_pressed("scan"):
 			_call_scanner_scan()
 		# Taking off with L while outside on the surface remote-seats the pilot and lifts off.
@@ -1349,6 +1381,9 @@ func _physics_process(delta: float) -> void:
 				return
 		if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
 			if _open_logbook():
+				return
+		if Input.is_action_just_pressed("tactical") and Engine.get_physics_frames() > _map_block_frame:
+			if open_tactical_map() != null:
 				return
 		if Input.is_action_just_pressed("scan"):
 			_call_scanner_scan()
@@ -1375,6 +1410,10 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("logbook") and Engine.get_physics_frames() > _map_block_frame:
 		_write_neutral()
 		if _open_logbook():
+			return
+	if Input.is_action_just_pressed("tactical") and Engine.get_physics_frames() > _map_block_frame:
+		_write_neutral()
+		if open_tactical_map() != null:
 			return
 	if Input.is_action_just_pressed("scan"):
 		_call_scanner_scan()
@@ -1442,15 +1481,41 @@ func _handle_pilot_interact(delta: float) -> void:
 		elif f_up:
 			_f_consumed = false
 		return
-	# Not docked: tap F to scrap a derelict in reach, otherwise leave the cockpit.
+	# Not docked: tap F to claim a nearby derelict (claim wins when both apply), else scrap a
+	# wreck in reach, otherwise leave the cockpit.
 	_f_hold_active = false
 	_f_consumed = false
 	if f_just:
+		if _try_salvage_claim():
+			return
 		var scrap := _scrap_target()
 		if scrap != null:
 			_scrap_vessel(scrap)
 		else:
 			enter_on_foot()
+
+## Nearest unowned derelict/wreck within salvage claim range of the piloted vessel (or null).
+func salvage_claim_candidate() -> Vessel:
+	if not _vessel_valid():
+		return null
+	var fleet := FleetManager.current()
+	if fleet == null:
+		return null
+	return fleet.salvage_claim_candidate(vessel)
+
+## Claims a nearby unowned derelict/wreck through the salvage interact (F).
+func _try_salvage_claim() -> bool:
+	var cand := salvage_claim_candidate()
+	if cand == null:
+		return false
+	var fleet := FleetManager.current()
+	if fleet == null or not fleet.claim_vessel(cand):
+		return false
+	Sfx.play("hack_ok", 0.8)
+	var nm := str(cand.design.name) if cand.design != null else "derelict"
+	Ev.toast("Salvaged %s — open the tactical map (T) to take control." % nm, "good")
+	Ev.emit("derelict_claimed", {"vessel": cand})
+	return true
 
 ## Writes the flight actions into the vessel's control dictionary (local x fwd, local y right).
 func _write_pilot_controls(v: Vessel) -> void:
@@ -1599,6 +1664,23 @@ func _place_vessel_in_system(sys: StarSystem, pos: Vector2, rot: float) -> void:
 		cam.set_zoom_goal(0.0)
 		cam.reset_zoom_nudge()
 		cam.set_target(v, _vessel_radius(v))
+
+## Tactical map action (T): opens the paused "tactical" screen in PILOT, ON_FOOT or LANDED.
+## Returns the screen node or null when the screen is not available / not allowed.
+func open_tactical_map() -> Node:
+	if state != State.PILOT and state != State.ON_FOOT and state != State.LANDED:
+		return null
+	var ui := Game.ui as ScreenManager
+	if ui == null or not is_instance_valid(ui):
+		return null
+	if not ui.has_screen("tactical"):
+		return null
+	_map_block_frame = Engine.get_physics_frames() + 2
+	if ui.is_open("tactical"):
+		return ui.open("tactical", {})
+	if state == State.PILOT:
+		_write_neutral()
+	return ui.open("tactical", {})
 
 func open_galaxy_map() -> Node:
 	if state != State.PILOT:

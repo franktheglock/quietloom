@@ -390,9 +390,6 @@ func hire_crew(station: Variant, index: int) -> Dictionary:
 	var acc := access_allows(station, "trade")
 	if not bool(acc.get("ok", false)):
 		return {"ok": false, "reason": str(acc.get("reason", "Refused."))}
-	var fleet := _fleet()
-	if fleet != null and fleet.has_method("hire_crew"):
-		return fleet.call("hire_crew", station, index)
 	if crew_roster_data.size() >= CREW_MAX:
 		return {"ok": false, "reason": "Crew roster full (%d max)." % CREW_MAX}
 	var applicants := crew_applicants(station)

@@ -1,0 +1,90 @@
+{
+  "crew": {
+    "mechanic": {
+      "name": "Mechanic",
+      "cost": 180,
+      "desc": "Repairs hull and parts over time while the ship is out of combat.",
+      "repair_hp_per_sec": 6.0,
+      "out_of_combat_range": 1400.0
+    },
+    "gunner": {
+      "name": "Gunner",
+      "cost": 220,
+      "desc": "Boosts the fire rate of every weapon aboard the ship.",
+      "fire_rate_bonus": 0.25
+    },
+    "marine": {
+      "name": "Marine",
+      "cost": 160,
+      "desc": "Defends against boarders: hurts and slows hostile intruders aboard.",
+      "boarder_dps": 6.0,
+      "stun_every": 2.5,
+      "stun_seconds": 1.0
+    }
+  },
+  "orders": {
+    "move": {"label": "Move", "key": "", "desc": "Fly to the marked point and hold."},
+    "attack": {"label": "Attack", "key": "", "desc": "Engage the marked vessel."},
+    "guard": {"label": "Guard", "key": "G", "desc": "Hold near a point or escort a vessel, engaging hostiles in range."},
+    "mine": {"label": "Mine", "key": "M", "desc": "Mine the marked planet, asteroid field or rock."},
+    "salvage": {"label": "Salvage", "key": "V", "desc": "Collect the marked salvage pickup or wreck."},
+    "return": {"label": "Return", "key": "R", "desc": "Dock back into the carrier's bay or hangar."},
+    "auto": {"label": "Auto", "key": "A", "desc": "Act autonomously: engage hostiles in sensor range, otherwise guard the carrier."}
+  },
+  "drone": {
+    "recover_range": 420.0,
+    "launch_offset": 70.0,
+    "guard_radius": 150.0,
+    "attack_band": 260.0,
+    "guard_engage_range": 720.0,
+    "mine_range": 140.0,
+    "salvage_range": 80.0,
+    "mine_tick": 0.2,
+    "mine_power": 1.0,
+    "salvage_tick": 0.25,
+    "auto_min_range": 700.0,
+    "max_speed": 300.0
+  },
+  "enemy_fleets": {
+    "enabled": true,
+    "first_wave_delay": 55.0,
+    "min_interval": 80.0,
+    "max_interval": 120.0,
+    "max_fleets": 1,
+    "escorts_min": 2,
+    "escorts_max": 4,
+    "drones": 3,
+    "max_drones_spawned": 6,
+    "ring_min": 2200.0,
+    "ring_max": 2800.0,
+    "spawn_clear_px": 170.0,
+    "despawn_distance": 8000.0,
+    "leader_dead_timeout": 25.0,
+    "drone_launch_interval": 22.0,
+    "drone_launch_range": 3200.0,
+    "board_range": 560.0,
+    "board_cooldown": 24.0,
+    "board_party_size": 2,
+    "board_max_total": 6,
+    "board_slow_speed": 70.0,
+    "board_hull_frac": 0.55,
+    "tier_budgets": {
+      "1": {"carrier": 14500, "escort_gunship": 4600, "escort_fighter": 2800, "drone": 1200},
+      "2": {"carrier": 17500, "escort_gunship": 5800, "escort_fighter": 3400, "drone": 1450},
+      "3": {"carrier": 21000, "escort_gunship": 7200, "escort_fighter": 4200, "drone": 1800}
+    }
+  },
+  "tactical": {
+    "view_radius": 3500.0,
+    "panel_width": 384.0,
+    "pick_radius_px": 18.0,
+    "order_keys": {
+      "guard": "G",
+      "mine": "M",
+      "salvage": "V",
+      "return": "R",
+      "auto": "A",
+      "take_control": "C"
+    }
+  }
+}
