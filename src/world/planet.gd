@@ -76,6 +76,8 @@ var _has_streamed: bool = false
 var _last_creature_cell: Vector2i = Vector2i(2147483, 2147483)
 var _creature_cells: Dictionary = {}     # Vector2i -> Array[Creature]
 var _ready_done: bool = false
+var _last_sky_tint: Color = Color(-1.0, -1.0, -1.0, -1.0)
+var _last_sky_sun: Vector2 = Vector2(2.0, 2.0)
 
 ## Time of day in 0..1 (0 dawn, 0.25 noon, 0.5 dusk, 0.75 midnight). Advances with Game.time
 ## once per `day_length` seconds; assigning it re-anchors the cycle.
@@ -189,6 +191,8 @@ func setup(body_seed: int, p_biome_id: String, radius_px: float, center_px: Vect
 	_last_stream_center = center
 	_creature_cells.clear()
 	_last_creature_cell = Vector2i(2147483, 2147483)
+	_last_sky_tint = Color(-1.0, -1.0, -1.0, -1.0)
+	_last_sky_sun = Vector2(2.0, 2.0)
 	_update_sky()
 	_apply_view_mode()
 
@@ -331,10 +335,18 @@ func _update_sky() -> void:
 		return
 	var t := time_of_day
 	sun_dir = Vector2(cos(t * TAU), -sin(t * TAU))
+	# Assigning CanvasModulate.color / shader uniforms dirties the canvas and material, so skip
+	# the write when the value is visually unchanged (very slow day cycles, static weather).
 	if canvas_modulate != null:
-		canvas_modulate.color = current_tint()
+		var tint := current_tint()
+		if absf(tint.r - _last_sky_tint.r) > 0.001 or absf(tint.g - _last_sky_tint.g) > 0.001 \
+				or absf(tint.b - _last_sky_tint.b) > 0.001:
+			canvas_modulate.color = tint
+			_last_sky_tint = tint
 	if orb_sprite != null and orb_sprite.material is ShaderMaterial:
-		(orb_sprite.material as ShaderMaterial).set_shader_parameter("sun_dir", sun_dir)
+		if sun_dir.distance_squared_to(_last_sky_sun) > 1.0e-6:
+			(orb_sprite.material as ShaderMaterial).set_shader_parameter("sun_dir", sun_dir)
+			_last_sky_sun = sun_dir
 
 ## Combined day/night + weather visibility tint for the CanvasModulate.
 func current_tint() -> Color:

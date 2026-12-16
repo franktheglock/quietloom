@@ -16,6 +16,9 @@ const LAMP_COL := Color(1.0, 0.88, 0.58, 1.0)
 const REFINER_TIME := 4.0
 const FAB_TIME := 4.0
 const MINE_TIME := 3.0
+## Redraw rates (Hz) for performance tiers 0..3. Animations are procedural and slow (pulses, spins,
+## drills), so 30 Hz is visually smooth and halves canvas redraw/CPU cost; lower tiers trade more.
+const REDRAW_HZ: Array[float] = [30.0, 15.0, 10.0, 8.0]
 
 var base: PlayerBase = null
 var planet: Node2D = null
@@ -23,12 +26,33 @@ var lamps: Dictionary = {}         # Vector2i -> PointLight2D
 var time: float = 0.0
 var _light_tex: Texture2D = null
 
+# --- throttling / caches (perf) -------------------------------------------------------------
+var redraw_requests: int = 0
+var draw_count: int = 0
+var _redraw_acc: float = 0.0
+var _redraw_interval: float = 1.0 / 30.0
+var _perf_tier: int = 0
+var _perf_cb: Callable
+var _cached_origins: Array[Vector2i] = []
+var _origins_count: int = -1
+var _ore_cache: Array[Dictionary] = []
+var _ore_sig_count: int = -1
+var _ore_sig_rev: int = -1
+var _ore_sig_planet: int = 0
+var origin_cache_builds: int = 0
+var ore_cache_builds: int = 0
+
 func _init() -> void:
 	z_index = 4
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 func _ready() -> void:
 	set_process(true)
+	_perf_cb = Callable(self, "_on_perf_tier_changed")
+	if has_node("/root/Ev"):
+		Ev.on("perf_tier_changed", _perf_cb)
+	if Settings.has_method("get_perf_tier"):
+		_apply_perf_tier(int(Settings.get_perf_tier()))
 	sync_lamps()
 
 func bind(p_base: PlayerBase, p_planet: Node2D) -> void:
@@ -36,6 +60,8 @@ func bind(p_base: PlayerBase, p_planet: Node2D) -> void:
 	planet = p_planet
 	if base != null:
 		base.view = self
+	_origins_count = -1
+	_ore_sig_count = -1
 	sync_lamps()
 	queue_redraw()
 
@@ -43,10 +69,47 @@ func _process(delta: float) -> void:
 	if base == null or not visible:
 		return
 	time += delta
+	_redraw_acc += delta
+	if _redraw_acc >= _redraw_interval:
+		_redraw_acc = 0.0
+		redraw_requests += 1
+		queue_redraw()
+
+func _on_perf_tier_changed(data: Dictionary) -> void:
+	_apply_perf_tier(int(data.get("tier", _perf_tier)))
+
+func _apply_perf_tier(tier: int) -> void:
+	var t: int = clampi(tier, 0, REDRAW_HZ.size() - 1)
+	if t == _perf_tier and _perf_cb.is_valid():
+		return
+	_perf_tier = t
+	_redraw_interval = 1.0 / REDRAW_HZ[t]
+	if _perf_tier >= 1:
+		# Under load, drop the per-lamp PointLight2D lights (the drawn lamp glow stays).
+		for k_v: Variant in lamps:
+			var l_v: Variant = lamps[k_v]
+			if l_v is PointLight2D and is_instance_valid(l_v):
+				(l_v as PointLight2D).enabled = false
+				(l_v as PointLight2D).visible = false
+	elif base != null:
+		sync_lamps()
 	queue_redraw()
+
+func get_redraw_interval() -> float:
+	return _redraw_interval
+
+func get_perf_tier() -> int:
+	return _perf_tier
+
+## Drops cached origin / ore-glow data (call after module edits if not going through sync_lamps).
+func invalidate_cache() -> void:
+	_origins_count = -1
+	_ore_sig_count = -1
 
 ## Updates PointLight2D positions/energy and prunes removed lamps.
 func sync_lamps() -> void:
+	_origins_count = -1
+	_ore_sig_count = -1
 	if base == null or planet == null or not is_instance_valid(planet):
 		_clear_lamps()
 		return
@@ -78,12 +141,13 @@ func sync_lamps() -> void:
 		var powered := bool(base.powered.get(origin, enabled))
 		var ratio := clampf(base.power_ratio, 0.0, 1.0)
 		light.position = base.module_world_center(m)
-		light.enabled = enabled and powered
+		var lit: bool = enabled and powered and _perf_tier == 0
+		light.enabled = lit
 		if enabled and powered:
 			light.energy = 0.08 + 0.46 * ratio
 		else:
 			light.energy = 0.0
-		light.visible = light.enabled
+		light.visible = lit
 	for k_v: Variant in lamps.keys():
 		if wanted.has(k_v):
 			continue
@@ -106,6 +170,8 @@ func get_lamp_light(origin: Vector2i) -> PointLight2D:
 	return null
 
 func _exit_tree() -> void:
+	if _perf_cb.is_valid() and has_node("/root/Ev"):
+		Ev.off("perf_tier_changed", _perf_cb)
 	_clear_lamps()
 	_light_tex = null
 
@@ -147,11 +213,12 @@ func _led_col(origin: Vector2i, m: Dictionary, powered: bool) -> Color:
 	return LED_AMBER
 
 func _draw() -> void:
+	draw_count += 1
 	if base == null or planet == null or not is_instance_valid(planet):
 		return
 	_draw_ore_glows()
-	var origins := base.sorted_origins()
-	for o_v: Variant in origins:
+	var origins: Array[Vector2i] = _sorted_origins_cached()
+	for o_v: Vector2i in origins:
 		if not base.modules.has(o_v):
 			continue
 		var m: Dictionary = base.modules[o_v]
@@ -162,12 +229,38 @@ func _draw() -> void:
 	_draw_shield()
 	_draw_tracers()
 
-## Soft pulsing glow on mineable vein tiles adjacent to enabled auto-miners.
-func _draw_ore_glows() -> void:
+func _sorted_origins_cached() -> Array[Vector2i]:
+	if base.modules.size() != _origins_count:
+		_cached_origins = base.sorted_origins()
+		_origins_count = base.modules.size()
+		origin_cache_builds += 1
+	return _cached_origins
+
+func _world_revision() -> int:
+	if planet != null and is_instance_valid(planet):
+		var w_v: Variant = planet.get("world")
+		if w_v is TileWorld:
+			return (w_v as TileWorld).get_revision()
+	return 0
+
+## Soft pulsing glow on mineable vein tiles adjacent to enabled auto-miners. The vein list is
+## rebuilt only when modules or tiles change (was scanning 9 tiles x miners x DB.tile every draw).
+func _refresh_ore_cache() -> void:
 	if base == null or planet == null or not is_instance_valid(planet):
 		return
 	if not (planet.has_method("tile_at_tile") or planet.has_method("tile_at")):
 		return
+	var count: int = base.modules.size()
+	var rev: int = _world_revision()
+	var pid: int = planet.get_instance_id()
+	if count == _ore_sig_count and rev == _ore_sig_rev and pid == _ore_sig_planet:
+		return
+	_ore_cache.clear()
+	_ore_sig_count = count
+	_ore_sig_rev = rev
+	_ore_sig_planet = pid
+	ore_cache_builds += 1
+	var offs: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]
 	for o_v: Variant in base.modules:
 		var m: Dictionary = base.modules[o_v]
 		if str(m.get("id", "")) != "miner" or not bool(m.get("enabled", true)):
@@ -176,7 +269,7 @@ func _draw_ore_glows() -> void:
 		if not (ov is Vector2i):
 			continue
 		var o: Vector2i = ov as Vector2i
-		for off: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+		for off: Vector2i in offs:
 			var tx := o.x + off.x
 			var ty := o.y + off.y
 			var tid := _tile_id_at(tx, ty)
@@ -196,11 +289,20 @@ func _draw_ore_glows() -> void:
 			var wp_v: Variant = planet.call("tile_to_world", tx, ty)
 			if not (wp_v is Vector2):
 				continue
-			var wp: Vector2 = wp_v as Vector2
-			var pulse := 0.5 + 0.5 * sin(time * 2.6 + float(tx * 7 + ty * 13) * 0.21)
-			draw_circle(wp, 9.0, Color(col.r, col.g, col.b, 0.10 + 0.08 * pulse))
-			draw_circle(wp, 3.6, Color(col.r, col.g, col.b, 0.28 + 0.25 * pulse))
-			draw_circle(wp + Vector2(-2.0, -2.0) * (0.4 + 0.3 * pulse), 1.2, Color(1.0, 0.96, 0.8, 0.55 + 0.35 * pulse))
+			_ore_cache.append({"wp": wp_v as Vector2, "col": col, "phase": float(tx * 7 + ty * 13) * 0.21})
+
+func _draw_ore_glows() -> void:
+	_refresh_ore_cache()
+	for item: Dictionary in _ore_cache:
+		var col: Color = item["col"]
+		var wp: Vector2 = item["wp"]
+		var pulse := 0.5 + 0.5 * sin(time * 2.6 + float(item["phase"]))
+		draw_circle(wp, 9.0, Color(col.r, col.g, col.b, 0.10 + 0.08 * pulse))
+		draw_circle(wp, 3.6, Color(col.r, col.g, col.b, 0.28 + 0.25 * pulse))
+		draw_circle(wp + Vector2(-2.0, -2.0) * (0.4 + 0.3 * pulse), 1.2, Color(1.0, 0.96, 0.8, 0.55 + 0.35 * pulse))
+
+func get_ore_glow_cache_size() -> int:
+	return _ore_cache.size()
 
 func _tile_id_at(tx: int, ty: int) -> int:
 	if planet.has_method("tile_at_tile"):

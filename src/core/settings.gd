@@ -22,8 +22,30 @@ const DEFAULTS := {
 	"screen_shake": 1.0,
 	"auto_pause_aim": true,     # pause again after each queued action in pause-and-aim
 	"flight_assist": true,
+	"auto_perf": true,          # adaptive performance safety net (drops optional effects under load)
 	"keybinds": {},             # action -> {key: int} or {mouse: int}; see Keys
 }
+
+# --- adaptive performance safety net ---------------------------------------------------------
+# A lightweight frame-time watchdog. It never changes gameplay or saved settings: it only raises
+# a runtime "performance tier" (0 normal .. 3 critical) that optional-effect modules read
+# (GI, FX, BaseView lamps/redraw rate, ...). Rising is quick (about a second of sustained slow
+# frames); falling is deliberately slow so quality does not oscillate.
+const PERF_TIER_MAX := 3
+const PERF_EMA_ALPHA := 0.12
+const PERF_WARMUP_MS := 2500.0
+const PERF_RISE_SECONDS := 1.2
+const PERF_FALL_SECONDS := 7.0
+const PERF_SAMPLE_CLAMP_MS := 500.0
+## Upper EMA frame-time bounds (ms) used to pick a target tier.
+const PERF_TIER_MS: Array[float] = [24.0, 40.0, 70.0]
+
+var _perf_tier: int = 0
+var _perf_ema_ms: float = 16.7
+var _perf_elapsed: float = 0.0
+var _perf_over: float = 0.0
+var _perf_under: float = 0.0
+var _perf_frames: int = 0
 
 const PRESETS := {
 	"Low": {"gi": false, "shadows": false, "glow": false, "particles": 0.4, "debris": false, "res_scale": 0.75},
@@ -38,6 +60,94 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	load_settings()
 	apply()
+
+func _process(delta: float) -> void:
+	# The watchdog runs only in a real windowed game: headless tests run with fixed frame steps
+	# and should never see adaptive degradation.
+	if DisplayServer.get_name() == "headless":
+		return
+	if not bool(get_value("auto_perf")):
+		return
+	feed_frame_ms(delta * 1000.0, delta)
+
+## Current runtime performance tier (0 normal, 1 mild, 2 heavy, 3 critical).
+func get_perf_tier() -> int:
+	return _perf_tier
+
+## Forces a performance tier immediately (guard, tests, debug). Emits "perf_tier_changed".
+func set_perf_tier(tier: int, reason: String = "manual") -> void:
+	var t: int = clampi(tier, 0, PERF_TIER_MAX)
+	if t == _perf_tier:
+		return
+	var prev: int = _perf_tier
+	_perf_tier = t
+	_perf_over = 0.0
+	_perf_under = 0.0
+	if is_inside_tree() and has_node("/root/Ev"):
+		Ev.emit("perf_tier_changed", {"tier": _perf_tier, "prev": prev, "reason": reason, "ema_ms": _perf_ema_ms})
+
+## Clears the adaptive state back to tier 0 without touching saved settings.
+func reset_perf() -> void:
+	_perf_ema_ms = 16.7
+	_perf_elapsed = 0.0
+	_perf_over = 0.0
+	_perf_under = 0.0
+	_perf_frames = 0
+	set_perf_tier(0, "reset")
+
+## Feeds one frame-time sample (milliseconds) into the watchdog; returns the resulting tier.
+## `dt` is the frame delta in seconds (defaults to ms / 1000). Called once per process frame in a
+## real game and directly by tests for deterministic behaviour.
+func feed_frame_ms(ms: float, dt: float = -1.0) -> int:
+	if dt <= 0.0:
+		dt = ms / 1000.0
+	if ms < 0.0 or dt <= 0.0:
+		return _perf_tier
+	var sample: float = clampf(ms, 0.0, PERF_SAMPLE_CLAMP_MS)
+	# An intentional FPS cap (e.g. 30 fps) is not slowness: measure the frame cost above the cap.
+	var cap: int = int(get_value("fps_cap"))
+	if cap > 0:
+		var cap_ms: float = 1000.0 / float(cap)
+		if sample > cap_ms:
+			sample = 16.0 + (sample - cap_ms)
+	_perf_frames += 1
+	_perf_ema_ms = lerpf(_perf_ema_ms, sample, PERF_EMA_ALPHA)
+	_perf_elapsed += dt
+	if _perf_elapsed < PERF_WARMUP_MS / 1000.0:
+		return _perf_tier
+	var target: int = 0
+	if _perf_ema_ms > PERF_TIER_MS[2]:
+		target = 3
+	elif _perf_ema_ms > PERF_TIER_MS[1]:
+		target = 2
+	elif _perf_ema_ms > PERF_TIER_MS[0]:
+		target = 1
+	if target > _perf_tier:
+		_perf_over += dt
+		_perf_under = 0.0
+		if _perf_over >= PERF_RISE_SECONDS:
+			set_perf_tier(target, "guard")
+	elif target < _perf_tier:
+		_perf_under += dt
+		_perf_over = 0.0
+		if _perf_under >= PERF_FALL_SECONDS:
+			set_perf_tier(_perf_tier - 1, "recover")
+	else:
+		_perf_over = 0.0
+		_perf_under = 0.0
+	return _perf_tier
+
+## Snapshot for tests / tooling.
+func perf_stats() -> Dictionary:
+	return {
+		"tier": _perf_tier,
+		"ema_ms": _perf_ema_ms,
+		"elapsed": _perf_elapsed,
+		"frames": _perf_frames,
+		"over": _perf_over,
+		"under": _perf_under,
+		"auto_perf": bool(get_value("auto_perf")),
+	}
 
 func get_value(key: String) -> Variant:
 	return data.get(key, DEFAULTS.get(key))

@@ -84,6 +84,9 @@ var _last_dt: float = 1.0 / 60.0
 
 var _pending: Array[Dictionary] = []
 var _was_drawing: bool = false
+var _perf_tier: int = 0
+var _perf_cb: Callable
+const PERF_DENSITY: Array[float] = [1.0, 0.85, 0.6, 0.35]
 
 # Recent part destruction: lets fx_explosion inherit the vessel's velocity when the payload has none.
 var _last_part_pos: Vector2 = Vector2.ZERO
@@ -109,6 +112,8 @@ func _ready() -> void:
 	Ev.on("fx_hit", _on_fx_hit)
 	Ev.on("fx_lightning", _on_fx_lightning)
 	Ev.on("settings_changed", _on_settings_changed)
+	_perf_cb = Callable(self, "_on_perf_tier_changed")
+	Ev.on("perf_tier_changed", _perf_cb)
 	_apply_settings()
 
 func _exit_tree() -> void:
@@ -120,6 +125,19 @@ func _exit_tree() -> void:
 	Ev.off("fx_hit", _on_fx_hit)
 	Ev.off("fx_lightning", _on_fx_lightning)
 	Ev.off("settings_changed", _on_settings_changed)
+	if _perf_cb.is_valid():
+		Ev.off("perf_tier_changed", _perf_cb)
+
+func _on_perf_tier_changed(_data: Dictionary) -> void:
+	_apply_settings()
+
+## Current runtime performance tier applied to optional FX (0 normal .. 3 critical).
+func get_perf_tier() -> int:
+	return _perf_tier
+
+## Effective particle density after the adaptive tier multiplier.
+func effective_density() -> float:
+	return _density
 
 # =============================================================================================
 # Construction
@@ -222,17 +240,27 @@ func _apply_settings() -> void:
 	var preset: String = str(Settings.get_value("gfx_preset"))
 	var base_cap: int = int(PRESET_CAPACITY.get(preset, DEFAULT_CAPACITY))
 	var light_cap: int = int(PRESET_LIGHTS.get(preset, DEFAULT_LIGHTS))
-	_density = clampf(float(Settings.get_value("particles")), 0.0, 1.0)
+	_perf_tier = int(Settings.get_perf_tier()) if Settings.has_method("get_perf_tier") else 0
+	var base_density: float = clampf(float(Settings.get_value("particles")), 0.0, 1.0)
+	# Adaptive tier: fewer particles/lights and no shadows/glow under sustained load. Capacity is
+	# kept so live particles are not dropped and recovery is instant.
+	_density = base_density * PERF_DENSITY[clampi(_perf_tier, 0, PERF_DENSITY.size() - 1)] if base_density > 0.0 else 0.0
 	density = _density
 	_debris_on = bool(Settings.get_value("debris"))
 	_shadows_on = bool(Settings.get_value("shadows"))
+	if _perf_tier >= 1:
+		_shadows_on = false
+	if _perf_tier >= 2:
+		light_cap = 0
+	elif _perf_tier == 1:
+		light_cap = mini(light_cap, 4)
 	var new_cap: int = 0
-	if base_cap > 0 and _density > 0.0:
-		new_cap = int(round(float(base_cap) * _density))
+	if base_cap > 0 and base_density > 0.0:
+		new_cap = int(round(float(base_cap) * base_density))
 	if new_cap != pool.capacity:
 		pool.resize(new_cap)
 	if _environment != null:
-		_environment.glow_enabled = bool(Settings.get_value("glow"))
+		_environment.glow_enabled = bool(Settings.get_value("glow")) and _perf_tier < 2
 	_rebuild_lights(light_cap, _shadows_on)
 	if new_cap <= 0:
 		# Zero capacity: nothing can be emitted, so drop any transient state and stop processing.

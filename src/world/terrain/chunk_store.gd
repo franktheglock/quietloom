@@ -25,6 +25,10 @@ var last_stream_ms: float = 0.0
 var last_generated: int = 0
 var last_unloaded: int = 0
 var last_render_ms: float = 0.0
+var stream_calls: int = 0
+var stream_skips: int = 0
+var _last_bounds: Rect2i = Rect2i()
+var _bounds_valid: bool = false
 
 func setup(p_root: Node2D, p_world: TileWorld, p_gen: TerrainGen, p_origin: Vector2, p_radius: float, p_seed: int) -> void:
 	root = p_root
@@ -36,6 +40,9 @@ func setup(p_root: Node2D, p_world: TileWorld, p_gen: TerrainGen, p_origin: Vect
 	_center_offset = Vector2(radius, radius)
 	_loaded.clear()
 	_edits.clear()
+	_bounds_valid = false
+	stream_calls = 0
+	stream_skips = 0
 
 # --- queries (works even for chunks that are not loaded/rendered) ---------------------------
 
@@ -122,6 +129,13 @@ func _free_entry(e: Dictionary) -> void:
 	e["mask"] = null
 
 func _render_data(cc: Vector2i, data: PackedByteArray, entry: Dictionary) -> void:
+	var existing_sprite: Variant = entry.get("sprite", null)
+	if existing_sprite == null and not _chunk_intersects_disc(cc):
+		# Chunk lies entirely outside the planet disc: skip the 512x512 texture blit entirely.
+		entry["texture"] = null
+		entry["mask"] = null
+		entry["has_liquid"] = false
+		return
 	# neighbours for edge shading continuity across chunk borders
 	var right_col := PackedByteArray()
 	var bottom_row := PackedByteArray()
@@ -157,6 +171,7 @@ func _render_data(cc: Vector2i, data: PackedByteArray, entry: Dictionary) -> voi
 func load_chunk(cc: Vector2i) -> bool:
 	if _loaded.has(cc):
 		return false
+	_bounds_valid = false
 	var data := gen.generate_chunk(cc)
 	if _edits.has(cc):
 		var e: Dictionary = _edits[cc]
@@ -173,6 +188,7 @@ func load_chunk(cc: Vector2i) -> bool:
 func unload_chunk(cc: Vector2i) -> bool:
 	if not _loaded.has(cc):
 		return false
+	_bounds_valid = false
 	var entry: Dictionary = _loaded[cc]
 	_free_entry(entry)
 	_loaded.erase(cc)
@@ -180,6 +196,7 @@ func unload_chunk(cc: Vector2i) -> bool:
 	return true
 
 func unload_all() -> void:
+	_bounds_valid = false
 	for cc_v: Variant in _loaded.keys():
 		var entry: Dictionary = _loaded[cc_v]
 		_free_entry(entry)
@@ -188,6 +205,8 @@ func unload_all() -> void:
 
 ## Re-renders loaded chunks flagged dirty in the TileWorld.
 func consume_dirty() -> int:
+	if not world.has_dirty():
+		return 0
 	var dirty := world.dirty_chunks()
 	if dirty.is_empty():
 		return 0
@@ -205,6 +224,7 @@ func consume_dirty() -> int:
 
 func stream(view_center: Vector2, view_size: Vector2) -> void:
 	var t0 := Time.get_ticks_usec()
+	stream_calls += 1
 	last_generated = 0
 	last_unloaded = 0
 	var half := view_size * 0.5
@@ -216,6 +236,13 @@ func stream(view_center: Vector2, view_size: Vector2) -> void:
 	var c0y := floori(ry0 / float(CHUNK_PX))
 	var c1x := floori((rx1 - 0.001) / float(CHUNK_PX))
 	var c1y := floori((ry1 - 0.001) / float(CHUNK_PX))
+	var bounds := Rect2i(c0x, c0y, c1x - c0x, c1y - c0y)
+	# Fast path: same view bounds and nothing was loaded/unloaded since the last stream pass,
+	# so the loaded set is already complete.
+	if _bounds_valid and bounds == _last_bounds:
+		stream_skips += 1
+		last_stream_ms = float(Time.get_ticks_usec() - t0) / 1000.0
+		return
 	# unload chunks beyond view + MARGIN_UNLOAD
 	var to_unload: Array = []
 	for cc_v: Variant in _loaded:
@@ -240,6 +267,8 @@ func stream(view_center: Vector2, view_size: Vector2) -> void:
 		var cc3: Vector2i = item[1]
 		if load_chunk(cc3):
 			last_generated += 1
+	_last_bounds = bounds
+	_bounds_valid = true
 	var t1 := Time.get_ticks_usec()
 	last_stream_ms = float(t1 - t0) / 1000.0
 	if last_generated > 0:

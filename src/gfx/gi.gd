@@ -77,6 +77,14 @@ var _built_size: Vector2i = Vector2i.ZERO
 var _active: bool = false
 var _pre_connected: bool = false
 var _settings_cb: Callable
+var _perf_cb: Callable
+
+# Last uniform values pushed to the shaders; unchanged values are not re-sent every frame.
+var _last_view_size: Vector2i = Vector2i.ZERO
+var _last_em_val: float = -1.0
+var _last_falloff: float = -1.0
+var _last_strength: float = -1.0
+var _last_max_boost: float = -1.0
 
 # --- per-frame submissions -------------------------------------------------------------
 var _rect_xf: Array[Transform2D] = []
@@ -169,6 +177,17 @@ func clear_frame() -> void:
 func sync_settings() -> void:
 	_sync_settings()
 
+## Applies the adaptive performance tier (Settings.get_perf_tier()) to a requested quality:
+## tier 0 keeps it, tier 1 caps at QUALITY_LOW, tier >= 2 turns GI off (zero per-frame cost).
+static func perf_adjusted_quality(q: int, tier: int) -> int:
+	if q <= QUALITY_OFF:
+		return QUALITY_OFF
+	if tier >= 2:
+		return QUALITY_OFF
+	if tier == 1:
+		return mini(q, QUALITY_LOW)
+	return q
+
 
 # --- introspection helpers (tests, tooling, bench) -------------------------------------
 
@@ -208,8 +227,10 @@ func get_overlay() -> ColorRect:
 
 func _ready() -> void:
 	_settings_cb = Callable(self, "_sync_settings")
+	_perf_cb = Callable(self, "_on_perf_tier_changed")
 	if has_node("/root/Ev"):
 		Ev.on("settings_changed", _settings_cb)
+		Ev.on("perf_tier_changed", _perf_cb)
 	_sync_settings()
 	_on_props_changed()
 
@@ -217,8 +238,15 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _settings_cb.is_valid() and has_node("/root/Ev"):
 		Ev.off("settings_changed", _settings_cb)
+	if _perf_cb.is_valid() and has_node("/root/Ev"):
+		Ev.off("perf_tier_changed", _perf_cb)
 	_teardown()
 	_set_active(false)
+
+
+func _on_perf_tier_changed(_data: Dictionary = {}) -> void:
+	if follow_settings and is_inside_tree():
+		_sync_settings()
 
 
 func _process(_delta: float) -> void:
@@ -259,15 +287,20 @@ func _sync_settings(_data: Dictionary = {}) -> void:
 	var settings: Node = get_node_or_null("/root/Settings")
 	if settings == null:
 		return
-	enabled = bool(settings.get_value("gi"))
-	var preset: String = str(settings.get_value("gfx_preset"))
-	match preset:
-		"Ultra":
-			quality = QUALITY_HIGH
-		"Low", "Medium", "High":
-			quality = QUALITY_LOW
-		_:
-			pass
+	var mapped: int = QUALITY_OFF
+	if bool(settings.get_value("gi")):
+		var preset: String = str(settings.get_value("gfx_preset"))
+		match preset:
+			"Ultra":
+				mapped = QUALITY_HIGH
+			"Low", "Medium", "High", "Custom":
+				mapped = QUALITY_LOW
+			_:
+				mapped = QUALITY_LOW
+	var tier: int = int(settings.get_perf_tier()) if settings.has_method("get_perf_tier") else 0
+	var want_q: int = perf_adjusted_quality(mapped, tier)
+	enabled = want_q != QUALITY_OFF
+	quality = want_q
 
 
 func _on_props_changed() -> void:
@@ -354,14 +387,24 @@ func _on_frame_pre_draw() -> void:
 
 	var has_em: bool = _em_pos.size() > 0
 	var em_val: float = 1.0 if has_em else 0.0
-	for k: int in _levels:
-		var mat: ShaderMaterial = _level_mats[k]
-		mat.set_shader_parameter("view_size", view_size)
-		mat.set_shader_parameter("em_has", em_val)
-		mat.set_shader_parameter("end_falloff", falloff_scale)
-	if _overlay_mat != null:
+	var size_changed: bool = size != _last_view_size
+	if size_changed or em_val != _last_em_val or falloff_scale != _last_falloff:
+		for k: int in _levels:
+			var mat: ShaderMaterial = _level_mats[k]
+			if size_changed:
+				mat.set_shader_parameter("view_size", view_size)
+			if size_changed or em_val != _last_em_val:
+				mat.set_shader_parameter("em_has", em_val)
+			if size_changed or falloff_scale != _last_falloff:
+				mat.set_shader_parameter("end_falloff", falloff_scale)
+		_last_view_size = size
+		_last_em_val = em_val
+		_last_falloff = falloff_scale
+	if _overlay_mat != null and (strength != _last_strength or max_boost != _last_max_boost):
 		_overlay_mat.set_shader_parameter("strength", strength)
 		_overlay_mat.set_shader_parameter("max_boost", max_boost)
+		_last_strength = strength
+		_last_max_boost = max_boost
 
 	var want_em_update: bool = has_em
 	if want_em_update != _em_update_on:
@@ -407,6 +450,11 @@ func _teardown() -> void:
 	_host = null
 	_active = false
 	_em_update_on = false
+	_last_view_size = Vector2i.ZERO
+	_last_em_val = -1.0
+	_last_falloff = -1.0
+	_last_strength = -1.0
+	_last_max_boost = -1.0
 
 
 func _build(host: Node, q: int, size: Vector2i) -> void:

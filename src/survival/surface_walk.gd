@@ -6,18 +6,39 @@ extends RefCounted
 ## spawn finder that picks a walkable tile just outside the landed ship.
 
 const EDGE_MARGIN := 16.0
+## Cache of ship footprint cells per vessel instance. Building the rect list walks every part and
+## its cells in GDScript; SurfaceWalk.move()/dist_to_ship()/is_clear() call this several times per
+## physics tick while walking on a planet, so the footprint is built once per (vessel, design,
+## part count) and reused. Call clear_cache() if a ship's design is mutated in place.
+static var _ship_cells_cache: Dictionary = {}   # instance id -> {design, count, cells}
 
 ## Tiny ship-cell rectangles (ship-local px) occupied by the vessel's parts.
+## The returned array is cached and must not be mutated by callers.
 static func ship_local_cells(vessel: Vessel) -> Array[Rect2]:
-	var out: Array[Rect2] = []
+	var none: Array[Rect2] = []
 	if vessel == null or not is_instance_valid(vessel) or vessel.design == null:
-		return out
+		return none
+	var design: ShipDesign = vessel.design
+	var count: int = design.parts.size()
+	var vid: int = vessel.get_instance_id()
+	var entry_v: Variant = _ship_cells_cache.get(vid, null)
+	if entry_v is Dictionary:
+		var entry: Dictionary = entry_v
+		if entry["design"] == design and int(entry["count"]) == count:
+			return entry["cells"]
+	var out: Array[Rect2] = []
 	var ps := float(C.PART)
-	for uid_v: Variant in vessel.design.parts:
-		var cells: Array[Vector2i] = vessel.design.part_cells(int(uid_v))
+	for uid_v: Variant in design.parts:
+		var cells: Array[Vector2i] = design.part_cells(int(uid_v))
 		for c: Vector2i in cells:
 			out.append(Rect2(float(c.x) * ps, float(c.y) * ps, ps, ps))
+	if _ship_cells_cache.size() > 96:
+		_ship_cells_cache.clear()
+	_ship_cells_cache[vid] = {"design": design, "count": count, "cells": out}
 	return out
+
+static func clear_cache() -> void:
+	_ship_cells_cache.clear()
 
 ## Moves a circle out of the ship's occupied cells (in ship-local space) and returns world pos.
 static func resolve_ship(vessel: Vessel, world_pos: Vector2, radius: float) -> Vector2:

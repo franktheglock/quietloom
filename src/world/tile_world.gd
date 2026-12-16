@@ -13,6 +13,7 @@ var chunk_tiles: int = 32
 var _chunks: Dictionary = {}        # Vector2i -> PackedByteArray
 var _dirty: Dictionary = {}         # Vector2i -> true (insertion ordered)
 var _progress: Dictionary = {}      # Vector2i -> float mining progress
+var _revision: int = 0              # bumped on any chunk/tile mutation (cheap cache invalidation)
 static var _flag_cache: PackedInt32Array = PackedInt32Array()
 
 func _init(p_tile_size: int = 16, p_chunk_tiles: int = 32) -> void:
@@ -72,28 +73,35 @@ func tile_center(x: int, y: int) -> Vector2:
 # --- tile access ----------------------------------------------------------------------------
 
 func get_tile(x: int, y: int) -> int:
-	var cc := _chunk_coord(x, y)
-	var data_v: Variant = _chunks.get(cc)
+	# Inlined chunk coord + local index (one posmod pair instead of two); hot in terrain queries.
+	var n := chunk_tiles
+	var lx := posmod(x, n)
+	var ly := posmod(y, n)
+	var data_v: Variant = _chunks.get(Vector2i((x - lx) / n, (y - ly) / n))
 	if data_v == null:
 		return 0
 	var data: PackedByteArray = data_v
-	return data[_local_index(x, y)]
+	return data[ly * n + lx]
 
 func set_tile(x: int, y: int, id: int) -> void:
 	var tid: int = clampi(id, 0, 255)
-	var cc := _chunk_coord(x, y)
-	var idx := _local_index(x, y)
+	var n := chunk_tiles
+	var lx := posmod(x, n)
+	var ly := posmod(y, n)
+	var cc := Vector2i((x - lx) / n, (y - ly) / n)
+	var idx := ly * n + lx
 	var arr: PackedByteArray
 	if _chunks.has(cc):
 		arr = _chunks[cc]
 	else:
 		arr = PackedByteArray()
-		arr.resize(chunk_tiles * chunk_tiles)
+		arr.resize(n * n)
 		arr.fill(0)
 	arr[idx] = tid
 	_chunks[cc] = arr
 	_dirty[cc] = true
 	_progress.erase(Vector2i(x, y))
+	_revision += 1
 
 # --- chunk access (terrain streaming) -------------------------------------------------------
 
@@ -118,9 +126,11 @@ func set_chunk_data(cc: Vector2i, data: PackedByteArray) -> void:
 		arr.resize(n)
 	_chunks[cc] = arr
 	_dirty.erase(cc)
+	_revision += 1
 
 func remove_chunk(cc: Vector2i) -> void:
-	_chunks.erase(cc)
+	if _chunks.erase(cc):
+		_revision += 1
 	_dirty.erase(cc)
 	var lo := chunk_origin(cc)
 	var hi := lo + Vector2i(chunk_tiles, chunk_tiles)
@@ -137,6 +147,16 @@ func clear_chunks() -> void:
 	_chunks.clear()
 	_dirty.clear()
 	_progress.clear()
+	_revision += 1
+
+## Monotonic counter bumped on every tile/chunk mutation; lets caches skip rebuilds when the
+## world has not changed.
+func get_revision() -> int:
+	return _revision
+
+## True when any chunk has un-rendered tile edits (cheaper than allocating dirty_chunks()).
+func has_dirty() -> bool:
+	return not _dirty.is_empty()
 
 ## Fills every chunk within Chebyshev distance `radius_chunks` of `center_chunk` with tile `id`.
 func set_chunk_solid(center_chunk: Vector2i, radius_chunks: int, id: int) -> void:
@@ -151,6 +171,7 @@ func set_chunk_solid(center_chunk: Vector2i, radius_chunks: int, id: int) -> voi
 			_chunks[cc] = arr.duplicate()
 			_dirty[cc] = true
 			_progress.clear()
+			_revision += 1
 
 # --- flags ----------------------------------------------------------------------------------
 

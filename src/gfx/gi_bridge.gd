@@ -29,6 +29,12 @@ const MAX_PART_EMITTERS_PER_VESSEL := 14
 const MAX_FLORA_EMITTERS := 10
 const MAX_CREATURE_EMITTERS := 4
 const PLANET_RESCAN_FRAMES := 30
+## Terrain occluders and glowing-flora emitters are static world data: scanning them every frame
+## costs milliseconds in GDScript. Cache them for a padded view rect and refresh on movement,
+## world edits (mined/built tiles), chunk streaming or every TERRAIN_CACHE_FRAMES frames.
+const TERRAIN_CACHE_FRAMES := 20
+const TERRAIN_CACHE_MARGIN := 192.0
+const FLORA_CACHE_CANDIDATES := 30
 
 ## Parts that are visually light / see-through and should not block bounced light.
 const NON_OCCLUDING: Dictionary = {
@@ -87,6 +93,15 @@ var _planets: Array[Planet] = []
 var _planet_scan_frame: int = -100000
 var _settings_connected: bool = false
 var _events_connected: bool = false
+var _perf_connected: bool = false
+var _terrain_cache: Dictionary = {}     # planet instance id -> cached scan result
+var _perf_tier: int = 0
+var _skip_parity: int = 0
+var _deferred_delta: float = 0.0
+## Introspection counters (tests / probe).
+var terrain_cache_hits: int = 0
+var terrain_cache_builds: int = 0
+var terrain_tiles_scanned: int = 0
 
 func _ready() -> void:
 	process_priority = 50
@@ -101,8 +116,12 @@ func _exit_tree() -> void:
 		Ev.off("fx_lightning", _on_fx_lightning)
 		Ev.off("part_damaged", _on_part_damaged)
 		_events_connected = false
+	if _perf_connected:
+		Ev.off("perf_tier_changed", _on_perf_tier_changed)
+		_perf_connected = false
 	_flashes.clear()
 	_planets.clear()
+	_terrain_cache.clear()
 	if gi != null and is_instance_valid(gi) and _had_frame:
 		gi.clear_frame()
 	_had_frame = false
@@ -116,6 +135,11 @@ func _connect_hooks() -> void:
 		Ev.on("fx_lightning", _on_fx_lightning)
 		Ev.on("part_damaged", _on_part_damaged)
 		_events_connected = true
+	if not _perf_connected:
+		Ev.on("perf_tier_changed", _on_perf_tier_changed)
+		_perf_connected = true
+	if Settings.has_method("get_perf_tier"):
+		_perf_tier = int(Settings.get_perf_tier())
 
 ## Binds the bridge to a GI instance, its world viewport and the active world camera. Safe to
 ## call before or after the bridge enters the tree.
@@ -132,6 +156,9 @@ func sync_gi_settings() -> void:
 	if gi == null or not is_instance_valid(gi):
 		return
 	var want_q: int = gi_quality_for(str(Settings.get_value("gfx_preset")), bool(Settings.get_value("gi")))
+	if Settings.has_method("get_perf_tier"):
+		_perf_tier = int(Settings.get_perf_tier())
+	want_q = GI.perf_adjusted_quality(want_q, _perf_tier)
 	var want_on: bool = want_q != GI.QUALITY_OFF
 	if gi.enabled != want_on:
 		gi.enabled = want_on
@@ -159,6 +186,10 @@ func refresh_planets() -> void:
 	_planet_scan_frame = -100000
 	_refresh_planets()
 
+## Drops cached terrain/flora scans (call after teleporting or swapping the world).
+func clear_terrain_cache() -> void:
+	_terrain_cache.clear()
+
 func get_planets_tracked() -> int:
 	return _planets.size()
 
@@ -179,6 +210,14 @@ func _process(delta: float) -> void:
 			_flashes.clear()
 		frames_skipped += 1
 		return
+	# Under adaptive load (tier >= 1) feed GI at half rate: the previous frame's submissions stay
+	# in GI (clear_frame is only called on an active frame) so the overlay keeps its data.
+	if _perf_tier >= 1:
+		_skip_parity = (_skip_parity + 1) & 1
+		if _skip_parity != 0:
+			_deferred_delta += delta
+			frames_skipped += 1
+			return
 	var vp: SubViewport = world_viewport
 	if vp == null or not is_instance_valid(vp):
 		return
@@ -207,7 +246,9 @@ func _process(delta: float) -> void:
 	var view_size := Vector2(float(vp.size.x) / zx, float(vp.size.y) / zy)
 	var view_rect := Rect2(center - view_size * (VIEW_MULT * 0.5), view_size * VIEW_MULT)
 
-	_step_flashes(delta)
+	var step_dt: float = delta + _deferred_delta
+	_deferred_delta = 0.0
+	_step_flashes(step_dt)
 	_submit_vessels(view_rect)
 	_refresh_planets()
 	_submit_terrain(view_rect)
@@ -468,6 +509,7 @@ func _refresh_planets() -> void:
 	if world_viewport == null or not is_instance_valid(world_viewport):
 		return
 	_scan_planets(world_viewport)
+	_prune_terrain_cache()
 
 func _scan_planets(node: Node) -> void:
 	var kids: Array[Node] = node.get_children()
@@ -491,39 +533,69 @@ func _submit_terrain(view_rect: Rect2) -> void:
 			continue
 		_submit_planet(p_v, view_rect)
 
-func _submit_planet(p: Planet, view_rect: Rect2) -> void:
+func _on_perf_tier_changed(data: Dictionary) -> void:
+	_perf_tier = int(data.get("tier", _perf_tier))
+	_skip_parity = 0
+	sync_gi_settings()
+
+func _prune_terrain_cache() -> void:
+	if _terrain_cache.is_empty():
+		return
+	var live: Dictionary = {}
+	for p_v: Planet in _planets:
+		if p_v != null and is_instance_valid(p_v):
+			var id: int = p_v.get_instance_id()
+			if _terrain_cache.has(id):
+				live[id] = _terrain_cache[id]
+	_terrain_cache = live
+
+## Returns {cover, frame, revision, surface, rects, flora} for a planet, reusing the cached scan
+## whenever the padded cover still contains the view, the tile world is unchanged and the cache
+## entry is fresh. Terrain rects are world-space Rect2s; flora entries carry {plant, pos, radius,
+## color} and are re-validated against `harvested` on every frame.
+func _terrain_entry(p: Planet, view_rect: Rect2) -> Dictionary:
+	var pid: int = p.get_instance_id()
+	var surface: bool = p.view_mode == Planet.VIEW_SURFACE
+	var revision: int = p.world.get_revision() if p.world.has_method("get_revision") else 0
+	var key: Dictionary = _terrain_cache.get(pid, {})
+	if not key.is_empty():
+		var cover: Rect2 = key["cover"]
+		if key["revision"] == revision and key["surface"] == surface and cover.encloses(view_rect) \
+				and (Engine.get_process_frames() - int(key["frame"])) < TERRAIN_CACHE_FRAMES:
+			terrain_cache_hits += 1
+			return key
+	# --- rebuild ---
+	var cover_new: Rect2 = view_rect.grow(TERRAIN_CACHE_MARGIN)
 	var ts: float = Planet.TILE_PX
 	var origin: Vector2 = p.gen.origin
-	var wt0 := Vector2i(floori((view_rect.position.x - origin.x) / ts), floori((view_rect.position.y - origin.y) / ts))
-	var wt1 := Vector2i(floori((view_rect.end.x - origin.x) / ts), floori((view_rect.end.y - origin.y) / ts))
+	var wt0 := Vector2i(floori((cover_new.position.x - origin.x) / ts), floori((cover_new.position.y - origin.y) / ts))
+	var wt1 := Vector2i(floori((cover_new.end.x - origin.x) / ts), floori((cover_new.end.y - origin.y) / ts))
+	var rects: Array[Rect2] = []
 	var scanned: int = 0
+	var world: TileWorld = p.world
 	for ty: int in range(wt0.y, wt1.y + 1):
-		if _occ_left <= 0 or scanned >= MAX_TERRAIN_TILES:
+		if scanned >= MAX_TERRAIN_TILES:
 			break
 		for tx: int in range(wt0.x, wt1.x + 1):
-			if _occ_left <= 0 or scanned >= MAX_TERRAIN_TILES:
+			if scanned >= MAX_TERRAIN_TILES:
 				break
 			scanned += 1
-			var cc: Vector2i = p.world.chunk_of(tx, ty)
-			if not p.world.has_chunk(cc):
+			if not world.has_chunk(world.chunk_of(tx, ty)):
 				continue
-			var tid: int = p.world.get_tile(tx, ty)
+			var tid: int = world.get_tile(tx, ty)
 			if tid <= 0:
 				continue
 			var flags: int = TileWorld.flags_of(tid)
 			if (flags & C.T_SOLID) == 0 or (flags & C.T_GLASS) != 0:
 				continue
-			var wp: Vector2 = origin + Vector2(float(tx) * ts, float(ty) * ts)
-			if _add_occ(Transform2D.IDENTITY, Rect2(wp, Vector2(ts, ts))):
-				last_terrain_occluders += 1
-	if p.view_mode != Planet.VIEW_SURFACE:
-		return
-	# Glowing flora (rare, capped).
-	if p.flora != null and _em_left > 0:
-		var flora_em: int = 0
+			rects.append(Rect2(origin + Vector2(float(tx) * ts, float(ty) * ts), Vector2(ts, ts)))
+	terrain_tiles_scanned = scanned
+	var flora_out: Array = []
+	if surface and p.flora != null:
 		var plants: Array = p.flora.get_plants()
+		var limit: int = MAX_FLORA_EMITTERS * 3
 		for pl_v: Variant in plants:
-			if _em_left <= 0 or flora_em >= MAX_FLORA_EMITTERS:
+			if flora_out.size() >= limit:
 				break
 			if not (pl_v is Dictionary):
 				continue
@@ -534,13 +606,52 @@ func _submit_planet(p: Planet, view_rect: Rect2) -> void:
 			if not (pos_v is Vector2):
 				continue
 			var pos: Vector2 = pos_v
-			if not view_rect.has_point(pos):
+			if not cover_new.has_point(pos):
 				continue
 			var acc_v: Variant = pl.get("accent", Color(0.80, 0.95, 0.70))
 			var acc: Color = acc_v if acc_v is Color else Color(0.80, 0.95, 0.70)
 			var col := Color(acc.r * 1.6 + 0.15, acc.g * 1.6 + 0.15, acc.b * 1.6 + 0.15)
 			var sz: float = float(pl.get("size", 12.0))
-			if _add_em(pos, clampf(sz * 0.9, 14.0, 38.0), col):
+			flora_out.append({"plant": pl, "pos": pos, "radius": clampf(sz * 0.9, 14.0, 38.0), "color": col})
+	var entry := {
+		"cover": cover_new,
+		"frame": Engine.get_process_frames(),
+		"revision": revision,
+		"surface": surface,
+		"rects": rects,
+		"flora": flora_out,
+	}
+	_terrain_cache[pid] = entry
+	terrain_cache_builds += 1
+	return entry
+
+func _submit_planet(p: Planet, view_rect: Rect2) -> void:
+	var entry: Dictionary = _terrain_entry(p, view_rect)
+	var rects: Array = entry["rects"]
+	if _occ_left > 0:
+		for r_v: Variant in rects:
+			if _occ_left <= 0:
+				break
+			var r: Rect2 = r_v
+			if _add_occ(Transform2D.IDENTITY, r):
+				last_terrain_occluders += 1
+	if p.view_mode != Planet.VIEW_SURFACE:
+		return
+	# Glowing flora (rare, capped). The candidate list is cached; harvested flags are live.
+	if _em_left > 0:
+		var flora_em: int = 0
+		var flora_list: Array = entry["flora"]
+		for f_v: Variant in flora_list:
+			if _em_left <= 0 or flora_em >= MAX_FLORA_EMITTERS:
+				break
+			var f: Dictionary = f_v
+			var pl: Dictionary = f["plant"]
+			if bool(pl.get("harvested", false)):
+				continue
+			var pos: Vector2 = f["pos"]
+			if not view_rect.has_point(pos):
+				continue
+			if _add_em(pos, float(f["radius"]), f["color"]):
 				flora_em += 1
 	# Creatures: dim accent glow, at most a handful near the camera.
 	if not p.creatures.is_empty() and _em_left > 0:
