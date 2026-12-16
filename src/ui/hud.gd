@@ -25,6 +25,15 @@ const TOAST_MAX := 6
 const TARGET_W := 336.0
 const TARGET_H := 118.0
 const RADAR_R := 90.0
+# --- on-foot HUD ---
+const OF_PANEL_W := 392.0
+const OF_STATUS_H := 150.0
+const OF_WEAPON_W := 316.0
+const OF_WEAPON_H := 160.0
+const OF_GADGET_SIZE := 44.0
+const PROMPT_FONT := 19
+const DETECT_R := 22.0
+const OF_HINT_W := 340.0
 
 const TEAM_COLORS: Dictionary = {
 	C.TEAM_PLAYER: Color(0.24, 0.86, 0.80, 1.0),
@@ -49,10 +58,18 @@ var _slot_style: StyleBoxFlat = null
 var _slot_active_style: StyleBoxFlat = null
 var _slot_pressed_style: StyleBoxFlat = null
 var _toast_style: StyleBoxFlat = null
+var _prompt_style: StyleBoxFlat = null
+var _prompt_alt_style: StyleBoxFlat = null
 var _cursor_hidden: bool = false
 var _slot_parts: Array = []        # slot index -> Array[Dictionary] {def, toggle}
 var _slot_scratch: Array = []      # reusable per-slot arrays
 var _target_state: Targeting.TargetState = null
+
+# On-foot detection indicator (fed by Ev "detection" {character, level, state[, by]}).
+var detection_level: float = 0.0
+var detection_state: String = "unaware"
+var _det_sources: Array[Dictionary] = []   # {character, level, state, age}
+var _det_last_time: float = -100.0
 
 func _init() -> void:
 	for i in C.BIND_SLOTS:
@@ -67,6 +84,7 @@ func _ready() -> void:
 	_font = ThemeDB.fallback_font
 	_ensure_styles()
 	Ev.on(EV_TOAST, _on_toast)
+	Ev.on("detection", _on_detection)
 	if _target_state == null:
 		_target_state = Targeting.TargetState.new()
 		_target_state.name = "TargetState"
@@ -87,6 +105,7 @@ func current_target() -> Vessel:
 
 func _exit_tree() -> void:
 	Ev.off(EV_TOAST, _on_toast)
+	Ev.off("detection", _on_detection)
 	if _cursor_hidden:
 		_cursor_hidden = false
 		if DisplayServer.get_name() != "headless":
@@ -102,6 +121,8 @@ func _ensure_styles() -> void:
 	_slot_active_style = UiTheme.panel_style(UiTheme.BG_SLOT_ACTIVE, UiTheme.BORDER_STRONG, 6, 2)
 	_slot_pressed_style = UiTheme.panel_style(Color(0.08, 0.26, 0.25, 0.95), UiTheme.TEAL, 6, 2)
 	_toast_style = UiTheme.panel_style(Color(0.03, 0.055, 0.075, 0.88), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.5), 6, 1)
+	_prompt_style = UiTheme.panel_style(Color(0.035, 0.075, 0.09, 0.92), UiTheme.TEAL, 8, 2)
+	_prompt_alt_style = UiTheme.panel_style(Color(0.027, 0.047, 0.066, 0.80), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.4), 6, 1)
 
 # --- events / public helpers ----------------------------------------------------------------
 
@@ -144,16 +165,114 @@ func _process(delta: float) -> void:
 		speed = v.linear_velocity.length()
 	else:
 		speed = 0.0
+	_tick_detection(delta)
 	_update_os_cursor(v)
 	queue_redraw()
 
 func _update_os_cursor(v: Vessel) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
-	var want_hidden: bool = v != null and Game.player_mode == C.PM_PILOT and is_inside_tree() and not get_tree().paused
+	var mode: int = Game.player_mode
+	var want_hidden: bool = ((v != null and mode == C.PM_PILOT) or (mode == C.PM_ON_FOOT and Game.player != null and is_instance_valid(Game.player)))
+	want_hidden = want_hidden and is_inside_tree() and not get_tree().paused
 	if want_hidden != _cursor_hidden:
 		_cursor_hidden = want_hidden
 		Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN if want_hidden else Input.MOUSE_MODE_VISIBLE)
+
+# --- on-foot state helpers / detection events --------------------------------------------------
+
+func _onfoot_player() -> OnFootPlayer:
+	if Game.player == null or not is_instance_valid(Game.player):
+		return null
+	var pv: Variant = Game.player.get("onfoot")
+	if pv != null and is_instance_valid(pv) and pv is OnFootPlayer:
+		return pv as OnFootPlayer
+	return null
+
+func _onfoot_character() -> Character:
+	var ofp := _onfoot_player()
+	if ofp == null or ofp.character == null or not is_instance_valid(ofp.character):
+		return null
+	return ofp.character
+
+func _on_detection(data: Dictionary) -> void:
+	_det_last_time = _time
+	var level: float = clampf(float(data.get("level", 0.0)), 0.0, 1.0)
+	var st := str(data.get("state", "unaware"))
+	var ch_v: Variant = data.get("character", null)
+	var pchar := _onfoot_character()
+	if not is_instance_valid(ch_v) or not (ch_v is Character):
+		detection_level = level
+		detection_state = st
+		return
+	var ch: Character = ch_v as Character
+	if pchar != null and ch == pchar:
+		detection_level = level
+		detection_state = st
+		var src: Character = null
+		var by_v: Variant = data.get("by", data.get("source", null))
+		if is_instance_valid(by_v) and by_v is Character:
+			src = by_v as Character
+		if src == null and pchar.vessel != null and is_instance_valid(pchar.vessel):
+			var inter: ShipInterior = pchar.vessel.get_interior()
+			if inter != null:
+				var best := INF
+				for o_v: Variant in inter.occupants:
+					if is_instance_valid(o_v) and o_v is Character and o_v != pchar:
+						var oc: Character = o_v as Character
+						if oc.alive and oc.vessel == pchar.vessel and C.hostile(C.TEAM_PLAYER, oc.team):
+							var dist: float = oc.interior_pos.distance_to(pchar.interior_pos)
+							if dist < best:
+								best = dist
+								src = oc
+		if src != null and st != "unaware" and level > 0.01:
+			_touch_det_source(src, level, st)
+	else:
+		# The event names another character (e.g. a crew member being noticed): use it as a source.
+		if pchar != null and ch.vessel == pchar.vessel and ch.alive and C.hostile(C.TEAM_PLAYER, ch.team):
+			if st == "unaware" or level <= 0.01:
+				_remove_det_source(ch)
+			else:
+				_touch_det_source(ch, level, st)
+			if st != "unaware":
+				if level >= detection_level:
+					detection_level = level
+				if st == "alert" or detection_state == "unaware" or detection_state == "suspicious":
+					detection_state = st
+
+func _touch_det_source(c: Character, level: float, st: String) -> void:
+	for i in _det_sources.size():
+		var s: Dictionary = _det_sources[i]
+		if s.get("character") == c and is_instance_valid(s.get("character")):
+			s["level"] = level
+			s["state"] = st
+			s["age"] = 0.0
+			return
+	_det_sources.append({"character": c, "level": level, "state": st, "age": 0.0})
+
+func _remove_det_source(c: Character) -> void:
+	for i in range(_det_sources.size() - 1, -1, -1):
+		if _det_sources[i].get("character") == c:
+			_det_sources.remove_at(i)
+
+func _tick_detection(delta: float) -> void:
+	for i in range(_det_sources.size() - 1, -1, -1):
+		var s: Dictionary = _det_sources[i]
+		s["age"] = float(s["age"]) + delta
+		if float(s["age"]) > 0.75 or not is_instance_valid(s.get("character")):
+			_det_sources.remove_at(i)
+	if _time - _det_last_time > 1.0:
+		if detection_level > 0.0:
+			detection_level = maxf(0.0, detection_level - delta * 0.35)
+		if detection_level <= 0.02:
+			detection_level = 0.0
+			detection_state = "unaware"
+		elif detection_state == "alert" and detection_level < 0.25:
+			detection_state = "suspicious"
+		elif detection_state == "suspicious" and detection_level < 0.08:
+			detection_state = "unaware"
+	if _det_sources.is_empty() and detection_level <= 0.02:
+		detection_state = "unaware"
 
 func _current_vessel() -> Vessel:
 	if Game.player == null or not is_instance_valid(Game.player):
@@ -182,14 +301,33 @@ func _draw() -> void:
 	_ensure_styles()
 	if _font == null:
 		_font = ThemeDB.fallback_font
+	# The death screen covers the play area: keep only the toast stack behind it.
+	if Game.player != null and is_instance_valid(Game.player):
+		var st_v: Variant = Game.player.get("state")
+		if st_v is int and int(st_v) == Player.State.DEAD:
+			_draw_toasts()
+			return
+	var on_foot: bool = Game.player_mode == C.PM_ON_FOOT
 	var v := _current_vessel()
-	if v != null:
-		_draw_status(v)
-		_draw_speed(v)
-		_draw_bindings(v)
+	if on_foot:
+		var ofp := _onfoot_player()
+		if ofp != null:
+			_draw_onfoot_status(ofp)
+			_draw_onfoot_weapon(ofp)
+			_draw_detection(ofp)
+	else:
+		if v != null:
+			_draw_status(v)
+			_draw_speed(v)
+			_draw_bindings(v)
+	_draw_paim_banner()
+	_draw_prompt()
 	_draw_hint()
 	_draw_toasts()
-	if v != null:
+	if on_foot:
+		_draw_detection_arcs()
+		_draw_cursor()
+	elif v != null:
 		var tgt := current_target()
 		_draw_target_bracket(v, tgt)
 		_draw_cursor()
@@ -466,12 +604,24 @@ func _draw_hint() -> void:
 	if not show_hint:
 		return
 	var h := _hint_height()
-	var rect := Rect2(size.x - MARGIN - HINT_W, size.y - MARGIN - h, HINT_W, h)
+	var on_foot: bool = Game.player_mode == C.PM_ON_FOOT
+	var hint_w: float = OF_HINT_W if on_foot else HINT_W
+	var rect := Rect2(size.x - MARGIN - hint_w, size.y - MARGIN - h, hint_w, h)
 	draw_style_box(_hint_style, rect)
 	var x := rect.position.x + 14.0
 	var y := rect.position.y + 10.0
 	var key_col := UiTheme.TEAL
 	var d_col := UiTheme.TEXT_DIM
+	if on_foot:
+		var wasd: String = Keys.label("move_up") + Keys.label("move_left") + Keys.label("move_down") + Keys.label("move_right")
+		_hint_line(x, y, [[wasd, "move"], [Keys.label("sprint"), "sprint"], [Keys.label("sneak"), "sneak"]], key_col, d_col)
+		y += HINT_LINE_H
+		_hint_line(x, y, [[Keys.label("fire"), "fire"], [Keys.label("reload"), "reload"], [Keys.label("melee"), "melee"]], key_col, d_col)
+		y += HINT_LINE_H
+		_hint_line(x, y, [[Keys.label("gadget"), "gadget"], [Keys.label("aim"), "cycle"], ["1-4", "weapon"]], key_col, d_col)
+		y += HINT_LINE_H
+		_hint_line(x, y, [[Keys.label("interact"), "use / hack"], [Keys.label("pause_aim"), "pause-aim"], ["Esc", "pause"]], key_col, d_col)
+		return
 	# Each line: key labels in teal, descriptions in dim grey.
 	_hint_line(x, y, [[Keys.label("thrust_fwd") + "/" + Keys.label("thrust_back"), "thrust"], [Keys.label("turn_left") + "/" + Keys.label("turn_right"), "turn"]], key_col, d_col)
 	y += HINT_LINE_H
@@ -522,7 +672,7 @@ func _draw_toasts() -> void:
 		shown += 1
 
 func _draw_cursor() -> void:
-	if Game.player_mode != C.PM_PILOT or not is_inside_tree() or get_tree().paused:
+	if (Game.player_mode != C.PM_PILOT and Game.player_mode != C.PM_ON_FOOT) or not is_inside_tree() or get_tree().paused:
 		return
 	var sp := Game.world_to_screen(Game.world_mouse())
 	if Art.has("cursor_aim"):
@@ -757,6 +907,326 @@ func _draw_radar(v: Vessel, tgt: Vessel) -> void:
 	var br2 := center - fdir * 4.5 - fperp * 4.4
 	draw_colored_polygon(PackedVector2Array([tip, bl, br2]), UiTheme.TEAL)
 	_text_center(center.x, center.y + r + 22.0, "SENSOR  %d px" % roundi(sensor), 11, UiTheme.TEXT_FAINT)
+
+# --- on-foot HUD ----------------------------------------------------------------------------
+
+func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
+	var rect := Rect2(MARGIN, size.y - MARGIN - OF_STATUS_H, OF_PANEL_W, OF_STATUS_H)
+	draw_style_box(_panel_style, rect)
+	var x := rect.position.x + 16.0
+	var w := rect.size.x - 32.0
+	var y := rect.position.y
+	var ch: Character = ofp.character if (ofp.character != null and is_instance_valid(ofp.character)) else null
+	_text_left(Vector2(x, y + 26.0), "ON FOOT", 16, UiTheme.TEAL)
+	var env: Dictionary = ch.environment() if ch != null else {}
+	var vacuum: bool = ch != null and float(env.get("pressure", 1.0)) < 0.1
+	var right_txt := "SUIT SEALED"
+	var right_col := UiTheme.TEXT_DIM
+	if vacuum:
+		var pulse: float = 0.55 + 0.45 * sin(_time * 9.0)
+		right_txt = "VACUUM  ·  O2 DRAINING"
+		right_col = Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, pulse)
+	elif ch != null and ofp.oxygen < 99.5:
+		right_txt = "REPRESSURISING"
+		right_col = UiTheme.TEAL_SOFT
+	_text_right(x + w, y + 26.0, right_txt, 12, right_col)
+
+	# Health
+	var hp: float = ch.hp if ch != null else 0.0
+	var mx: float = ch.max_hp if ch != null and ch.max_hp > 0.0 else 100.0
+	var hf: float = clampf(hp / mx, 0.0, 1.0)
+	var hcol := UiTheme.HULL
+	if hf <= 0.25:
+		hcol = UiTheme.RED.lerp(Color(1.0, 0.75, 0.7, 1.0), 0.5 + 0.5 * sin(_time * 11.0))
+	elif hf <= 0.5:
+		hcol = UiTheme.AMBER
+	_text_left(Vector2(x, y + 52.0), "HEALTH", 13, UiTheme.TEXT_DIM)
+	_text_right(x + w, y + 52.0, "%d / %d" % [ceili(hp), roundi(mx)], 14, hcol)
+	draw_rect(Rect2(x, y + 58.0, w, 12.0), UiTheme.BG_TRACK, true)
+	if hf > 0.0:
+		draw_rect(Rect2(x, y + 58.0, w * hf, 12.0), hcol, true)
+	draw_rect(Rect2(x, y + 58.0, w, 12.0), Color(0.0, 0.0, 0.0, 0.3), false, 1.0)
+
+	# Suit oxygen
+	var of: float = clampf(ofp.oxygen / 100.0, 0.0, 1.0)
+	var ocol := Color(0.46, 0.82, 1.0, 1.0)
+	var otxt := "%d%%" % roundi(ofp.oxygen)
+	if of <= 0.001:
+		ocol = UiTheme.RED.lerp(Color(1.0, 0.75, 0.7, 1.0), 0.5 + 0.5 * sin(_time * 12.0))
+		otxt = "0%  ·  SUIT FAILING"
+	elif of <= 0.25:
+		ocol = UiTheme.RED
+	elif of <= 0.5:
+		ocol = UiTheme.AMBER
+	_text_left(Vector2(x, y + 90.0), "SUIT OXYGEN", 13, UiTheme.TEXT_DIM)
+	_text_right(x + w, y + 90.0, otxt, 14, ocol)
+	draw_rect(Rect2(x, y + 96.0, w, 10.0), UiTheme.BG_TRACK, true)
+	if of > 0.0:
+		draw_rect(Rect2(x, y + 96.0, w * of, 10.0), ocol, true)
+
+	# Status chips
+	var chip_y := y + 128.0
+	var cx := x
+	if ch != null:
+		if ch.knocked_out:
+			_text_left(Vector2(cx, chip_y), "KNOCKED OUT", 12, UiTheme.RED)
+			cx += 100.0
+		elif not ch.can_act():
+			_text_left(Vector2(cx, chip_y), "STUNNED", 12, UiTheme.AMBER)
+			cx += 76.0
+		if ch.sneaking:
+			_text_left(Vector2(cx, chip_y), "SNEAKING", 12, UiTheme.CYAN)
+			cx += 82.0
+		elif ch.sprinting:
+			_text_left(Vector2(cx, chip_y), "SPRINTING", 12, UiTheme.AMBER)
+			cx += 92.0
+		if bool(env.get("fire", false)):
+			_text_left(Vector2(cx, chip_y), "ON FIRE", 12, UiTheme.RED)
+			cx += 72.0
+		elif float(env.get("smoke", 0.0)) > 0.0:
+			_text_left(Vector2(cx, chip_y), "SMOKE", 12, UiTheme.TEXT_DIM)
+			cx += 64.0
+		if cx <= x + 1.0:
+			var vessel: Vessel = ch.vessel
+			var ship_name := "ON FOOT"
+			if vessel != null and is_instance_valid(vessel) and vessel.design != null and vessel.design.name != "":
+				ship_name = vessel.design.name.to_upper()
+			_text_left(Vector2(cx, chip_y), ship_name.substr(0, 30), 12, UiTheme.TEXT_FAINT)
+
+func _draw_onfoot_weapon(ofp: OnFootPlayer) -> void:
+	var hint_h := _hint_height()
+	var rect := Rect2(size.x - MARGIN - OF_WEAPON_W, size.y - MARGIN - hint_h - 12.0 - OF_WEAPON_H, OF_WEAPON_W, OF_WEAPON_H)
+	draw_style_box(_panel_style, rect)
+	var x := rect.position.x + 14.0
+	var y := rect.position.y
+	var iw := rect.size.x - 28.0
+	var wid: String = ofp.weapon_id()
+	var w: Dictionary = OnFootData.weapon(wid)
+	var idx: int = OnFootData.WEAPON_ORDER.find(wid)
+	if idx < 0:
+		idx = 0
+	var icon_name := "gun_" + wid
+	if Art.has("icon:" + icon_name):
+		var tex: Texture2D = Art.tex("icon:" + icon_name)
+		if tex != null:
+			draw_texture_rect(tex, Rect2(x, y + 10.0, 34.0, 34.0), false, Color(1.0, 1.0, 1.0, 0.95))
+	_text_left(Vector2(x + 42.0, y + 24.0), ofp.weapon_name().to_upper(), 15, UiTheme.TEXT)
+	_text_left(Vector2(x + 42.0, y + 41.0), "WEAPON %d / %d" % [idx + 1, OnFootData.WEAPON_ORDER.size()], 11, UiTheme.TEXT_FAINT)
+	var atxt: String = ofp.ammo_text()
+	var acol := UiTheme.TEAL
+	if atxt == "0":
+		acol = UiTheme.RED.lerp(Color(1.0, 0.75, 0.7, 1.0), 0.5 + 0.5 * sin(_time * 10.0))
+	_text_right(x + iw, y + 42.0, atxt, 28, acol)
+	var uses_ammo: bool = not w.is_empty() and bool(w.get("ammo", true))
+	if ofp.is_reloading():
+		var rp: float = ofp.reload_progress()
+		draw_rect(Rect2(x, y + 57.0, iw, 6.0), UiTheme.BG_TRACK, true)
+		draw_rect(Rect2(x, y + 57.0, iw * rp, 6.0), UiTheme.AMBER, true)
+		_text_left(Vector2(x, y + 78.0), "RELOADING  %d%%" % roundi(rp * 100.0), 12, UiTheme.AMBER)
+	elif uses_ammo and int(ofp.ammo_count()) <= 0:
+		_text_left(Vector2(x, y + 78.0), "EMPTY  ·  %s reload" % Keys.label("reload"), 12, UiTheme.RED)
+	elif ofp.is_hacking():
+		var hs: Dictionary = ofp.hack_state()
+		_text_left(Vector2(x, y + 78.0), str(hs.get("label", "")).to_upper(), 12, UiTheme.TEAL_SOFT)
+	else:
+		_text_left(Vector2(x, y + 78.0), "%s  reload" % Keys.label("reload"), 12, UiTheme.TEXT_FAINT)
+	draw_line(Vector2(x, y + 86.0), Vector2(x + iw, y + 86.0), Color(1.0, 1.0, 1.0, 0.08), 1.0)
+	# Gadget slots
+	var order: Array[String] = Gadgets.GADGET_ORDER
+	var gs := OF_GADGET_SIZE
+	var gap := 8.0
+	var gy := y + 94.0
+	var gx := x
+	for i in order.size():
+		var kind: String = order[i]
+		var r := Rect2(gx, gy, gs, gs)
+		var sel: bool = kind == ofp.selected_gadget
+		var cnt: int = ofp.gadget_count(kind)
+		draw_style_box(_slot_active_style if sel else _slot_style, r)
+		var ic := "icon:" + str(Gadgets.ICONS.get(kind, ""))
+		if Art.has(ic):
+			var gtex: Texture2D = Art.tex(ic)
+			if gtex != null:
+				var tint := Color(1.0, 1.0, 1.0, 0.95 if cnt > 0 else 0.28)
+				if sel:
+					tint = Color(1.0, 1.0, 1.0, 1.0 if cnt > 0 else 0.4)
+				draw_texture_rect(gtex, Rect2(gx + 9.0, gy + 5.0, gs - 18.0, gs - 18.0), false, tint)
+		else:
+			_text_center(gx + gs * 0.5, gy + gs * 0.5 + 4.0, str(Gadgets.NAMES.get(kind, kind)).substr(0, 2).to_upper(), 11, UiTheme.TEXT)
+		var ccol := UiTheme.TEXT if cnt > 0 else UiTheme.TEXT_FAINT
+		_text_right(gx + gs - 4.0, gy + gs - 4.0, "x%d" % cnt, 11, ccol)
+		if sel:
+			_text_center(gx + gs * 0.5, gy + gs + 12.0, str(Gadgets.NAMES.get(kind, kind)).to_upper(), 10, UiTheme.TEAL)
+		gx += gs + gap
+
+func _draw_detection(ofp: OnFootPlayer) -> void:
+	var cx: float = size.x * 0.5
+	var cy: float = MARGIN + 34.0
+	var r := DETECT_R
+	var lvl: float = clampf(detection_level, 0.0, 1.0)
+	var st: String = detection_state
+	var col := UiTheme.TEAL
+	if st == "alert":
+		col = UiTheme.RED
+	elif st == "suspicious" or lvl > 0.01:
+		col = UiTheme.AMBER
+	var c := Vector2(cx, cy)
+	draw_circle(c, r + 8.0, Color(UiTheme.BG_PANEL.r, UiTheme.BG_PANEL.g, UiTheme.BG_PANEL.b, 0.84))
+	draw_arc(c, r + 8.0, 0.0, TAU, 48, Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.5), 1.2, true)
+	draw_arc(c, r + 3.0, 0.0, TAU, 44, Color(1.0, 1.0, 1.0, 0.09), 3.4, true)
+	if lvl > 0.005:
+		draw_arc(c, r + 3.0, -PI * 0.5, -PI * 0.5 + TAU * lvl, 44, col, 3.4, true)
+	if Art.has("icon:eye"):
+		var tex: Texture2D = Art.icon("eye")
+		if tex != null:
+			var sz := 28.0
+			var tint := Color(1.0, 1.0, 1.0, 0.35 + 0.65 * lvl)
+			if st == "alert":
+				tint = Color(1.0, 0.52, 0.48, 1.0)
+			elif st == "suspicious" or lvl > 0.01:
+				tint = Color(1.0, 0.84, 0.55, 0.4 + 0.6 * lvl)
+			draw_texture_rect(tex, Rect2(cx - sz * 0.5, cy - sz * 0.5, sz, sz), false, tint)
+	else:
+		var ec := Color(col.r, col.g, col.b, 0.35 + 0.65 * lvl)
+		draw_arc(c, 10.0, PI * 0.15, PI * 0.85, 12, ec, 2.0, true)
+		draw_arc(c, 10.0, PI * 1.15, PI * 1.85, 12, ec, 2.0, true)
+		draw_circle(c, 3.6, ec)
+	var label := "HIDDEN"
+	var lcol := UiTheme.TEXT_FAINT
+	if st == "alert":
+		label = "ALERT"
+		lcol = UiTheme.RED
+	elif st == "suspicious":
+		label = "SUSPICIOUS"
+		lcol = UiTheme.AMBER
+	elif lvl > 0.01:
+		label = "NOTICED"
+		lcol = UiTheme.AMBER
+	_text_center(cx, cy + r + 26.0, label, 12, lcol)
+
+func _draw_detection_arcs() -> void:
+	if _det_sources.is_empty():
+		return
+	var pchar := _onfoot_character()
+	if pchar == null or pchar.vessel == null or not is_instance_valid(pchar.vessel):
+		return
+	var vessel: Vessel = pchar.vessel
+	var center: Vector2 = size * 0.5
+	var radius: float = minf(size.x, size.y) * 0.205
+	var ppos: Vector2 = pchar.world_pos()
+	for s_v: Variant in _det_sources:
+		var s: Dictionary = s_v
+		var c_v: Variant = s.get("character", null)
+		if not is_instance_valid(c_v) or not (c_v is Character):
+			continue
+		var c: Character = c_v as Character
+		if not c.alive or c.vessel != vessel:
+			continue
+		var st := str(s.get("state", "unaware"))
+		if st == "unaware":
+			continue
+		var lvl: float = clampf(float(s.get("level", 0.0)), 0.0, 1.0)
+		var age: float = float(s.get("age", 0.0))
+		var alpha: float = clampf(lvl * 1.6, 0.25, 1.0) * clampf(1.0 - age / 0.75, 0.25, 1.0)
+		var col := UiTheme.AMBER
+		if st == "alert":
+			col = UiTheme.RED
+		var dirw: Vector2 = c.world_pos() - ppos
+		if dirw.length_squared() < 0.0001:
+			continue
+		var ang: float = dirw.angle()
+		var span: float = 0.09 + 0.10 * lvl
+		var c2 := Color(col.r, col.g, col.b, alpha)
+		draw_arc(center, radius, ang - span, ang + span, 16, Color(0.0, 0.0, 0.0, 0.45 * alpha), 7.0, true)
+		draw_arc(center, radius, ang - span, ang + span, 16, c2, 3.4, true)
+		var dirv := Vector2(cos(ang), sin(ang))
+		var perp := Vector2(-dirv.y, dirv.x)
+		var tip: Vector2 = center + dirv * (radius + 14.0 + 4.0 * lvl)
+		var base: Vector2 = center + dirv * (radius + 5.0)
+		draw_colored_polygon(PackedVector2Array([tip, base + perp * 5.0, base - perp * 5.0]), c2)
+
+func _draw_paim_banner() -> void:
+	if Game.player == null or not is_instance_valid(Game.player) or not (Game.player is Player):
+		return
+	var pl := Game.player as Player
+	if pl.pause_aim == null or not is_instance_valid(pl.pause_aim):
+		return
+	var pa: PauseAim = pl.pause_aim
+	var text := ""
+	if pa.active:
+		text = "PAUSE-AND-AIM   ·   %s shot   %s move   Backspace clear   %s execute   (%d / %d)" % [
+			Keys.label("fire"), Keys.label("aim"), Keys.label("pause_aim"), pa.queue_size(), PauseAim.MAX_ACTIONS]
+	elif pa.executing:
+		text = "EXECUTING…"
+	if text == "":
+		return
+	var tw: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x
+	var pw: float = tw + 34.0
+	var r := Rect2((size.x - pw) * 0.5, MARGIN + 88.0, pw, 30.0)
+	draw_style_box(_prompt_alt_style, r)
+	_text_center(size.x * 0.5, r.position.y + 20.0, text, 14, UiTheme.AMBER if pa.active else UiTheme.TEXT_DIM)
+
+func _draw_prompt() -> void:
+	if Game.player == null or not is_instance_valid(Game.player) or not (Game.player is Player):
+		return
+	var pl := Game.player as Player
+	var text: String = pl.prompt_text()
+	var alt: String = pl.prompt_secondary_text()
+	var dock_prog := -1.0
+	if pl.boarding != null and is_instance_valid(pl.boarding) and pl.boarding.is_docking():
+		dock_prog = pl.boarding.dock_progress()
+	var hack: Dictionary = pl.hack_state()
+	var hack_active: bool = bool(hack.get("active", false))
+	var hack_p: float = clampf(float(hack.get("progress", 0.0)), 0.0, 1.0)
+	var breach_t := -1.0
+	if pl.gadgets != null and is_instance_valid(pl.gadgets):
+		var ch := _onfoot_character()
+		if ch != null and ch.vessel != null and is_instance_valid(ch.vessel):
+			breach_t = pl.gadgets.breach_countdown(ch.vessel)
+	if dock_prog >= 0.0:
+		text = "Docking…  %d%%" % roundi(dock_prog * 100.0)
+	if breach_t > 0.0:
+		var bt := "Breach charge  %.1f s" % breach_t
+		if alt != "":
+			alt = alt + "   ·   " + bt
+		elif text == "":
+			text = bt
+		else:
+			alt = bt
+	if text == "" and alt == "":
+		return
+	var on_foot: bool = Game.player_mode == C.PM_ON_FOOT
+	var base_center: float = size.y - MARGIN - 52.0
+	if not on_foot:
+		base_center = size.y - MARGIN - SLOT_H - 12.0 - 28.0
+	var main_h: float = 40.0 if text != "" else 0.0
+	var alt_h: float = 28.0 if alt != "" else 0.0
+	var gap_h: float = 5.0 if (main_h > 0.0 and alt_h > 0.0) else 0.0
+	var total: float = main_h + gap_h + alt_h
+	var top: float = base_center - total * 0.5
+	if main_h > 0.0:
+		var tw: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, PROMPT_FONT).x
+		var lead: float = 46.0 if hack_active else 22.0
+		var pw: float = tw + lead + 24.0
+		var px: float = (size.x - pw) * 0.5
+		var rect := Rect2(px, top, pw, main_h)
+		draw_style_box(_prompt_style, rect)
+		if hack_active:
+			var cc := Vector2(px + 25.0, top + 20.0)
+			draw_arc(cc, 12.0, 0.0, TAU, 28, Color(1.0, 1.0, 1.0, 0.14), 3.4, true)
+			if hack_p > 0.001:
+				draw_arc(cc, 12.0, -PI * 0.5, -PI * 0.5 + TAU * hack_p, 28, UiTheme.AMBER, 3.4, true)
+			draw_circle(cc, 2.2, UiTheme.AMBER)
+		_text_left(Vector2(px + lead, top + 26.0), text, PROMPT_FONT, Color(0.94, 1.0, 0.99, 1.0))
+		if dock_prog >= 0.0:
+			draw_rect(Rect2(px + 10.0, top + main_h - 6.0, (pw - 20.0) * dock_prog, 3.0), UiTheme.TEAL, true)
+		top += main_h + gap_h
+	if alt_h > 0.0:
+		var aw: float = _font.get_string_size(alt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x
+		var apw: float = aw + 28.0
+		var ar := Rect2((size.x - apw) * 0.5, top, apw, alt_h)
+		draw_style_box(_prompt_alt_style, ar)
+		_text_left(Vector2(ar.position.x + 14.0, top + 19.0), alt, 14, UiTheme.TEXT_DIM)
 
 # --- text helpers ---------------------------------------------------------------------------
 

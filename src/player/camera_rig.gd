@@ -184,7 +184,10 @@ func _process(delta: float) -> void:
 	rotation = 0.0
 
 func _on_target_tree_exiting() -> void:
-	# The followed node is leaving the tree; stop following it.
+	# The followed node is leaving the tree (freed, or briefly reparented across a dock door);
+	# stop following it and drop the connection so the same node can be followed again later.
+	if _target != null and is_instance_valid(_target) and _target.tree_exiting.is_connected(_on_target_tree_exiting):
+		_target.tree_exiting.disconnect(_on_target_tree_exiting)
 	_target = null
 	_has_target = false
 	_lookahead = Vector2.ZERO
