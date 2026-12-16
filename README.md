@@ -319,17 +319,41 @@ physical key codes, so WASD stays in the same place on any keyboard layout.
 - **Asteroid and ore mining:** weapon fire and ship drills crack asteroid tiles and surface ore
   veins; destructible tiles drop resources that feed the same bank.
 
-### Stations, death and respawn
+### Stations, factions, markets, missions and the mystery
 
-- Stations are real vessels with generated interiors, docking clamps and service rooms/terminals.
-  Docking opens their dock doors and lets you walk inside; station services and trading/faction
-  missions are **not part of this branch snapshot** (see *Scope of this build* below).
+- **Station services:** dock at a station and press `F` at the service prompt/terminal (pilot or on
+  foot) to open the station's services: **Market** (per-station stock and prices that vary by economy,
+  demand and your reputation; buy/sell resources, ammo, consumables, fuel), **Missions** (job board
+  and bounties), **Shipyard/Hangar** (repair, blueprints, stored-ship swap), **Crew office**, and
+  **Bar** (rumors/hints). Hostile factions refuse docking and services.
+- **Factions & reputation:** Meridian Compact, Rust Choir (pirates), Vael, Korrun, machine Swarm,
+  independent stations and the vanished Lanternkeepers; standing changes from kills, missions,
+  trade, language study and attacks, affecting prices, mission offers, bounties and station access.
+  Standing is shown on the HUD/galaxy map and saved.
+- **Missions & bounties:** mission boards generate deterministic offers — deliver, hunt, mine,
+  survey, salvage and escort — with active mission tracking in the HUD, galaxy-map target markers,
+  rewards (credits, reputation, blueprint unlocks), abandon/fail and turn-in at stations.
+- **Scrapping & loot:** docked or nearby derelict wrecks can be scrapped for parts and resources into
+  the Inventory bank; destroyed ships drop salvage pickups; missions and trades feed the same bank.
+- **Languages, ruins and the mystery:** scanning ruin glyphs and studying ruin sites on planet
+  surfaces (`F` near a ruin POI/glyph stone) or in discoveries teaches alien words one by one for the
+  Vael/Korrun/other languages; the `decipher` screen shows learned words and translates inscriptions
+  as your vocabulary grows. Following the signal trail through story steps leads to the Quiet /
+  Lanternkeeper mystery and an epilogue screen; free play continues afterwards.
+- **Planet bases (`B` on foot):** press `B` while walking on a planet surface to enter build mode
+  (ghost preview follows the tile grid; `LMB` places, `RMB` removes, `B`/`Esc` exits; `U` opens the
+  Base panel near a module). Build an `outpost_core`, then power it with solar panels/wind
+  turbines/reactors and batteries, storage vaults, refiners, fabricators, miners on ore veins,
+  turrets/shields/walls for defense, lamps, a drone pad and a 3x3 `landing_pad`. Modules cost
+  resources from the Inventory (free/instant in Creative), run with power/brownout rules, refine and
+  craft from base storage, mine veins and defend themselves against creatures. Landing on your pad
+  refuels, repairs, auto-stores ship cargo and sets a respawn anchor; bases persist per planet in saves.
 - **Death (normal mode):** if your character dies on foot or your piloted ship is destroyed, the
-  game pauses on the **YOU DIED** screen with the cause of death and a Respawn button. Respawn gives
-  you a fresh Wren-class starter ship at the current world's spawn point in pilot mode. Your shared
-  inventory bank, credits, blueprints, gear upgrades, discoveries and story progress persist (they
-  are a separate save provider). Creative mode prevents death. Transient action state (mid-dock,
-  mid-warp, mid-fight) is never saved.
+  game pauses on the **YOU DIED** screen. Respawn costs you the active ship and its cargo, but your
+  Inventory bank, credits, blueprints, gear upgrades, discoveries, story progress, missions and bases
+  persist. In the galaxy you respawn at the last safe station (fresh loaner pod with warp fuel), or
+  at your own base landing pad when that anchor applies; in the arena at the arena spawn. Creative
+  mode prevents death. Transient action state (mid-dock, mid-warp, mid-fight) is never saved.
 
 ### Graphics, lighting, audio and settings
 
@@ -358,14 +382,18 @@ physical key codes, so WASD stays in the same place on any keyboard layout.
   `SubViewport` (with a 64 px minimum). Presets: Low (no GI, no shadows/glow, 0.4 particles,
   res 0.75), Medium (GI off, 0.7 particles), High (GI high, 1.0), Ultra (same visuals plus larger FX
   pools).
-- **Adaptive audio:** 67 baked WAVs (63 one-shot/loop SFX + 4 music loops) synthesised by
-  `tools/bake_audio.gd`. `main.gd` drives music and ambience from live game state: title menu theme +
-  station hum; flight space base + space ambience; combat danger (hostile vessel within 2,000 px or a
-  fresh shield hit) fades in the combat layer on top of the current base for 4 s after danger clears;
-  warp drops combat/ambience to a calm base; landing or walking a planet surface switches to the
-  planet base + wind/rain ambience (weather-aware); walking inside a vessel swaps to interior hum.
-  Master/Music/SFX sliders apply live to the `Master`, `Music` and `SFX` audio buses and persist in
-  the settings file.
+- **Adaptive audio:** 63 one-shot/loop SFX plus ambient loops are synthesised by
+  `tools/bake_audio.gd`; the four adaptive music layers (`music_menu`, `music_space`,
+  `music_planet`, `music_combat`) were generated locally with **ACE Music v1 Flash** (prompts,
+  seeds and conversion recipe in `assets/audio/ace_masters/README.md` and
+  `tools/ace_music_loops.py`), converted to seamless 32 s 22.05 kHz mono 16-bit WAV loops with
+  forward-loop metadata and replaced in `assets/audio/`. `main.gd` drives music and ambience from
+  live game state: title menu theme + station hum; flight space base + space ambience; combat danger
+  (hostile vessel within 2,000 px or a fresh shield hit) fades in the combat layer on top of the
+  current base for 4 s after danger clears; warp drops combat/ambience to a calm base; landing or
+  walking a planet surface switches to the planet base + wind/rain ambience (weather-aware); walking
+  inside a vessel swaps to interior hum. Master/Music/SFX sliders apply live to the `Master`,
+  `Music` and `SFX` audio buses and persist in the settings file.
 - **Settings screen** (title menu or pause menu → Settings) has Graphics, Audio and Controls tabs:
   quality presets, individual GI/shadows/glow/debris toggles, particle density and resolution scale
   sliders, window mode, VSync, FPS cap, screen shake, pause-and-aim auto-pause, flight assist, audio
@@ -513,9 +541,15 @@ res://
 - **Headless testing caveat:** headless suites validate logic, state, API contracts and data, but
   the dummy renderer executes no shaders or audio mixing. Visual/audio features (GI, glow, opacity,
   bloom, music playback) are therefore checked with windowed screenshot scenarios and live runs.
-- **Audio output:** sound effects and music are synthesised, baked to mono 22.05 kHz WAVs and played
-  through Godot's audio server; headless verification checks baked files and playback state, not
-  speakers.
+- **Audio output:** sound effects are synthesised by code and the adaptive music tracks were
+  generated with ACE Music v1 Flash; all are baked to mono 22.05 kHz WAVs and played through Godot's
+  audio server. Headless verification checks baked files and playback state, not speakers.
+- **ACE Music V1 Flash (local audio generator, outside the game runtime):** installed as `acemusic`
+  0.3.0 with a CPython 3.14 ROCm 10.1 PyTorch environment on the AMD Radeon RX 9070 XT; models live
+  under `~/.local/share/acemusic/models`. The nanovllm backend patch adds a fused GDN decode+norm
+  megakernel and cached zero-centred RMSNorm weights (`tools/ace_megakernel/`), measured on the kernel
+  microbenchmark at 137 → 87 µs/visit (1.58×); model weights remain under the ACE Music v1 Flash
+  Community License.
 - **Arena nebula:** the arena parallax nebula is still a soft 1024 px cloud texture stretched over
   the screen and reads blurry on large displays (tracked in `POLISH.md`; it was not changed in this
   pass to avoid touching the unowned arena/background art).
@@ -530,8 +564,10 @@ res://
   renderer, GDScript only. No third-party plugins or libraries.
 - **Game design, code, world and writing:** original QUIETLOOM work (Quietloom Dev), built with
   T3 Code agent orchestration.
-- **Art and audio:** 100% procedurally generated in code by the scripts under `tools/` (part/interior/
-  character atlases with normal and emissive maps, FX textures, icons, genre/sci-fi synthesiser
-  soundtrack and SFX baked to WAV). There are no external art or audio assets to license.
-- **Inspirations (mechanics only; no content copied):** Heat Signature (piloting + boarding),
-  Nimbatus (modular builder + part damage), No Man's Sky (exploration + discovery).
+- **Art and audio:** art is 100% procedurally generated in code by the scripts under `tools/`
+  (part/interior/character atlases with normal and emissive maps, FX textures, icons, baked SFX).
+  The four adaptive music tracks were generated locally with ACE Music v1 Flash (see
+  `assets/audio/ace_masters/README.md`) and converted to the project's loop format; model weights and
+  generator are not shipped with the game. Inspirations (mechanics only; no content copied): Heat
+  Signature (piloting + boarding), Nimbatus (modular builder + part damage), No Man's Sky
+  (exploration + discovery).
