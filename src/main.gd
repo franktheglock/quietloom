@@ -1,20 +1,46 @@
 extends Node
 ## Bootstrap. Owns the world SubViewport (resolution scale and post FX), plus the HUD and UI layers.
 ## The world (Game.world, Game.camera) lives inside world_viewport; HUD and screens live in the root.
+## Start order: Arena -> CameraRig -> Player -> HUD -> ScreenManager, then the starter ship spawns.
+## User argument: `--arena=<variant>` (default | empty | dense).
+
+## Screens registered with the ScreenManager on start: screen name -> script path.
+## Guarded by ResourceLoader.exists(), so screens not present in this build are skipped.
+const SCREENS: Dictionary = {
+	"pause": "res://src/ui/pause_menu.gd",
+	"builder": "res://src/builder/builder_screen.gd",
+}
+
+const DEFAULT_ARENA := "default"
 
 var world_viewport: SubViewport
 var world_tex: TextureRect
 var hud_layer: CanvasLayer
 var ui_layer: CanvasLayer
+var arena_variant: String = DEFAULT_ARENA
 
 func _ready() -> void:
 	Game.main = self
+	arena_variant = _parse_arena_arg()
 	_build()
 	Ev.on("settings_changed", _apply_settings)
 	get_window().size_changed.connect(_apply_resolution)
 	_apply_settings()
 
+func _exit_tree() -> void:
+	Ev.off("settings_changed", _apply_settings)
+	if is_inside_tree():
+		get_tree().paused = false
+	if Game.main == self:
+		Game.main = null
+		Game.world = null
+		Game.camera = null
+		Game.player = null
+		Game.hud = null
+		Game.ui = null
+
 func _build() -> void:
+	# --- world viewport and root-viewport display (structure kept from the bootstrap) ---
 	world_viewport = SubViewport.new()
 	world_viewport.name = "WorldViewport"
 	world_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -41,11 +67,58 @@ func _build() -> void:
 	hud_layer = CanvasLayer.new()
 	hud_layer.name = "HUD"
 	hud_layer.layer = 1
+	hud_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(hud_layer)
 	ui_layer = CanvasLayer.new()
 	ui_layer.name = "UI"
 	ui_layer.layer = 2
+	ui_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui_layer)
+
+	# --- world contents (order matters: Arena, CameraRig, Player, HUD, ScreenManager) ---
+	var arena := Arena.new()
+	arena.name = "Arena"
+	arena.variant = arena_variant
+	world_viewport.add_child(arena)
+	Game.world = arena
+
+	var cam := CameraRig.new()
+	cam.name = "CameraRig"
+	world_viewport.add_child(cam)
+	cam.make_current()
+	Game.camera = cam
+
+	var player := Player.new()
+	player.name = "Player"
+	add_child(player)
+	Game.player = player
+
+	var hud := Hud.new()
+	hud.name = "Hud"
+	hud_layer.add_child(hud)
+	hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	Game.hud = hud
+
+	var ui := ScreenManager.new()
+	ui.name = "ScreenManager"
+	ui_layer.add_child(ui)
+	Game.ui = ui
+	for screen_name_v: Variant in SCREENS:
+		var screen_name := str(screen_name_v)
+		var screen_path := str(SCREENS[screen_name_v])
+		if ResourceLoader.exists(screen_path):
+			ui.register(screen_name, screen_path)
+
+	# --- the player's starter ship at the arena spawn ---
+	player.spawn_ship(ExampleDesigns.starter_ship(), arena.spawn_point)
+
+func _parse_arena_arg() -> String:
+	for a: String in OS.get_cmdline_user_args():
+		if a.begins_with("--arena="):
+			var v := a.substr(8).strip_edges()
+			if v != "":
+				return v
+	return DEFAULT_ARENA
 
 func _apply_settings() -> void:
 	_apply_resolution()
