@@ -42,6 +42,7 @@ func _exit_tree() -> void:
 		Game.director = null
 		Game.combat = null
 		Game.projectiles = null
+		Game.crew = null
 
 func _build() -> void:
 	# --- world viewport and root-viewport display (structure kept from the bootstrap) ---
@@ -101,6 +102,13 @@ func _build() -> void:
 	cm.name = "CombatManager"
 	arena.add_child(cm)
 	Game.combat = cm
+
+	# Crew: patrols, guards, stealth vision and internal turrets for every crewed vessel. Lives in
+	# the world viewport (not under Arena) so Arena.clear() does not remove it.
+	var crew := CrewSpawner.new()
+	crew.name = "CrewSpawner"
+	world_viewport.add_child(crew)
+	Game.crew = crew
 
 	var cam := CameraRig.new()
 	cam.name = "CameraRig"
