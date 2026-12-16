@@ -6,9 +6,9 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 | Milestone | Status | Notes |
 |---|---|---|
 | 0. Foundation | Done | Godot 4.8 project, core singletons, core data tables, headless test runner, screenshot tool, DESIGN.md, DECISIONS.md. |
-| 1. Flight and builder | In progress | |
-| 2. Combat, weapon mods, part damage | Not started | |
-| 3. Docking and boarding | Not started | |
+| 1. Flight and builder | Done | Flight, builder, ship core, art, audio. Physics breaker: 1 crash, 7 major and 4 minor fixed; 3 major collision/determinism items accepted as engine limits (see BUGS.md). Builder-abuse breaker running. |
+| 2. Combat, weapon mods, part damage | In progress | FX merged and wired; combat core and enemy AI in progress. |
+| 3. Docking and boarding | In progress | Character body merged; interiors, art, on-foot play and crew AI in progress. |
 | 4. Procedural galaxy and planets | Not started | |
 | 5. Mining, crafting, bases | Not started | |
 | 6. Drones, mothership, fleet commands | Not started | |
@@ -28,3 +28,5 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - **Effects layer (merged and wired).** Pooled particles (`src/fx`), explosions with flash/ring/sparks/debris, lightning, screen shake, pooled flash lights, HDR glow environment. 220 checks; 3,000 particles cost about 0.38 ms per frame of script time. Wired into `main.gd` as `Game.fx`; first peak screenshot inspected.
 - **Milestone 2 in progress.** Combat core (projectiles, weapon mods, salvage) and enemy AI workers are running from briefs written by the lead (`briefs/combat_core.md`, `briefs/enemy_ai.md`).
 - **Milestone 4 briefs written** (terrain/planets, galaxy/systems/warp, discovery/logbook) — to launch after Milestone 3 merges.
+- **Physics breaker (merged, triaged).** 9 headless breaker suites under `tests/breaker/physics/` (collisions, splitting, volatile, docking, flight, systems, determinism, soak, performance). Findings in `tests/reports/physics.md`, triage in `BUGS.md`. Fixed: mutual-dock stack-overflow crash, dock pose disagreement, clamp loss not releasing target, inactive clamp docking, 0-hp parts across overheat splits, reactor chain, `draw_power(NaN)`, malformed channel strings, 2000-thruster performance (43.7 -> 6.1 ms/tick). CCD switched to swept-ray mode (cast-shape shoved flush ships apart). Regression suite `test_regressions_physics.gd` (27 checks). Accepted limits: transient collision overlap, one-tick follower pose inside the physics flush, engine contact-order determinism.
+- **Character body (merged).** `src/onfoot/character.gd` + `onfoot_data.gd`: on-foot movement on the interior grid, riding along with a moving ship, crossing dock doors between docked vessels, hazards, hitscan weapons with melee, hazards; 253 checks (run against a stand-in interior until the real one merges).

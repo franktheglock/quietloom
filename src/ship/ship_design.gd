@@ -727,7 +727,10 @@ static func _copy_part(p: Dictionary) -> Dictionary:
 	np["rot"] = int(p.get("rot", 0))
 	np["key"] = str(p.get("key", ""))
 	np["toggle"] = bool(p.get("toggle", false))
-	np["channel"] = str(p.get("channel", ""))
+	# A malformed channel value (not a string) is ignored, never stringified into a gate that can
+	# silently disable the part.
+	var chv: Variant = p.get("channel", "")
+	np["channel"] = _clean_channel(chv)
 	var mods_out: Array = []
 	var mods_v: Variant = p.get("mods", [])
 	if mods_v is Array:
@@ -759,6 +762,29 @@ static func _clean_key(v: Variant) -> String:
 	if v is String and is_valid_key(v):
 		return v
 	return ""
+
+## Logic channel names: empty, or 1..16 characters of letters, digits and underscore.
+static func is_valid_channel(k: String) -> bool:
+	if k == "":
+		return true
+	if k.length() > 16:
+		return false
+	for i in k.length():
+		var c := k.unicode_at(i)
+		var ok := (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 95
+		if not ok:
+			return false
+	return true
+
+static func _clean_channel(v: Variant) -> String:
+	if v is StringName:
+		v = String(v)
+	if not (v is String):
+		return ""
+	var s: String = v
+	if not is_valid_channel(s):
+		return ""
+	return s
 
 static func _clean_mods(v: Variant) -> Array:
 	var out: Array = []

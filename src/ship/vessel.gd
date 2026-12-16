@@ -54,6 +54,24 @@ var _plumes: VesselPlumes = null
 var _glow_mat: CanvasItemMaterial = null
 
 var _thrusters: Array[Dictionary] = []
+# Thruster hot-path copies in packed arrays (indexed like _thrusters) so the per-tick loops do not
+# do thousands of Dictionary lookups on huge builds.
+var _thr_u: PackedInt32Array = PackedInt32Array()
+var _thr_ch: PackedStringArray = PackedStringArray()
+var _thr_x: PackedFloat32Array = PackedFloat32Array()
+var _thr_y: PackedFloat32Array = PackedFloat32Array()
+var _thr_dx: PackedFloat32Array = PackedFloat32Array()
+var _thr_dy: PackedFloat32Array = PackedFloat32Array()
+var _thr_f: PackedFloat32Array = PackedFloat32Array()
+var _thr_p: PackedFloat32Array = PackedFloat32Array()
+var _thr_h: PackedFloat32Array = PackedFloat32Array()
+var _thr_omni: PackedByteArray = PackedByteArray()
+var _thr_lvl: PackedFloat32Array = PackedFloat32Array()
+# Display cache for the hull / glow draw passes: one Array entry per part
+# [uid, tex, dst_rect, src_rect, emissive_tex, part_paint]; _vis_emissive lists cache indices with glow.
+var _vis_cache: Array = []
+var _vis_emissive: PackedInt32Array = PackedInt32Array()
+var _overheat_vis_acc: float = 0.0
 var _gens: Array[Dictionary] = []
 var _consumers: Array[Dictionary] = []
 var _torque_parts: Array[Dictionary] = []
@@ -100,6 +118,10 @@ func _init() -> void:
 	contact_monitor = true
 	max_contacts_reported = MAX_CONTACTS
 	can_sleep = false
+	# Continuous collision detection (swept ray from the centre of mass) so fast ships and drones do
+	# not tunnel through hulls or rock. Cast-ray mode is used rather than cast-shape because
+	# cast-shape shoves ships apart when they rest flush (docked or spawned touching).
+	continuous_cd = RigidBody2D.CCD_MODE_CAST_RAY
 	center_of_mass_mode = RigidBody2D.CENTER_OF_MASS_MODE_CUSTOM
 	_rng.seed = 0x51A7C0DE
 	_ensure_nodes()
@@ -444,6 +466,17 @@ func _greedy_rects() -> Array[Rect2i]:
 
 func _refresh_systems() -> void:
 	_thrusters.clear()
+	_thr_u.resize(0)
+	_thr_ch.resize(0)
+	_thr_x.resize(0)
+	_thr_y.resize(0)
+	_thr_dx.resize(0)
+	_thr_dy.resize(0)
+	_thr_f.resize(0)
+	_thr_p.resize(0)
+	_thr_h.resize(0)
+	_thr_omni.resize(0)
+	_thr_lvl.resize(0)
 	_gens.clear()
 	_consumers.clear()
 	_torque_parts.clear()
@@ -453,6 +486,8 @@ func _refresh_systems() -> void:
 	_clamps.clear()
 	_thrust_levels.clear()
 	if design == null:
+		_vis_cache.clear()
+		_vis_emissive.resize(0)
 		return
 	for uid_v: Variant in design.parts:
 		var uid: int = int(uid_v)
@@ -473,17 +508,29 @@ func _refresh_systems() -> void:
 			var thrust_v := float(def.get("thrust", 0.0))
 			if thrust_v > 0.0:
 				is_thruster = true
+				var fdir: Vector2 = C.facing(rot)
 				_thrusters.append({
 					"uid": uid,
 					"ch": ch,
 					"pos": centre,
-					"dir": C.facing(rot),
+					"dir": fdir,
 					"thrust": thrust_v,
 					"omni": bool(def.get("omni", false)),
 					"power": maxf(0.0, -power),
 					"heat": float(def.get("heat", 0.0)),
 					"rot": rot,
 				})
+				_thr_u.append(uid)
+				_thr_ch.append(ch)
+				_thr_x.append(centre.x)
+				_thr_y.append(centre.y)
+				_thr_dx.append(fdir.x)
+				_thr_dy.append(fdir.y)
+				_thr_f.append(thrust_v)
+				_thr_p.append(maxf(0.0, -power))
+				_thr_h.append(float(def.get("heat", 0.0)))
+				_thr_omni.append(1 if bool(def.get("omni", false)) else 0)
+				_thr_lvl.append(0.0)
 		if power > 0.0:
 			_gens.append({"uid": uid, "ch": ch, "power": power, "heat": float(def.get("heat", 0.0))})
 		elif power < 0.0 and not is_thruster:
@@ -502,6 +549,29 @@ func _refresh_systems() -> void:
 			_logic_parts.append({"uid": uid, "ch": ch, "kind": str(lg_v)})
 		if bool(def.get("dock", false)):
 			_clamps.append({"uid": uid, "ch": ch, "cell": cell, "rot": rot})
+	_rebuild_vis_cache()
+
+## Builds the static display list used by VesselHull / VesselGlow (textures, rects, paint).
+func _rebuild_vis_cache() -> void:
+	_vis_cache.clear()
+	_vis_emissive.resize(0)
+	if design == null:
+		return
+	var part_px := float(C.PART)
+	for uid_v: Variant in design.parts:
+		var uid: int = int(uid_v)
+		var p: Dictionary = design.parts[uid_v]
+		var def_id := str(p.get("def", ""))
+		var rot := posmod(int(p.get("rot", 0)), 4)
+		var cell: Vector2i = p.get("cell", Vector2i.ZERO)
+		var size: Vector2i = DB.part_size(def_id, rot)
+		var tex: Texture2D = Art.part_tex(def_id, rot)
+		var src: Rect2 = Art.part_rect(def_id, rot)
+		var dst := Rect2(float(cell.x) * part_px, float(cell.y) * part_px, float(size.x) * part_px, float(size.y) * part_px)
+		var etex: Texture2D = Art.part_emissive(def_id, rot)
+		_vis_cache.append([uid, tex, dst, src, etex, int(p.get("paint", 0))])
+		if etex != null:
+			_vis_emissive.append(_vis_cache.size() - 1)
 
 # --- frame updates --------------------------------------------------------------------------
 
@@ -515,6 +585,14 @@ func _physics_process(delta: float) -> void:
 	if docked_to != null and (not is_instance_valid(docked_to)):
 		docked_to = null
 		_restore_freeze()
+	# Release followers whose clamp stopped working (destroyed, EMP-disabled or gated off by a channel).
+	if not _docked_targets.is_empty():
+		for t_v: Vessel in _docked_targets.duplicate():
+			if t_v == null or not is_instance_valid(t_v) or t_v.docked_to != self:
+				_docked_targets.erase(t_v)
+				continue
+			if not _clamp_working(t_v._dock_clamp_uid):
+				t_v._detach_from_leader()
 	_update_flashes(delta)
 	_update_disabled(delta)
 	_update_burns(delta)
@@ -576,23 +654,28 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 		if not (Game.is_creative() and team == C.TEAM_PLAYER):
 			fuel = maxf(0.0, fuel - BOOST_FUEL_PER_SEC * dt)
 
-	# --- first pass: desired thruster activity and power demand ---
+	# --- first pass: desired thruster activity and power demand (packed arrays, no dict lookups) ---
 	var thruster_raw_power := 0.0
-	var count := _thrusters.size()
+	var count := _thr_u.size()
+	var ti_x := thrust_in.x
+	var ti_y := thrust_in.y
+	var hp_map: Dictionary = hp
+	var dis_map: Dictionary = _disabled
+	var ch_map: Dictionary = channels
 	for i in count:
-		var e: Dictionary = _thrusters[i]
-		var uid: int = int(e["uid"])
-		if not _entry_active(uid, str(e["ch"])):
+		var tuid: int = _thr_u[i]
+		if float(hp_map.get(tuid, 0.0)) <= 0.0 or dis_map.has(tuid):
 			continue
-		if bool(e["omni"]):
-			var units := 0.0
-			for nz: Vector2 in NOZZLES:
-				units += clampf(thrust_in.dot(nz), 0.0, 1.0)
-			thruster_raw_power += float(e["power"]) * units
+		var tch: String = _thr_ch[i]
+		if tch != "" and not bool(ch_map.get(tch, false)):
+			continue
+		if _thr_omni[i] != 0:
+			var units := clampf(ti_x, 0.0, 1.0) + clampf(-ti_x, 0.0, 1.0) + clampf(ti_y, 0.0, 1.0) + clampf(-ti_y, 0.0, 1.0)
+			thruster_raw_power += _thr_p[i] * units
 		else:
-			var dir_raw: Vector2 = e["dir"]
-			var raw := clampf(thrust_in.dot(dir_raw), 0.0, 1.0)
-			thruster_raw_power += float(e["power"]) * raw
+			var raw := ti_x * _thr_dx[i] + ti_y * _thr_dy[i]
+			if raw > 0.0:
+				thruster_raw_power += _thr_p[i] * (raw if raw < 1.0 else 1.0)
 
 	# --- power generation, passive draw, reaction torque ---
 	var gen := 0.0
@@ -634,41 +717,75 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 	energy = clampf(energy + (gen - draw_actual) * dt, 0.0, battery_cap)
 
 	# --- thrusters: forces at their own positions, heat, plume levels ---
+	# All thruster forces are summed and applied once per tick (net force at the centre of mass +
+	# net torque about it), so a 2000-thruster ship costs the same physics calls as a 2-thruster one.
 	var boost_mult := BOOST_MULT if boosting else 1.0
 	var heat_factor := 3.0 if boosting else 1.0
 	var heat_gen := 0.0
 	var any_fired := false
+	var total_force := Vector2.ZERO
+	var total_torque := 0.0
+	var com_local_v: Variant = stats.get("com", Vector2.ZERO)
+	var com_world: Vector2 = xf.basis_xform(com_local_v if com_local_v is Vector2 else Vector2.ZERO)
+	var bx_x := xf.x.x
+	var bx_y := xf.x.y
+	var by_x := xf.y.x
+	var by_y := xf.y.y
 	for i in count:
-		var e: Dictionary = _thrusters[i]
-		var uid: int = int(e["uid"])
+		var tuid2: int = _thr_u[i]
 		var level_eff := 0.0
-		if _entry_active(uid, str(e["ch"])):
-			var thrust_force := float(e["thrust"])
-			var pos_local: Vector2 = e["pos"]
-			var dir_local: Vector2 = e["dir"]
-			var offset_world: Vector2 = xf.basis_xform(pos_local)
-			if bool(e["omni"]):
-				for nz: Vector2 in NOZZLES:
-					var lraw := clampf(thrust_in.dot(nz), 0.0, 1.0)
-					if lraw <= 0.0:
-						continue
-					var leff := lraw * ratio
-					var fw: Vector2 = xf.basis_xform(nz) * (thrust_force * leff * boost_mult)
-					state.apply_force(fw, offset_world)
-					heat_gen += float(e["heat"]) * leff * heat_factor
-					if leff > level_eff:
-						level_eff = leff
+		if float(hp_map.get(tuid2, 0.0)) > 0.0 and not dis_map.has(tuid2):
+			var tch2: String = _thr_ch[i]
+			if tch2 == "" or bool(ch_map.get(tch2, false)):
+				var thrust_force: float = _thr_f[i]
+				# Lever arm from the centre of mass to the thruster, in world orientation.
+				var lx: float = bx_x * _thr_x[i] + by_x * _thr_y[i] - com_world.x
+				var ly: float = bx_y * _thr_x[i] + by_y * _thr_y[i] - com_world.y
+				if _thr_omni[i] != 0:
+					for nz: Vector2 in NOZZLES:
+						var lraw := (ti_x * nz.x + ti_y * nz.y)
+						if lraw <= 0.0:
+							continue
+						if lraw > 1.0:
+							lraw = 1.0
+						var leff := lraw * ratio
+						var mag := thrust_force * leff * boost_mult
+						var fwx: float = (bx_x * nz.x + by_x * nz.y) * mag
+						var fwy: float = (bx_y * nz.x + by_y * nz.y) * mag
+						total_force.x += fwx
+						total_force.y += fwy
+						total_torque += lx * fwy - ly * fwx
+						heat_gen += _thr_h[i] * leff * heat_factor
+						if leff > level_eff:
+							level_eff = leff
+				else:
+					var lraw2 := ti_x * _thr_dx[i] + ti_y * _thr_dy[i]
+					if lraw2 > 0.0:
+						if lraw2 > 1.0:
+							lraw2 = 1.0
+						var leff2 := lraw2 * ratio
+						var mag2 := thrust_force * leff2 * boost_mult
+						var fwx2: float = (bx_x * _thr_dx[i] + by_x * _thr_dy[i]) * mag2
+						var fwy2: float = (bx_y * _thr_dx[i] + by_y * _thr_dy[i]) * mag2
+						total_force.x += fwx2
+						total_force.y += fwy2
+						total_torque += lx * fwy2 - ly * fwx2
+						heat_gen += _thr_h[i] * leff2 * heat_factor
+						level_eff = leff2
+		# Plume levels are kept in a uid dictionary for the plumes layer; only touch it on change.
+		if _thr_lvl[i] != level_eff:
+			_thr_lvl[i] = level_eff
+			if level_eff > 0.0:
+				_thrust_levels[tuid2] = level_eff
 			else:
-				var lraw2 := clampf(thrust_in.dot(dir_local), 0.0, 1.0)
-				if lraw2 > 0.0:
-					var leff2 := lraw2 * ratio
-					var fw2: Vector2 = xf.basis_xform(dir_local) * (thrust_force * leff2 * boost_mult)
-					state.apply_force(fw2, offset_world)
-					heat_gen += float(e["heat"]) * leff2 * heat_factor
-					level_eff = leff2
-		_thrust_levels[uid] = level_eff
+				_thrust_levels.erase(tuid2)
 		if level_eff > 0.002:
 			any_fired = true
+	# Net force applied at the centre of mass (so it adds no torque of its own) + net torque.
+	if total_force != Vector2.ZERO:
+		state.apply_force(total_force, com_world)
+	if total_torque != 0.0:
+		state.apply_torque(total_torque)
 	if any_fired or _plumes_active:
 		_plumes_active = any_fired
 		if _plumes != null:
@@ -714,6 +831,11 @@ func _integrate_forces(state: PhysicsDirectBodyState2D) -> void:
 
 	# --- collision damage ---
 	_handle_collisions(state)
+
+	# Dock followers are snapped to the leader's post-step transform in the same tick, so the link
+	# is rigid from the outside (no one-tick lag).
+	if not _docked_targets.is_empty():
+		_sync_docked_targets(state.transform)
 
 	_in_integrate = false
 	tick_usec = Time.get_ticks_usec() - _tick_start_usec
@@ -862,7 +984,7 @@ func _update_burns(delta: float) -> void:
 		_hurt_flash[uid] = 0.1
 		if float(hp[uid]) <= 0.0:
 			_burns.erase(uid)
-			destroy_part(uid, "burn")
+			_destroy_uid_anywhere(uid, "burn")
 			if design == null:
 				return
 		else:
@@ -888,12 +1010,36 @@ func _update_overheat(delta: float) -> void:
 		if cur <= 0.0:
 			dead.append(uid)
 	if not dead.is_empty():
+		_overheat_vis_acc = 0.0
 		for uid: int in dead:
-			destroy_part(uid, "overheat")
+			_destroy_uid_anywhere(uid, "overheat")
 			if design == null:
 				return
 	else:
-		_queue_visuals()
+		# Damage tints only need refreshing a few times a second while cooking (redrawing every
+		# tick is what makes 2000-part ships crawl).
+		_overheat_vis_acc += delta
+		if _overheat_vis_acc >= 0.15:
+			_overheat_vis_acc = 0.0
+			_queue_visuals()
+
+## Destroys a part that may no longer belong to this vessel: an earlier split this tick can have
+## carried it into a fragment. Looks in sibling vessels of the same world when needed.
+func _destroy_uid_anywhere(uid: int, cause: String) -> void:
+	if design != null and design.parts.has(uid):
+		destroy_part(uid, cause)
+		return
+	if not is_inside_tree():
+		return
+	var parent := get_parent()
+	if parent == null:
+		return
+	for n: Node in parent.get_children():
+		if n is Vessel and n != self and not n.is_queued_for_deletion():
+			var fv := n as Vessel
+			if fv.design != null and fv.design.parts.has(uid):
+				fv.destroy_part(uid, cause)
+				return
 
 # --- logic channels -------------------------------------------------------------------------
 
@@ -1185,8 +1331,8 @@ func take_cargo(id: String, n: int) -> int:
 # --- damage ---------------------------------------------------------------------------------
 
 func draw_power(amount: float) -> float:
-	if amount <= 0.0:
-		return 1.0
+	if not is_finite(amount) or amount <= 0.0:
+		return 1.0 if (is_finite(amount) and amount <= 0.0) else 0.0
 	if energy >= amount:
 		energy -= amount
 		return 1.0
@@ -1309,6 +1455,12 @@ func destroy_part(uid: int, cause: String = "") -> void:
 	_burns.erase(uid)
 	_thrust_levels.erase(uid)
 	_hurt_flash.erase(uid)
+
+	# A destroyed docking clamp releases whatever it was holding.
+	if not _docked_targets.is_empty() and bool(def.get("dock", false)):
+		for t_v: Vessel in _docked_targets.duplicate():
+			if t_v != null and is_instance_valid(t_v) and t_v.docked_to == self and t_v._dock_clamp_uid == uid:
+				t_v._detach_from_leader()
 
 	part_destroyed.emit(self, uid, pos)
 	Ev.emit("part_destroyed", {"vessel": self, "uid": uid, "pos": pos})
@@ -1556,8 +1708,22 @@ func can_dock(target: Vessel) -> Dictionary:
 		res["reason"] = "no exterior edge in front of clamp"
 	return res
 
+## True while `clamp_uid` is an alive, powered, enabled docking clamp that holds its link.
+func _clamp_working(clamp_uid: int) -> bool:
+	if design == null or not design.parts.has(clamp_uid):
+		return false
+	var cp: Dictionary = design.parts[clamp_uid]
+	var cdef: Dictionary = DB.parts.get(str(cp.get("def", "")), {})
+	if not bool(cdef.get("dock", false)):
+		return false
+	var ch_v: Variant = cp.get("channel", "")
+	var ch: String = str(ch_v) if (ch_v is String or ch_v is StringName) else ""
+	return _entry_active(clamp_uid, ch)
+
 ## Exact world transform this vessel must have so that `clamp_uid` sits flush against `target_cell`
 ## on the target's `side` (0..3, the face of the target cell that points at the clamp).
+## The clamp's mouth cell (the cell in front of the clamp) is centred on the target cell, and the
+## clamp's own cell sits in the empty cell outside that face.
 func dock_transform(target: Vessel, clamp_uid: int, target_cell: Vector2i, side: int) -> Transform2D:
 	if target == null or not is_instance_valid(target) or design == null or not design.parts.has(clamp_uid):
 		return global_transform
@@ -1577,13 +1743,16 @@ func dock_transform(target: Vessel, clamp_uid: int, target_cell: Vector2i, side:
 	if not found:
 		return global_transform
 	var xf_b: Transform2D = target._world_xform()
+	# World direction of the target's `side` face (pointing away from the target cell, toward us).
 	var outward: Vector2 = xf_b.basis_xform(Vector2(_dir_of_rot(side))).normalized()
-	var rot := outward.angle() - Vector2(d).angle()
+	# Our clamp faces the target: its facing is the opposite of that outward direction.
+	var rot := (outward.angle() + PI) - Vector2(d).angle()
 	var origin: Vector2 = xf_b * target._cell_centre(target_cell) - Transform2D(rot, Vector2.ZERO).basis_xform(_cell_centre(mouth))
 	return Transform2D(rot, origin)
 
 ## Loose check for the HUD prompt and guided docking: finds the clamp / target-edge pair closest to a
-## valid dock pose within `tol_px` and `tol_deg`. Returns
+## valid dock pose (the clamp's mouth within tol_px of a target cell centre, and the clamp sitting
+## within tol_deg of that cell's outward face). Returns
 ## {ok, clamp_uid, cell, side, dist, angle, pose: Transform2D, reason}. Move this vessel to `pose`
 ## and call dock_to(); can_dock() then agrees.
 func dock_candidate(target: Vessel, tol_px: float = 64.0, tol_deg: float = 35.0) -> Dictionary:
@@ -1593,6 +1762,9 @@ func dock_candidate(target: Vessel, tol_px: float = 64.0, tol_deg: float = 35.0)
 		return res
 	if target.docked_to != null:
 		res["reason"] = "target already docked"
+		return res
+	if docked_to != null:
+		res["reason"] = "already docked to a leader"
 		return res
 	if _clamps.is_empty():
 		res["reason"] = "no docking clamp"
@@ -1604,7 +1776,7 @@ func dock_candidate(target: Vessel, tol_px: float = 64.0, tol_deg: float = 35.0)
 	var best := INF
 	for ce: Dictionary in _clamps:
 		var cuid: int = int(ce["uid"])
-		if not _entry_active(cuid, str(ce["ch"])):
+		if not _clamp_working(cuid):
 			continue
 		var d := _dir_of_rot(int(ce["rot"]) & 3)
 		var own: Dictionary = {}
@@ -1616,27 +1788,36 @@ func dock_candidate(target: Vessel, tol_px: float = 64.0, tol_deg: float = 35.0)
 			if own.has(cf):
 				continue
 			var pl: Vector2 = inv_b * (xf_a * _cell_centre(cf))
-			var tc := Vector2i(floori(pl.x / part_px), floori(pl.y / part_px))
+			var pc: Vector2 = inv_b * (xf_a * _cell_centre(c))
+			var near_tc := Vector2i(floori(pl.x / part_px), floori(pl.y / part_px))
 			for oy in range(-1, 2):
 				for ox in range(-1, 2):
-					var cell := tc + Vector2i(ox, oy)
+					var cell := near_tc + Vector2i(ox, oy)
 					if target.design.part_at(cell) == 0:
 						continue
 					var to_mouth: Vector2 = pl - target._cell_centre(cell)
 					var dist := to_mouth.length()
 					if dist > tol_px or dist >= best:
 						continue
+					# The clamp's own cell must be on one of the target cell's open faces.
+					var rel: Vector2 = pc - pl
+					if rel.length_squared() < 0.01:
+						continue
+					var rel_n := rel.normalized()
 					var best_s := -1
-					var best_dot := 0.0
+					var best_dot := -2.0
 					for s in 4:
 						var sd := _dir_of_rot(s)
 						if target.design.part_at(cell + sd) != 0:
 							continue
-						var dt := Vector2(sd).dot(to_mouth / maxf(dist, 0.001))
+						var dt := Vector2(sd).dot(rel_n)
 						if dt > best_dot:
 							best_dot = dt
 							best_s = s
 					if best_s < 0:
+						continue
+					# Do not pick a face that looks away from the clamp's approach direction.
+					if Vector2(_dir_of_rot(best_s)).dot(to_mouth) > 4.0:
 						continue
 					var ang := rad_to_deg(acos(clampf(best_dot, -1.0, 1.0)))
 					if ang > tol_deg:
@@ -1661,10 +1842,18 @@ func dock_to(target: Vessel, clamp_uid: int, target_cell: Vector2i, side: int) -
 		return
 	if design == null or not design.parts.has(clamp_uid):
 		return
-	var cp: Dictionary = design.parts[clamp_uid]
-	var cdef: Dictionary = DB.parts.get(str(cp.get("def", "")), {})
-	if not bool(cdef.get("dock", false)):
+	if not _clamp_working(clamp_uid):
 		return
+	# A follower cannot take on targets of its own, and nothing may form a cycle.
+	if docked_to != null:
+		return
+	var anc: Vessel = target
+	var hops := 0
+	while anc != null and hops < 64:
+		if anc == self:
+			return
+		anc = anc.docked_to if is_instance_valid(anc) else null
+		hops += 1
 	if target.docked_to != null:
 		target.undock()
 	target._dock_prev_freeze = target.freeze
@@ -1751,17 +1940,21 @@ func _on_physics_frame() -> void:
 		return
 	_sync_docked_targets(global_transform)
 
-func _sync_docked_targets(xf: Transform2D) -> void:
-	if _docked_targets.is_empty():
+func _sync_docked_targets(xf: Transform2D, depth: int = 0) -> void:
+	if _docked_targets.is_empty() or depth > 32:
 		return
 	for i in range(_docked_targets.size() - 1, -1, -1):
 		var t: Vessel = _docked_targets[i]
 		if t == null or not is_instance_valid(t) or t.docked_to != self:
 			_docked_targets.remove_at(i)
 			continue
-		t.global_transform = xf * t._dock_rel
+		var want: Transform2D = xf * t._dock_rel
+		# Node and physics server copy both follow the leader. (The frozen follower's own state
+		# callback can still present last tick's pose for one flush; see BUGS.md Bphysics-04.)
+		t.global_transform = want
+		PhysicsServer2D.body_set_state(t.get_rid(), PhysicsServer2D.BODY_STATE_TRANSFORM, want)
 		if not t._docked_targets.is_empty():
-			t._sync_docked_targets(t.global_transform)
+			t._sync_docked_targets(want, depth + 1)
 
 # --- visuals --------------------------------------------------------------------------------
 
