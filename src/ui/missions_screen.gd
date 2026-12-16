@@ -90,11 +90,7 @@ func _build() -> void:
 	if _built:
 		return
 	_built = true
-	var dim := ColorRect.new()
-	dim.color = UiTheme.DIM_OVERLAY
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(dim)
+	UiTheme.add_crt_backdrop(self)
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -102,7 +98,8 @@ func _build() -> void:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(1280, 800)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), UiTheme.BORDER, 0, 1))
+	UiTheme.decorate(panel, UiTheme.BRACKET, true, 14.0)
 	center.add_child(panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 28)
@@ -120,7 +117,7 @@ func _build() -> void:
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.add_theme_constant_override("separation", 2)
 	head.add_child(title_col)
-	_title_lbl = UiTheme.make_label("MISSION BOARD", 30, UiTheme.AMBER)
+	_title_lbl = UiTheme.make_title("MISSION BOARD", 48, Color(1.0, 0.83, 0.58, 1.0))
 	title_col.add_child(_title_lbl)
 	_sub_lbl = UiTheme.make_label("", 14, UiTheme.TEXT_DIM)
 	title_col.add_child(_sub_lbl)

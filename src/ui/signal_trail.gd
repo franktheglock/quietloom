@@ -33,7 +33,7 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_NONE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_font = UiTheme.font(false)
-	_panel_style = UiTheme.panel_style(Color(0.090, 0.075, 0.059, 0.80), Color(1.0, 0.702, 0.278, 0.32), 1, 1)
+	_panel_style = UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.86), Color(1.0, 0.702, 0.278, 0.18), 0, 1)
 	Ev.on("story", _on_story)
 	Ev.on("discoveries_loaded", _on_changed)
 	Ev.on("warp", _on_changed)
@@ -130,7 +130,7 @@ func _draw() -> void:
 	if _font == null:
 		_font = UiTheme.font(false)
 	if _panel_style == null:
-		_panel_style = UiTheme.panel_style(Color(0.090, 0.075, 0.059, 0.80), Color(1.0, 0.702, 0.278, 0.32), 1, 1)
+		_panel_style = UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.86), Color(1.0, 0.702, 0.278, 0.18), 0, 1)
 	if Game.player != null and is_instance_valid(Game.player) and Game.player is Player:
 		var st := (Game.player as Player).state
 		if st == Player.State.DEAD or st == Player.State.WARPING:
@@ -162,6 +162,7 @@ func _draw() -> void:
 		hint_line = "Follow the signal: " + str(_info.get("hint_text", ""))
 	var dist := float(_info.get("distance_ly", 0.0))
 	draw_style_box(_panel_style, panel)
+	UiTheme.draw_plate_deco(self, panel, UiTheme.BRACKET, true, 8.0)
 	var cy := panel.position.y + PANEL_H * 0.5
 	# Compass tick pointing in the target's map direction from the current system.
 	var dir_ang := 0.0

@@ -237,11 +237,7 @@ func _mk_label(text: String, font_size: int = 14, color: Color = UiTheme.TEXT) -
 	return l
 
 func _build_ui() -> void:
-	var backdrop := ColorRect.new()
-	backdrop.color = UiTheme.DIM_OVERLAY
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
+	UiTheme.add_crt_backdrop(self)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 32)
@@ -250,7 +246,8 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override("margin_bottom", 26)
 	add_child(margin)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), UiTheme.BORDER, 0, 1))
+	UiTheme.decorate(panel, UiTheme.BRACKET, true, 14.0)
 	margin.add_child(panel)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 10)

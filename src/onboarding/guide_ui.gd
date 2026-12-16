@@ -210,8 +210,7 @@ func _draw() -> void:
 func _panel(rect: Rect2, border: Color = Color(0.74, 0.58, 0.38, 0.45), bg: Color = INK, accent: Color = Color(0, 0, 0, 0)) -> void:
 	var sb := UiTheme.panel_style(bg, border, 1, 1)
 	draw_style_box(sb, rect)
-	if accent.a > 0.0:
-		draw_rect(Rect2(rect.position.x + 2.0, rect.position.y + 2.0, 3.0, rect.size.y - 4.0), accent, true)
+	UiTheme.draw_plate_deco(self, rect, Color(accent.r, accent.g, accent.b, 0.9) if accent.a > 0.0 else UiTheme.BRACKET, true, 10.0)
 
 func _draw_objective(tut: TutorialGuide) -> void:
 	var step := tut.current_step()
@@ -368,8 +367,7 @@ func _draw_intro() -> void:
 	_panel(p, Color(0.74, 0.58, 0.38, 0.55), Color(0.085, 0.069, 0.051, 0.985), AMBER)
 	var x := p.position.x + 40.0
 	var w := p.size.x - 80.0
-	_text(Vector2(x, p.position.y + 40.0), "SALVAGE GUILD ONBOARDING", 22, AMBER, true)
-	_text(Vector2(x, p.position.y + 62.0), "MERIDIAN STATION  ·  GUILD LICENCE 0417", 11, FAINT, false)
+	draw_string(UiTheme.display_font(), Vector2(x, p.position.y + 54.0), "SALVAGE GUILD ONBOARDING", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 38, Color(1.0, 0.83, 0.58, 1.0))
 	draw_line(Vector2(x, p.position.y + 76.0), Vector2(x + w, p.position.y + 76.0), Color(0.74, 0.58, 0.38, 0.28), 1.0)
 	var lines := [
 		"You wake in the cockpit of a Guild loaner Pathfinder, docked off Meridian Station.",
@@ -382,13 +380,12 @@ func _draw_intro() -> void:
 		draw_multiline_string(_font, Vector2(x, ly), l, HORIZONTAL_ALIGNMENT_LEFT, w, 14, 2, IVORY)
 		ly += 32.0
 	# BEGIN button (amber primary).
-	var bs := UiTheme.panel_style(Color(0.30, 0.205, 0.085, 0.98), AMBER, 1, 2)
+	var bs := UiTheme.row_style(AMBER, Color(1.0, 0.9, 0.7, 1.0), 6, 1)
 	draw_style_box(bs, _begin_rect)
-	_text_centered(_begin_rect.position.x + _begin_rect.size.x * 0.5, _begin_rect.position.y + 27.0, "BEGIN  [Enter]", 15, Color(1.0, 0.95, 0.84, 1.0), true)
-	var ss := UiTheme.panel_style(Color(0.11, 0.09, 0.067, 0.95), Color(0.74, 0.58, 0.38, 0.45), 1, 1)
+	_text_centered(_begin_rect.position.x + _begin_rect.size.x * 0.5, _begin_rect.position.y + 27.0, "BEGIN  [Enter]", 15, UiTheme.TEXT_DARK, true)
+	var ss := UiTheme.row_style(Color(0.08, 0.064, 0.048, 0.9), Color(AMBER.r, AMBER.g, AMBER.b, 0.36), 3, 1)
 	draw_style_box(ss, _skip_rect)
 	_text_centered(_skip_rect.position.x + _skip_rect.size.x * 0.5, _skip_rect.position.y + 27.0, "SKIP  [Esc]", 14, DIM, false)
-	_text(Vector2(_skip_rect.end.x + 18.0, _skip_rect.position.y + 26.0), "Skip lessons and unlock free flight.", 11, FAINT, false)
 
 func _controls_rows(tut: TutorialGuide) -> Array:
 	# [group, key, label, feature]
@@ -441,7 +438,7 @@ func _draw_controls(tut: TutorialGuide) -> void:
 	_controls_panel = Rect2((size.x - w) * 0.5, (size.y - h) * 0.5, w, h)
 	_panel(_controls_panel, Color(0.74, 0.58, 0.38, 0.55), Color(0.085, 0.069, 0.051, 0.985), AMBER)
 	var p := _controls_panel
-	_text(Vector2(p.position.x + 28.0, p.position.y + 36.0), "CONTROLS", 22, AMBER, true)
+	draw_string(UiTheme.display_font(), Vector2(p.position.x + 28.0, p.position.y + 44.0), "CONTROLS", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 36, Color(1.0, 0.83, 0.58, 1.0))
 	_text_right(Vector2(p.end.x - 28.0, p.position.y + 36.0), "H / Esc / click to close", 12, FAINT, false)
 	draw_line(Vector2(p.position.x + 28.0, p.position.y + 48.0), Vector2(p.end.x - 28.0, p.position.y + 48.0), Color(0.74, 0.58, 0.38, 0.3), 1.0)
 	var rows := _controls_rows(tut)
@@ -464,7 +461,7 @@ func _draw_crew_panel() -> void:
 	var h := minf(560.0, size.y - 60.0)
 	var p := Rect2((size.x - w) * 0.5, (size.y - h) * 0.5, w, h)
 	_panel(p, Color(0.74, 0.58, 0.38, 0.55), Color(0.085, 0.069, 0.051, 0.985), AMBER)
-	_text(Vector2(p.position.x + 28.0, p.position.y + 36.0), "SHIP CREW", 22, AMBER, true)
+	draw_string(UiTheme.display_font(), Vector2(p.position.x + 28.0, p.position.y + 44.0), "SHIP CREW", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 36, Color(1.0, 0.83, 0.58, 1.0))
 	_text_right(Vector2(p.end.x - 28.0, p.position.y + 36.0), "C / Esc / click to close", 12, FAINT, false)
 	draw_line(Vector2(p.position.x + 28.0, p.position.y + 48.0), Vector2(p.end.x - 28.0, p.position.y + 48.0), Color(0.74, 0.58, 0.38, 0.3), 1.0)
 	var sc: ShipCrew = null

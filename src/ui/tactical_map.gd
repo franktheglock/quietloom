@@ -14,7 +14,7 @@ extends Control
 signal closed(data: Dictionary)
 
 const TEAM_COLORS: Dictionary = {
-	C.TEAM_PLAYER: Color(0.24, 0.86, 0.80, 1.0),
+	C.TEAM_PLAYER: Color(1.0, 0.70, 0.28, 1.0),
 	C.TEAM_MERIDIAN: Color(0.38, 0.76, 0.98, 1.0),
 	C.TEAM_PIRATE: Color(0.98, 0.38, 0.32, 1.0),
 	C.TEAM_VAEL: Color(0.72, 0.56, 0.98, 1.0),
@@ -92,13 +92,13 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	theme = UiTheme.make_theme()
 	_opened_frame = Engine.get_process_frames()
-	_sb_view = UiTheme.panel_style(Color(0.016, 0.032, 0.052, 0.96), Color(0.24, 0.86, 0.80, 0.30), 10, 1)
-	_sb_panel = UiTheme.panel_style(Color(0.030, 0.052, 0.082, 0.94), Color(0.24, 0.86, 0.80, 0.34), 10, 1)
-	_sb_row = UiTheme.panel_style(Color(0.027, 0.055, 0.078, 0.85), Color(1.0, 1.0, 1.0, 0.08), 6, 1)
-	_sb_row_sel = UiTheme.panel_style(Color(0.065, 0.20, 0.20, 0.94), Color(0.24, 0.86, 0.80, 0.85), 6, 1)
-	_sb_chip = UiTheme.panel_style(Color(0.035, 0.062, 0.092, 0.90), Color(0.24, 0.86, 0.80, 0.26), 7, 1)
-	_sb_close = UiTheme.panel_style(Color(0.07, 0.10, 0.14, 0.94), Color(1.0, 0.70, 0.24, 0.55), 6, 1)
-	_sb_tip = UiTheme.panel_style(Color(0.020, 0.036, 0.060, 0.97), Color(0.24, 0.86, 0.80, 0.45), 7, 1)
+	_sb_view = UiTheme.panel_style(Color(0.044, 0.033, 0.024, 0.96), Color(1.0, 0.70, 0.28, 0.30), 10, 1)
+	_sb_panel = UiTheme.panel_style(Color(0.072, 0.055, 0.039, 0.94), Color(1.0, 0.70, 0.28, 0.34), 10, 1)
+	_sb_row = UiTheme.panel_style(Color(0.070, 0.053, 0.038, 0.85), Color(1.0, 1.0, 1.0, 0.08), 6, 1)
+	_sb_row_sel = UiTheme.panel_style(Color(0.065, 0.20, 0.20, 0.94), Color(1.0, 0.70, 0.28, 0.85), 6, 1)
+	_sb_chip = UiTheme.panel_style(Color(0.083, 0.063, 0.045, 0.90), Color(1.0, 0.70, 0.28, 0.26), 7, 1)
+	_sb_close = UiTheme.panel_style(Color(0.136, 0.103, 0.074, 0.94), Color(1.0, 0.70, 0.24, 0.55), 6, 1)
+	_sb_tip = UiTheme.panel_style(Color(0.051, 0.039, 0.028, 0.97), Color(1.0, 0.70, 0.28, 0.45), 7, 1)
 	var dt: Dictionary = FleetData.section("tactical")
 	var rv: Variant = dt.get("view_radius", null)
 	if not _args.has("radius") and (rv is float or rv is int) and float(rv) > 0.0:
@@ -784,10 +784,10 @@ func _bodies_layout() -> Array[Dictionary]:
 
 func _draw() -> void:
 	var sz := _map_size()
-	var font := ThemeDB.fallback_font
+	var font := UiTheme.font()
 	# Deep navy background with a soft top band.
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.010, 0.018, 0.032, 1.0))
-	draw_rect(Rect2(0.0, 0.0, sz.x, sz.y * 0.28), Color(0.020, 0.036, 0.070, 0.55))
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.026, 0.020, 0.014, 1.0))
+	draw_rect(Rect2(0.0, 0.0, sz.x, sz.y * 0.28), Color(0.055, 0.042, 0.030, 0.55))
 	_draw_header(sz, font)
 	var mr := _map_rect()
 	draw_style_box(_sb_view, mr)
@@ -807,9 +807,10 @@ func _draw() -> void:
 	_draw_footer(sz, font)
 
 func _draw_header(sz: Vector2, font: Font) -> void:
-	draw_string(font, Vector2(28.0, 40.0), "TACTICAL MAP", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, UiTheme.TEAL)
+	draw_string(UiTheme.display_font(), Vector2(28.0, 50.0), "TACTICAL MAP", HORIZONTAL_ALIGNMENT_LEFT, -1, 48, Color(1.0, 0.83, 0.58, 1.0))
 	var sub := _context_subtitle()
-	draw_string(font, Vector2(29.0, 64.0), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.TEXT_DIM)
+	var tw := UiTheme.display_font().get_string_size("TACTICAL MAP", HORIZONTAL_ALIGNMENT_LEFT, -1, 48).x
+	draw_string(font, Vector2(28.0 + tw + 18.0, 46.0), sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiTheme.TEXT_DIM)
 	# Close button + pause chip at the top-right.
 	var close_w := 132.0
 	var close_h := 34.0
@@ -832,8 +833,8 @@ func _context_subtitle() -> String:
 	if sys_v is StarSystem and is_instance_valid(sys_v):
 		var sys: StarSystem = sys_v as StarSystem
 		var nm := str(sys.call("display_name")) if sys.has_method("display_name") else "Star System"
-		return "%s  ·  local system overview  ·  wheel zooms" % nm
-	return "Arena Sandbox  ·  local space tactical overview  ·  wheel zooms"
+		return nm
+	return "Arena Sandbox"
 
 func _draw_map_background(mr: Rect2) -> void:
 	# Soft inner glow at the centre.
@@ -862,18 +863,18 @@ func _draw_map_background(mr: Rect2) -> void:
 				continue
 			var a0: float = TAU * float(i) / float(seg)
 			var a1: float = TAU * float(i + 1) / float(seg)
-			draw_arc(center, rr, a0, a1, 4, Color(0.24, 0.86, 0.80, 0.12), 1.0, true)
+			draw_arc(center, rr, a0, a1, 4, Color(1.0, 0.70, 0.28, 0.12), 1.0, true)
 	# Cardinal marks.
-	draw_line(center + Vector2(-14.0, 0.0), center + Vector2(14.0, 0.0), Color(0.24, 0.86, 0.80, 0.18), 1.0, true)
-	draw_line(center + Vector2(0.0, -14.0), center + Vector2(0.0, 14.0), Color(0.24, 0.86, 0.80, 0.18), 1.0, true)
-	draw_arc(center, 6.0, 0.0, TAU, 20, Color(0.24, 0.86, 0.80, 0.35), 1.2, true)
+	draw_line(center + Vector2(-14.0, 0.0), center + Vector2(14.0, 0.0), Color(1.0, 0.70, 0.28, 0.18), 1.0, true)
+	draw_line(center + Vector2(0.0, -14.0), center + Vector2(0.0, 14.0), Color(1.0, 0.70, 0.28, 0.18), 1.0, true)
+	draw_arc(center, 6.0, 0.0, TAU, 20, Color(1.0, 0.70, 0.28, 0.35), 1.2, true)
 
 func _edge_rect(mr: Rect2) -> Rect2:
 	return Rect2(mr.position.x + 26.0, mr.position.y + 22.0, mr.size.x - 52.0, maxf(40.0, mr.size.y - 72.0))
 
 func _draw_bodies(layout: Array[Dictionary], mr: Rect2) -> void:
 	var scale := _fit_scale()
-	var font := ThemeDB.fallback_font
+	var font := UiTheme.font()
 	var inner := mr.grow(-12.0)
 	var edge_rect := _edge_rect(mr)
 	var label_rects: Array = []
@@ -1020,7 +1021,7 @@ func _draw_pickups(mr: Rect2) -> void:
 func _draw_vessels(mr: Rect2) -> void:
 	if not is_inside_tree():
 		return
-	var font := ThemeDB.fallback_font
+	var font := UiTheme.font()
 	var scale := _fit_scale()
 	var inmap := mr.grow(-4.0)
 	var edge_rect := _edge_rect(mr)
@@ -1053,7 +1054,7 @@ func _draw_vessel_marker(font: Font, v: Vessel, c: Vector2, owned: bool, sel: Ve
 	var mr := _map_rect()
 	var col := _team_color(v.team)
 	if owned:
-		col = Color(0.24, 0.86, 0.80, 1.0)
+		col = Color(1.0, 0.70, 0.28, 1.0)
 	var is_station: bool = Inventory.is_station(v)
 	var is_wreck: bool = bool(v.has_meta("wreck"))
 	var base_r := clampf(Targeting.radius(v) * scale, 4.0, 24.0)
@@ -1076,7 +1077,7 @@ func _draw_vessel_marker(font: Font, v: Vessel, c: Vector2, owned: bool, sel: Ve
 		draw_rect(sr, Color(col.r, col.g, col.b, 0.86), true)
 		draw_rect(sr, Color(col.r * 0.4, col.g * 0.4, col.b * 0.4, 0.95), false, 1.4)
 		var dp := PackedVector2Array([c + Vector2(0.0, -size * 0.55), c + Vector2(size * 0.55, 0.0), c + Vector2(0.0, size * 0.55), c + Vector2(-size * 0.55, 0.0)])
-		draw_colored_polygon(dp, Color(0.04, 0.08, 0.12, 0.9))
+		draw_colored_polygon(dp, Color(0.106, 0.080, 0.058, 0.9))
 		draw_polyline(PackedVector2Array([dp[0], dp[1], dp[2], dp[3], dp[0]]), Color(col.r, col.g, col.b, 0.95), 1.0, true)
 	elif derelict or is_wreck:
 		# Wrecks / derelicts: hollow grey diamond with a cross, no heading arrow.
@@ -1096,10 +1097,10 @@ func _draw_vessel_marker(font: Font, v: Vessel, c: Vector2, owned: bool, sel: Ve
 	if owned:
 		# Owned AI units get a teal ring; the active player vessel gets a double ring.
 		if _active_owned(v):
-			draw_arc(c, size * 2.0 + 4.0, 0.0, TAU, 26, Color(0.24, 0.86, 0.80, 0.85), 1.6, true)
-			draw_arc(c, size * 2.0 + 7.5, 0.0, TAU, 26, Color(0.24, 0.86, 0.80, 0.28), 1.2, true)
+			draw_arc(c, size * 2.0 + 4.0, 0.0, TAU, 26, Color(1.0, 0.70, 0.28, 0.85), 1.6, true)
+			draw_arc(c, size * 2.0 + 7.5, 0.0, TAU, 26, Color(1.0, 0.70, 0.28, 0.28), 1.2, true)
 		else:
-			draw_arc(c, size * 1.55 + 2.6, 0.0, TAU, 18, Color(0.24, 0.86, 0.80, 0.55), 1.2, true)
+			draw_arc(c, size * 1.55 + 2.6, 0.0, TAU, 18, Color(1.0, 0.70, 0.28, 0.55), 1.2, true)
 	if v == hovered and v != sel:
 		draw_arc(c, size * 2.1 + 6.0, 0.0, TAU, 24, Color(1.0, 1.0, 1.0, 0.75), 1.3, true)
 	if v == sel:
@@ -1172,7 +1173,7 @@ func _draw_orders(mr: Rect2) -> void:
 	if fleet == null:
 		return
 	var sel := selected_vessel()
-	var font := ThemeDB.fallback_font
+	var font := UiTheme.font()
 	var inner := mr.grow(-10.0)
 	for v in fleet.owned_list():
 		if _active_owned(v):
@@ -1377,7 +1378,7 @@ func _draw_side_panel(sz: Vector2, font: Font) -> void:
 	# --- fleet roster header ---
 	var entries := roster_entries()
 	var fleet := _get_fleet()
-	draw_string(font, Vector2(x, y), "FLEET ROSTER", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, UiTheme.TEAL)
+	draw_string(font, Vector2(x, y), "FLEET ROSTER", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, UiTheme.AMBER)
 	var count_txt := "NO FLEET" if fleet == null else "%d UNITS" % entries.size()
 	var cw := font.get_string_size(count_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
 	draw_string(font, Vector2(x + w - cw, y), count_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiTheme.TEXT_DIM)
@@ -1392,7 +1393,7 @@ func _draw_side_panel(sz: Vector2, font: Font) -> void:
 		else:
 			ship_n += 1
 	draw_string(font, Vector2(x, y), "%d ships  ·  %d drones  ·  %s" % [ship_n, drone_n, "Tactical paused"], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiTheme.TEXT_FAINT)
-	draw_line(Vector2(x, y + 8.0), Vector2(x + w, y + 8.0), Color(0.24, 0.86, 0.80, 0.20), 1.0)
+	draw_line(Vector2(x, y + 8.0), Vector2(x + w, y + 8.0), Color(1.0, 0.70, 0.28, 0.20), 1.0)
 	# --- roster rows ---
 	var list_top := pr.position.y + ROSTER_HEADER_H
 	var enemy_h := ENEMY_SECTION_H
@@ -1415,7 +1416,7 @@ func _draw_side_panel(sz: Vector2, font: Font) -> void:
 		draw_string(font, Vector2(x, list_top + float(max_rows) * ROW_H - 2.0), "+%d more units (Tab cycles)" % (entries.size() - max_rows), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, UiTheme.TEXT_FAINT)
 	# --- enemy fleets ---
 	var ey := pr.position.y + pr.size.y - enemy_h - details_h - 8.0
-	draw_line(Vector2(x, ey), Vector2(x + w, ey), Color(0.24, 0.86, 0.80, 0.20), 1.0)
+	draw_line(Vector2(x, ey), Vector2(x + w, ey), Color(1.0, 0.70, 0.28, 0.20), 1.0)
 	ey += 26.0
 	draw_string(font, Vector2(x, ey), "ENEMY FLEETS", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.56, 0.50, 0.95))
 	var dir := _get_director()
@@ -1456,14 +1457,14 @@ func _draw_side_panel(sz: Vector2, font: Font) -> void:
 		draw_string(font, Vector2(x, ey + 24.0), "No hostile fleets in sensor range.", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiTheme.TEXT_FAINT)
 	# --- selected unit details ---
 	var dy := pr.position.y + pr.size.y - details_h + 12.0
-	draw_line(Vector2(x, dy - 10.0), Vector2(x + w, dy - 10.0), Color(0.24, 0.86, 0.80, 0.20), 1.0)
+	draw_line(Vector2(x, dy - 10.0), Vector2(x + w, dy - 10.0), Color(1.0, 0.70, 0.28, 0.20), 1.0)
 	_draw_selected_details(font, x, dy, w, pr.end.y - 6.0)
 
 func _draw_selected_details(font: Font, x: float, y: float, w: float, bottom: float) -> void:
 	var sel := selected_vessel()
 	var fleet := _get_fleet()
 	if sel == null or fleet == null:
-		draw_string(font, Vector2(x, y + 2.0), "SELECTED UNIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.TEAL_SOFT)
+		draw_string(font, Vector2(x, y + 2.0), "SELECTED UNIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.AMBER)
 		draw_string(font, Vector2(x, y + 26.0), "Click a unit or press Tab to select.", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiTheme.TEXT_DIM)
 		draw_string(font, Vector2(x, y + 48.0), "RMB: move / attack / mine / guard", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.TEXT_FAINT)
 		draw_string(font, Vector2(x, y + 68.0), "Keys: G guard  M mine  V salvage", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.TEXT_FAINT)
@@ -1474,7 +1475,7 @@ func _draw_selected_details(font: Font, x: float, y: float, w: float, bottom: fl
 	var hull := fleet.hull_fraction(sel)
 	var sh_cap := float(sel.stats.get("shield_cap", 0.0))
 	var sh := "%d / %d" % [roundi(sel.shield), roundi(sh_cap)] if sh_cap > 0.0 else "none"
-	draw_string(font, Vector2(x, y + 2.0), "SELECTED UNIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.TEAL_SOFT)
+	draw_string(font, Vector2(x, y + 2.0), "SELECTED UNIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, UiTheme.AMBER)
 	draw_string(font, Vector2(x, y + 27.0), _short_name(_vessel_label(sel)).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, UiTheme.TEAL)
 	var kind_txt := "PILOTING" if active else _kind_tag(sel)
 	var kw := font.get_string_size(kind_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x

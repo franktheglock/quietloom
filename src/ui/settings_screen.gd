@@ -115,12 +115,7 @@ func _build() -> void:
 	if _built:
 		return
 	_built = true
-	var dim := ColorRect.new()
-	dim.name = "Dim"
-	dim.color = UiTheme.DIM_OVERLAY
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(dim)
+	UiTheme.add_crt_backdrop(self)
 
 	var center := CenterContainer.new()
 	center.name = "Center"
@@ -132,7 +127,8 @@ func _build() -> void:
 	panel.name = "Panel"
 	panel.custom_minimum_size = Vector2(1060, 760)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), UiTheme.BORDER, 0, 1))
+	UiTheme.decorate(panel, UiTheme.BRACKET, true, 16.0)
 	center.add_child(panel)
 
 	var margin := MarginContainer.new()
@@ -149,8 +145,7 @@ func _build() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 14)
 	col.add_child(head)
-	var title := UiTheme.make_label("SETTINGS", 32, UiTheme.AMBER)
-	title.add_theme_font_override("font", UiTheme.font(true))
+	var title := UiTheme.make_title("SETTINGS", 58, Color(1.0, 0.83, 0.58, 1.0))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	_back_btn = UiTheme.make_button("Back  [Esc]", true)
@@ -173,13 +168,9 @@ func _build() -> void:
 		tb.focus_mode = Control.FOCUS_ALL
 		tb.custom_minimum_size = Vector2(150, 40)
 		tb.add_theme_font_size_override("font_size", 17)
-		tb.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.095, 0.077, 0.058, 0.92), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.40), 1, 14, 8))
-		tb.add_theme_stylebox_override("pressed", UiTheme.button_style(UiTheme.AMBER_DIM, UiTheme.AMBER, 2, 14, 8))
-		tb.add_theme_stylebox_override("hover", UiTheme.button_style(Color(0.20, 0.145, 0.08, 0.96), UiTheme.AMBER_DEEP, 1, 14, 8))
-		tb.add_theme_stylebox_override("hover_pressed", UiTheme.button_style(Color(0.28, 0.20, 0.09, 0.98), UiTheme.AMBER, 2, 14, 8))
-		tb.add_theme_color_override("font_pressed_color", Color(1.0, 0.93, 0.78, 1.0))
-		tb.add_theme_color_override("font_hover_pressed_color", Color(1.0, 0.95, 0.84, 1.0))
-		tb.add_theme_color_override("font_hover_color", Color(1.0, 0.90, 0.72, 1.0))
+		tb.text = tn.to_upper()
+		tb.add_theme_font_override("font", UiTheme.display_font())
+		tb.add_theme_font_size_override("font_size", 26)
 		var tn_cap := tn
 		tb.pressed.connect(func() -> void: _show_tab(tn_cap))
 		_tabs[tn] = tb
@@ -210,6 +201,7 @@ func _build() -> void:
 	_status = UiTheme.make_label("", 13, UiTheme.AMBER_DEEP)
 	_status.name = "Status"
 	col.add_child(_status)
+	UiTheme.add_scan_overlay(self, 0.08)
 	_refresh_values()
 	_show_tab(_tab if _panels.has(_tab) else "Graphics")
 
@@ -232,13 +224,25 @@ func _row(label_text: String, control: Control, hint: String = "") -> HBoxContai
 	var l := UiTheme.make_label(label_text, 17, UiTheme.TEXT)
 	l.custom_minimum_size = Vector2(250, 0)
 	row.add_child(l)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(control)
+	if control is CheckBox:
+		# Toggles stay compact ("[#] ON"); a spacer keeps the hint column aligned.
+		control.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		row.add_child(control)
+		var spacer := Control.new()
+		spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(spacer)
+	else:
+		control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(control)
 	if hint != "":
 		var h := UiTheme.make_label(hint, 12, UiTheme.TEXT_FAINT)
 		h.custom_minimum_size = Vector2(230, 0)
 		h.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		h.clip_text = true
+		h.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		h.tooltip_text = hint
+		h.mouse_filter = Control.MOUSE_FILTER_PASS
 		row.add_child(h)
 	return row
 
@@ -247,8 +251,10 @@ func _make_check(key: String) -> CheckBox:
 	cb.name = "Check_" + key
 	cb.focus_mode = Control.FOCUS_ALL
 	cb.add_theme_font_size_override("font_size", 16)
-	cb.add_theme_color_override("font_color", UiTheme.TEXT)
+	cb.custom_minimum_size = Vector2(110, 0)
+	cb.text = "OFF"
 	cb.toggled.connect(func(on: bool) -> void: _on_toggle(key, on))
+	cb.toggled.connect(func(on: bool) -> void: cb.text = "ON" if on else "OFF")
 	_toggles[key] = cb
 	return cb
 
@@ -301,8 +307,9 @@ func _build_graphics() -> Control:
 		_status.text = "Quality preset: %s" % ps
 	)
 	v.add_child(_row("Graphics preset", _preset_opt, "Sets GI, shadows, glow, particles, debris, resolution"))
+	var gfx_names := {"gi": "Global illumination", "shadows": "Shadows", "glow": "Glow", "debris": "Debris"}
 	for key: String in GFX_KEYS:
-		v.add_child(_row(key.capitalize(), _make_check(key), "Lighting/effects quality"))
+		v.add_child(_row(str(gfx_names.get(key, key.capitalize())), _make_check(key), "Lighting/effects quality"))
 	v.add_child(_slider_row("Particles", "particles", 0.0, 1.0))
 	v.add_child(_slider_row("Resolution scale", "res_scale", 0.5, 1.0))
 	_toggles["auto_perf"] = _make_check("auto_perf")
@@ -350,6 +357,12 @@ func _build_graphics() -> Control:
 		_status.text = "FPS cap: %s" % ("Uncapped" if cap == 0 else str(cap))
 	)
 	v.add_child(_row("FPS cap", _fps_opt, "Display refresh stays VSync'd"))
+
+	v.add_child(_section_title("INTERFACE", "Applies to screens opened after the change"))
+	_toggles["crt_effects"] = _make_check("crt_effects")
+	v.add_child(_row("CRT screen effects", _toggles["crt_effects"], "Amber tube behind menus, scanlines on panels"))
+	_toggles["reduce_motion"] = _make_check("reduce_motion")
+	v.add_child(_row("Reduce motion", _toggles["reduce_motion"], "No flicker, hum bar, drift or boot animation"))
 
 	v.add_child(_section_title("GAMEPLAY"))
 	v.add_child(_row("Screen shake", _make_slider("screen_shake", 0.0, 1.5), "0 = off, 1 = default, 1.5 = heavy"))
@@ -450,12 +463,13 @@ func _refresh_values() -> void:
 		var preset := str(Settings.get_value("gfx_preset"))
 		var pi := PRESET_ORDER.find(preset)
 		_preset_opt.selected = pi if pi >= 0 else 4
-	for key: String in GFX_KEYS:
-		if _toggles.has(key) and is_instance_valid(_toggles[key]):
-			(_toggles[key] as CheckBox).set_pressed_no_signal(bool(Settings.get_value(key)))
-	for key2: String in ["vsync", "auto_pause_aim", "flight_assist"]:
-		if _toggles.has(key2) and is_instance_valid(_toggles[key2]):
-			(_toggles[key2] as CheckBox).set_pressed_no_signal(bool(Settings.get_value(key2)))
+	for key: Variant in _toggles:
+		var cb_v: Variant = _toggles[key]
+		if cb_v is CheckBox and is_instance_valid(cb_v):
+			var cb := cb_v as CheckBox
+			var on := bool(Settings.get_value(str(key)))
+			cb.set_pressed_no_signal(on)
+			cb.text = "ON" if on else "OFF"
 	for key3: Variant in _sliders:
 		var sk := str(key3)
 		var s: HSlider = _sliders[key3]

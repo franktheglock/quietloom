@@ -55,9 +55,9 @@ func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	theme = UiTheme.make_theme()
 	_opened_frame = Engine.get_process_frames()
-	_sb_panel = UiTheme.panel_style(Color(0.030, 0.052, 0.082, 0.93), Color(0.24, 0.86, 0.80, 0.34), 10, 1)
-	_sb_card = UiTheme.panel_style(Color(0.020, 0.036, 0.062, 0.96), Color(1.0, 1.0, 1.0, 0.16), 8, 1)
-	_sb_chip = UiTheme.panel_style(Color(0.035, 0.062, 0.092, 0.90), Color(0.24, 0.86, 0.80, 0.26), 7, 1)
+	_sb_panel = UiTheme.panel_style(Color(0.072, 0.055, 0.039, 0.93), Color(1.0, 0.70, 0.28, 0.34), 10, 1)
+	_sb_card = UiTheme.panel_style(Color(0.052, 0.039, 0.028, 0.96), Color(1.0, 1.0, 1.0, 0.16), 8, 1)
+	_sb_chip = UiTheme.panel_style(Color(0.083, 0.063, 0.045, 0.90), Color(1.0, 0.70, 0.28, 0.26), 7, 1)
 	_warp_btn = UiTheme.make_button("WARP", true)
 	_warp_btn.name = "WarpButton"
 	_warp_btn.focus_mode = Control.FOCUS_NONE
@@ -384,10 +384,10 @@ func _draw() -> void:
 	var sz := size
 	if sz.x < 10.0 or sz.y < 10.0:
 		return
-	var font := ThemeDB.fallback_font
+	var font := UiTheme.font()
 	# Deep navy base with a soft top glow band.
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.010, 0.015, 0.040, 1.0))
-	draw_rect(Rect2(0.0, 0.0, sz.x, sz.y * 0.35), Color(0.020, 0.032, 0.070, 0.55))
+	draw_rect(Rect2(Vector2.ZERO, sz), Color(0.029, 0.022, 0.016, 1.0))
+	draw_rect(Rect2(0.0, 0.0, sz.x, sz.y * 0.35), Color(0.054, 0.041, 0.029, 0.55))
 	if _galaxy == null:
 		_draw_text_centered(font, "NO GALAXY DATA", sz.y * 0.5, 26, UiTheme.TEXT_DIM, sz.x)
 		return
@@ -422,13 +422,13 @@ func _draw() -> void:
 	# Warp range rings around the current system.
 	if range_ly > 0.0:
 		var rr := range_ly * scale
-		draw_arc(cur_screen, rr, 0.0, TAU, 96, Color(0.24, 0.86, 0.80, 0.34), 1.6, true)
-		draw_arc(cur_screen, rr * 0.985, 0.0, TAU, 96, Color(0.24, 0.86, 0.80, 0.10), 5.0, true)
+		draw_arc(cur_screen, rr, 0.0, TAU, 96, Color(1.0, 0.70, 0.28, 0.34), 1.6, true)
+		draw_arc(cur_screen, rr * 0.985, 0.0, TAU, 96, Color(1.0, 0.70, 0.28, 0.10), 5.0, true)
 		if warp_range >= 2:
-			draw_arc(cur_screen, Galaxy.LONG_JUMP_LY * scale, 0.0, TAU, 64, Color(0.24, 0.86, 0.80, 0.15), 1.2, true)
+			draw_arc(cur_screen, Galaxy.LONG_JUMP_LY * scale, 0.0, TAU, 64, Color(1.0, 0.70, 0.28, 0.15), 1.2, true)
 		var rl_text := "WARP RANGE %d ly" % int(range_ly)
 		var rl_w := font.get_string_size(rl_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
-		_draw_text(font, rl_text, cur_screen + Vector2(-rl_w * 0.5, rr + 20.0), 12, Color(0.24, 0.86, 0.80, 0.68))
+		_draw_text(font, rl_text, cur_screen + Vector2(-rl_w * 0.5, rr + 20.0), 12, Color(1.0, 0.70, 0.28, 0.68))
 
 	var reach_list := reachable_ids()
 	var reach: Dictionary = {}
@@ -461,7 +461,7 @@ func _draw() -> void:
 			draw_arc(sp, r + 4.0, 0.0, TAU, 16, Color(0.85, 0.93, 0.98, 0.30), 1.2, true)
 		# Reachable ring.
 		if reach.has(i):
-			draw_arc(sp, r + 3.6, 0.0, TAU, 20, Color(0.24, 0.86, 0.80, 0.88), 1.6, true)
+			draw_arc(sp, r + 3.6, 0.0, TAU, 20, Color(1.0, 0.70, 0.28, 0.88), 1.6, true)
 		draw_circle(sp, r, col)
 		draw_circle(sp, r * 0.45, Color(1.0, 1.0, 1.0, 0.55))
 
@@ -488,7 +488,7 @@ func _draw() -> void:
 	# Current system: double ring + in-system marker + label.
 	var cur_col := Color(0.92, 0.98, 1.0, 0.95)
 	draw_arc(cur_screen, 15.0, 0.0, TAU, 32, cur_col, 2.2, true)
-	draw_arc(cur_screen, 20.0, 0.0, TAU, 32, Color(0.24, 0.86, 0.80, 0.55), 1.4, true)
+	draw_arc(cur_screen, 20.0, 0.0, TAU, 32, Color(1.0, 0.70, 0.28, 0.55), 1.4, true)
 	draw_line(cur_screen + Vector2(15.0, 0.0), cur_screen + Vector2(23.0, 0.0), cur_col, 2.0, true)
 	draw_line(cur_screen + Vector2(-15.0, 0.0), cur_screen + Vector2(-23.0, 0.0), cur_col, 2.0, true)
 	draw_line(cur_screen + Vector2(0.0, 15.0), cur_screen + Vector2(0.0, 23.0), cur_col, 2.0, true)
@@ -496,7 +496,7 @@ func _draw() -> void:
 	draw_circle(cur_screen, 4.5, Color(0.95, 0.99, 1.0, 1.0))
 	var cur_name := _sys_name(cur, _galaxy.system(cur))
 	_draw_text(font, cur_name, cur_screen + Vector2(24.0, -8.0), 15, Color(0.92, 0.98, 1.0, 0.96))
-	_draw_text(font, "CURRENT", cur_screen + Vector2(24.0, 8.0), 11, Color(0.24, 0.86, 0.80, 0.85))
+	_draw_text(font, "CURRENT", cur_screen + Vector2(24.0, 8.0), 11, Color(1.0, 0.70, 0.28, 0.85))
 
 	# Selected system highlight.
 	if selected_id >= 0 and selected_id < n:
@@ -571,7 +571,7 @@ func _draw_quiet(_sz: Vector2, scale: float, font: Font) -> void:
 
 func _draw_header(_sz: Vector2, font: Font, cur: int, st: Dictionary) -> void:
 	var cur_sys: Dictionary = _galaxy.system(cur)
-	_draw_text(font, "GALAXY MAP", Vector2(30.0, 46.0), 30, UiTheme.TEAL)
+	draw_string(UiTheme.display_font(), Vector2(30.0, 54.0), "GALAXY MAP", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 48, Color(1.0, 0.83, 0.58, 1.0))
 	_draw_text(font, "%s  ·  %s  ·  %d systems" % [_sys_name(cur, cur_sys), Galaxy.faction_display(str(cur_sys.get("faction", "none"))), _galaxy.systems.size()], Vector2(31.0, 68.0), 14, UiTheme.TEXT_DIM)
 	# Right status chips.
 	var fuel := int(st.get("fuel", 0))
@@ -599,7 +599,7 @@ func _draw_side_panel(_sz: Vector2, font: Font, cur: int, _st: Dictionary) -> vo
 		return
 	var sys: Dictionary = _galaxy.system(show_id)
 	var is_cur := show_id == cur
-	_draw_text(font, "CURRENT SYSTEM" if is_cur else "SELECTED SYSTEM", Vector2(x, y), 12, UiTheme.TEAL_SOFT)
+	_draw_text(font, "CURRENT SYSTEM" if is_cur else "SELECTED SYSTEM", Vector2(x, y), 12, UiTheme.AMBER)
 	y += 30.0
 	var sc_v: Variant = sys.get("star_color", [1.0, 0.9, 0.7])
 	var star_col := Color(1.0, 0.9, 0.7)
@@ -616,7 +616,7 @@ func _draw_side_panel(_sz: Vector2, font: Font, cur: int, _st: Dictionary) -> vo
 	if stand_line != "":
 		_draw_text(font, stand_line, Vector2(x, y + 14.0), 12, _standing_color(show_id, sys))
 		y += 17.0
-	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.24, 0.86, 0.80, 0.24), 1.0)
+	draw_line(Vector2(x, y), Vector2(x + w, y), Color(1.0, 0.70, 0.28, 0.24), 1.0)
 	y += 24.0
 	var stype := str(sys.get("star_type", "G"))
 	var planets := int(sys.get("planet_count", 0))

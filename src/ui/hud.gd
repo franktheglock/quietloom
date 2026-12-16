@@ -6,6 +6,7 @@ extends Control
 ## hidden when there is no piloted vessel.
 
 const EV_TOAST := "toast"
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 const MARGIN := 24.0
 const STATUS_W := 392.0
@@ -19,7 +20,7 @@ const HINT_W := 268.0
 const HINT_LINE_H := 20.0
 const HINT_FONT := 13
 const HULL_SEGMENTS := 24
-const TOAST_W := 360.0
+const TOAST_W := 440.0
 const TOAST_FONT := 15
 const TOAST_MAX := 4
 const TARGET_W := 336.0
@@ -142,11 +143,11 @@ func _ensure_styles() -> void:
 	# Warm stamped-instrument panels matching UiTheme's salvager datapad palette.
 	_panel_style = UiTheme.panel_style(UiTheme.BG_PANEL, UiTheme.BORDER, 1, 1)
 	_hint_style = UiTheme.panel_style(Color(UiTheme.BG_PANEL.r, UiTheme.BG_PANEL.g, UiTheme.BG_PANEL.b, 0.68), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.24), 1, 1)
-	_slot_style = UiTheme.panel_style(UiTheme.BG_SLOT, Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.28), 1, 1)
-	_slot_active_style = UiTheme.panel_style(UiTheme.BG_SLOT_ACTIVE, UiTheme.BORDER_STRONG, 1, 2)
-	_slot_pressed_style = UiTheme.panel_style(Color(0.36, 0.25, 0.10, 0.96), UiTheme.AMBER, 1, 2)
+	_slot_style = UiTheme.panel_style(Color(0.035, 0.026, 0.018, 0.80), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.16), 1, 0)
+	_slot_active_style = UiTheme.panel_style(Color(0.10, 0.07, 0.035, 0.88), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.40), 1, 0)
+	_slot_pressed_style = UiTheme.panel_style(Color(0.24, 0.16, 0.06, 0.92), UiTheme.AMBER, 1, 0)
 	_toast_style = UiTheme.panel_style(Color(UiTheme.BG_DEEP.r, UiTheme.BG_DEEP.g, UiTheme.BG_DEEP.b, 0.90), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.45), 1, 1)
-	_prompt_style = UiTheme.panel_style(Color(0.105, 0.083, 0.055, 0.94), UiTheme.AMBER, 1, 2)
+	_prompt_style = UiTheme.panel_style(Color(0.045, 0.034, 0.022, 0.90), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.25), 1, 1)
 	_prompt_alt_style = UiTheme.panel_style(Color(UiTheme.BG_PANEL.r, UiTheme.BG_PANEL.g, UiTheme.BG_PANEL.b, 0.82), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.42), 1, 1)
 
 # --- events / public helpers ----------------------------------------------------------------
@@ -157,6 +158,15 @@ func _on_toast(data: Dictionary) -> void:
 func add_toast(text: String, kind: String = "info") -> void:
 	if text.strip_edges() == "":
 		return
+	# Identical live messages fold into one log line with a repeat counter.
+	for i in range(toasts.size() - 1, maxi(-1, toasts.size() - 1 - TOAST_MAX), -1):
+		var prev: Toast = toasts[i]
+		if prev.text == text and not prev.is_expired():
+			prev.kind = Toast._clean_kind(kind)
+			prev.repeat()
+			toasts.remove_at(i)
+			toasts.append(prev)
+			return
 	toasts.append(Toast.new(text, kind))
 	while toasts.size() > 24:
 		toasts.remove_at(0)
@@ -386,6 +396,7 @@ func _draw() -> void:
 func _draw_status(v: Vessel) -> void:
 	var rect := Rect2(MARGIN, size.y - MARGIN - STATUS_H, STATUS_W, STATUS_H)
 	draw_style_box(_panel_style, rect)
+	UiTheme.draw_plate_deco(self, rect, UiTheme.BRACKET, true, 8.0)
 	var x := rect.position.x + 16.0
 	var w := rect.size.x - 32.0
 	var y := rect.position.y
@@ -403,17 +414,19 @@ func _draw_status(v: Vessel) -> void:
 	var ship_name := "SHIP"
 	if v.design != null and v.design.name != "":
 		ship_name = v.design.name.to_upper()
-	_text_left(Vector2(x, y + 32.0), ship_name, 17, UiTheme.TEAL)
-	var hull_txt := "HULL %d%%" % hull_pct
+	_text_left(Vector2(x, y + 32.0), ship_name, 17, UiTheme.AMBER)
+	var hull_txt := "%d%%" % hull_pct
 	if hull_frac <= 0.25:
-		hull_txt = "HULL %d%%  !" % hull_pct
+		hull_txt = "%d%%  !" % hull_pct
 	_text_right(x + w, y + 32.0, hull_txt, 18, hull_col)
+	var hull_tw: float = _font.get_string_size(hull_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18).x
+	HudIcons.draw(self, "hull", Vector2(x + w - hull_tw - 14.0, y + 26.0), 7.5, hull_col)
 
 	# Hull: segmented bar.
 	_draw_segmented_bar(Rect2(x, y + 42.0, w, 16.0), hull_frac, hull_col, HULL_SEGMENTS)
 	draw_rect(Rect2(x, y + 42.0, w, 16.0), Color(0, 0, 0, 0.35), false, 1.0)
 
-	var row_y := y + 70.0
+	var row_y := y + 74.0
 	var row_step := 31.0
 
 	# Shield
@@ -426,7 +439,7 @@ func _draw_status(v: Vessel) -> void:
 		sh_text = "%d / %d" % [roundi(v.shield), roundi(sh_cap)]
 		if sh_frac < 0.2:
 			sh_col = UiTheme.AMBER
-	_draw_meter_row(x, row_y, w, "SHIELD", sh_text, sh_frac, sh_col, UiTheme.TEXT_DIM, UiTheme.TEXT)
+	_draw_meter_row(x, row_y, w, "", sh_text, sh_frac, sh_col, UiTheme.TEXT_DIM, UiTheme.TEXT, "shield")
 	row_y += row_step
 
 	# Power (energy / battery) with brownout warning.
@@ -434,7 +447,7 @@ func _draw_status(v: Vessel) -> void:
 	var pw_frac := 0.0
 	var pw_text := "NONE"
 	var pw_col := UiTheme.TEAL
-	var pw_label := "POWER"
+	var pw_label := ""
 	var pw_label_col := UiTheme.TEXT_DIM
 	var pw_text_col := UiTheme.TEXT
 	var brownout: bool = float(v.power_ratio) < 0.999
@@ -444,12 +457,12 @@ func _draw_status(v: Vessel) -> void:
 	if brownout:
 		var pulse := 0.6 + 0.4 * sin(_time * 9.0)
 		pw_col = Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, pulse)
-		pw_label = "POWER  ·  BROWNOUT"
+		pw_label = "BROWNOUT"
 		pw_label_col = Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, pulse)
 		pw_text_col = UiTheme.AMBER
 		if bat_cap <= 0.0:
 			pw_text = "BROWNOUT"
-	_draw_meter_row(x, row_y, w, pw_label, pw_text, pw_frac, pw_col, pw_label_col, pw_text_col)
+	_draw_meter_row(x, row_y, w, pw_label, pw_text, pw_frac, pw_col, pw_label_col, pw_text_col, "power")
 	if brownout:
 		# Thin amber strip under the power bar drives the warning home even at full energy.
 		draw_rect(Rect2(x, row_y + 27.0, w * clampf(float(v.power_ratio), 0.05, 1.0), 2.0), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.75), true)
@@ -465,19 +478,19 @@ func _draw_status(v: Vessel) -> void:
 	var heat_col := UiTheme.HEAT
 	var heat_text := "NONE"
 	var heat_text_col := UiTheme.TEXT
-	var heat_label := "HEAT"
+	var heat_label := ""
 	var heat_label_col := UiTheme.TEXT_DIM
 	if heat_cap > 0.0:
 		heat_text = "%d / %d" % [roundi(heat), roundi(heat_cap)]
 	if overheated:
 		var hp_pulse := 0.45 + 0.55 * absf(sin(_time * 10.0))
 		heat_col = Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, hp_pulse)
-		heat_label = "HEAT  ·  OVERHEATED"
+		heat_label = ""
 		heat_label_col = Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.7 + 0.3 * hp_pulse)
 		heat_text = "OVERHEATED"
 		heat_text_col = Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.7 + 0.3 * hp_pulse)
 		heat_frac = 1.0
-	_draw_meter_row(x, row_y, w, heat_label, heat_text, heat_frac, heat_col, heat_label_col, heat_text_col)
+	_draw_meter_row(x, row_y, w, heat_label, heat_text, heat_frac, heat_col, heat_label_col, heat_text_col, "heat")
 	row_y += row_step
 
 	# Fuel
@@ -493,15 +506,23 @@ func _draw_status(v: Vessel) -> void:
 	if fuel_cap > 0.0 and fuel_frac < 0.15:
 		fuel_col = UiTheme.AMBER
 		fuel_text_col = UiTheme.AMBER
-	_draw_meter_row(x, row_y, w, "FUEL", fuel_text, fuel_frac, fuel_col, UiTheme.TEXT_DIM, fuel_text_col)
+	_draw_meter_row(x, row_y, w, "", fuel_text, fuel_frac, fuel_col, UiTheme.TEXT_DIM, fuel_text_col, "fuel")
 
-func _draw_meter_row(x: float, y: float, w: float, label: String, value_text: String, frac: float, color: Color, label_col: Color, value_col: Color) -> void:
-	_text_left(Vector2(x, y + 11.0), label, 13, label_col)
-	_text_right(x + w, y + 11.0, value_text, 13, value_col)
-	var bar := Rect2(x, y + 16.0, w, 9.0)
+func _draw_meter_row(x: float, y: float, w: float, label: String, value_text: String, frac: float, color: Color, label_col: Color, value_col: Color, icon: String = "") -> void:
+	var bx := x
+	if icon != "":
+		HudIcons.draw(self, icon, Vector2(x + 7.0, y + 13.0), 7.0, Color(color.r, color.g, color.b, maxf(color.a, 0.75)))
+		bx = x + 22.0
+	if label != "":
+		_text_left(Vector2(bx, y + 9.0), label, 13, label_col)
+	_text_right(x + w, y + 9.0, value_text, 13, value_col)
+	var bar := Rect2(bx, y + 15.0, x + w - bx, 8.0)
 	draw_rect(bar, UiTheme.BG_TRACK, true)
 	if frac > 0.0:
-		draw_rect(Rect2(bar.position.x, bar.position.y, bar.size.x * clampf(frac, 0.0, 1.0), bar.size.y), color, true)
+		var fw := bar.size.x * clampf(frac, 0.0, 1.0)
+		draw_rect(Rect2(bar.position.x, bar.position.y, fw, bar.size.y), color, true)
+		# Bright leading edge, like a phosphor trace head.
+		draw_rect(Rect2(bar.position.x + fw - 2.0, bar.position.y - 1.0, 2.0, bar.size.y + 2.0), color.lightened(0.45), true)
 
 func _draw_segmented_bar(rect: Rect2, frac: float, color: Color, segments: int) -> void:
 	var gap := 2.0
@@ -522,25 +543,27 @@ func _draw_speed(v: Vessel) -> void:
 	var panel_y := size.y - MARGIN - hint_h - 12.0 - SPEED_H
 	var rect := Rect2(size.x - MARGIN - SPEED_W, panel_y, SPEED_W, SPEED_H)
 	draw_style_box(_panel_style, rect)
+	UiTheme.draw_plate_deco(self, rect, UiTheme.BRACKET, true, 8.0)
 	var x := rect.position.x + 16.0
 	var y := rect.position.y
 
-	_text_left(Vector2(x, y + 24.0), "SPEED", 13, UiTheme.TEXT_DIM)
+	HudIcons.draw(self, "speed", Vector2(x + 7.0, y + 20.0), 6.5, UiTheme.TEXT_DIM)
 	var sp := speed
 	var num_text := "%d" % roundi(sp)
-	var num_col := UiTheme.TEAL
+	var num_col := Color(1.0, 0.83, 0.58, 1.0)
 	if sp > 380.0:
-		num_col = Color(0.55, 0.95, 1.0, 1.0)
-	_text_left(Vector2(x, y + 66.0), num_text, 42, num_col)
-	var num_w := _font.get_string_size(num_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 42).x
+		num_col = Color(1.0, 0.95, 0.82, 1.0)
+	var dfont := UiTheme.display_font()
+	draw_string(dfont, Vector2(x, y + 70.0), num_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 58, num_col)
+	var num_w := dfont.get_string_size(num_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 58).x
 	_text_left(Vector2(x + num_w + 7.0, y + 66.0), "px/s", 14, UiTheme.TEXT_DIM)
 
 	# Velocity direction gauge: the dial's "up" is screen/world -Y; the bright arc marks the
 	# ship's nose and the arrow points along the velocity vector.
 	var c := Vector2(rect.position.x + rect.size.x - 58.0, y + 60.0)
 	var r := 32.0
-	draw_circle(c, r, Color(0.02, 0.035, 0.052, 0.85))
-	draw_arc(c, r, 0.0, TAU, 40, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.28), 2.0, true)
+	draw_circle(c, r, Color(0.035, 0.026, 0.018, 0.85))
+	draw_arc(c, r, 0.0, TAU, 40, Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.30), 2.0, true)
 	# Facing marker (ship nose direction in world space; rotation 0 faces +X).
 	var face := v.global_rotation
 	draw_arc(c, r + 1.0, face - 0.30, face + 0.30, 10, UiTheme.TEXT, 3.0, true)
@@ -555,7 +578,7 @@ func _draw_speed(v: Vessel) -> void:
 		var vdir := vel / sp
 		var alen := 24.0 * clampf(sp / 320.0, 0.25, 1.0)
 		var tip := c + vdir * alen
-		var vcol := UiTheme.TEAL
+		var vcol := UiTheme.TEXT
 		if bool(v.control.get("brake", false)):
 			vcol = UiTheme.AMBER
 		draw_line(c, tip, vcol, 2.6, true)
@@ -578,10 +601,8 @@ func _draw_speed(v: Vessel) -> void:
 			_text_left(Vector2(cx, chip_y), "BOOST", 13, Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, pulse))
 			cx += 62.0
 		if bool(v.control.get("brake", false)):
-			_text_left(Vector2(cx, chip_y), "BRAKE", 13, UiTheme.TEAL)
+			_text_left(Vector2(cx, chip_y), "BRAKE", 13, UiTheme.TEXT)
 			cx += 62.0
-		if cx <= x + 1.0:
-			_text_left(Vector2(cx, chip_y), "THRUSTERS ONLINE", 12, UiTheme.TEXT_FAINT)
 
 ## Fills the reusable per-slot binding lists from `v.design` (parts with a `key` naming a
 ## fire-group slot). Called by the binding bar draw and by the test/tooling helpers below.
@@ -617,12 +638,10 @@ func binding_icon(def_id: String) -> Dictionary:
 
 func _draw_bindings(v: Vessel) -> void:
 	_collect_binding_slots(v)
-	# Before the builder chapter only the keys that are actually bound are shown: a single pulse
-	# laser slot instead of twelve empty boxes cluttering the bottom of a new player's screen.
-	var compact := not _feature("builder")
+	# Only keys that are actually bound are shown: empty slots are noise (the builder lists them).
 	var indices: Array[int] = []
 	for i in C.BIND_SLOTS:
-		if not compact or not (_slot_scratch[i] as Array).is_empty():
+		if not (_slot_scratch[i] as Array).is_empty():
 			indices.append(i)
 	if indices.is_empty():
 		return
@@ -648,12 +667,16 @@ func _draw_bindings(v: Vessel) -> void:
 		elif active:
 			sb = _slot_active_style
 		draw_style_box(sb, r)
+		UiTheme.draw_plate_deco(self, r, UiTheme.BRACKET if (active or pressed) else Color(UiTheme.BRACKET.r, UiTheme.BRACKET.g, UiTheme.BRACKET.b, 0.45), false, 5.0)
 
+		# Key cap: inverse-video amber tab while held, amber glyph otherwise.
 		var key_text := Keys.label(action)
-		var key_col := UiTheme.AMBER if has_parts else UiTheme.TEXT_FAINT
-		if active or pressed:
-			key_col = Color(1.0, 0.95, 0.84, 1.0)
-		_text_center(sx + SLOT_W * 0.5, y0 + 20.0, key_text, 15, key_col)
+		var dfont := UiTheme.display_font()
+		var kw: float = dfont.get_string_size(key_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 22).x
+		if pressed or active:
+			draw_rect(Rect2(sx + (SLOT_W - kw) * 0.5 - 5.0, y0 + 4.0, kw + 10.0, 19.0), UiTheme.AMBER, true)
+		var key_col := UiTheme.TEXT_DARK if (pressed or active) else UiTheme.AMBER
+		draw_string(dfont, Vector2(sx + (SLOT_W - kw) * 0.5, y0 + 20.0), key_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 22, key_col)
 
 		if has_parts:
 			var first: Dictionary = parts[0]
@@ -738,11 +761,13 @@ func _hint_line(x: float, y: float, pairs: Array, key_col: Color, desc_col: Colo
 func _draw_toasts() -> void:
 	if toasts.is_empty():
 		return
-	var x := size.x - MARGIN - TOAST_W
-	# Keep toasts clear of the onboarding objective card in the top-right corner.
+	# Terminal log: unboxed lines typed in at the right edge, newest on top. A kind-coloured
+	# prompt glyph carries the meaning; repeats fold into one line with an xN counter.
+	var right := size.x - MARGIN
 	var y := MARGIN + (112.0 if _tutorial_active() else 0.0)
+	var fs := TOAST_FONT
+	var max_text_w := TOAST_W - 30.0
 	var shown := 0
-	var text_w := TOAST_W - 34.0
 	for i in range(toasts.size() - 1, -1, -1):
 		if shown >= TOAST_MAX:
 			break
@@ -751,17 +776,33 @@ func _draw_toasts() -> void:
 		if a <= 0.01:
 			continue
 		var col := t.color()
-		var measured: Vector2 = _font.get_multiline_string_size(t.text, HORIZONTAL_ALIGNMENT_LEFT, text_w, TOAST_FONT, 3)
-		var text_h := maxf(measured.y, float(TOAST_FONT) + 4.0)
-		var h := text_h + 18.0
-		var slide := (1.0 - t.slide_in()) * 34.0
-		var r := Rect2(x + slide, y, TOAST_W, h)
-		_toast_style.bg_color = Color(UiTheme.BG_DEEP.r, UiTheme.BG_DEEP.g, UiTheme.BG_DEEP.b, 0.90 * a)
-		_toast_style.border_color = Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.42 * a)
-		draw_style_box(_toast_style, r)
-		draw_rect(Rect2(r.position.x + 3.0, r.position.y + 6.0, 4.0, h - 12.0), Color(col.r, col.g, col.b, a), true)
-		draw_multiline_string(_font, Vector2(r.position.x + 18.0, r.position.y + 9.0 + float(TOAST_FONT)), t.text, HORIZONTAL_ALIGNMENT_LEFT, text_w, TOAST_FONT, 3, Color(UiTheme.TEXT.r, UiTheme.TEXT.g, UiTheme.TEXT.b, a))
-		y += h + 8.0
+		var full := t.text
+		var one_w: float = _font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+		var text_w := minf(one_w + 2.0, max_text_w)
+		var measured: Vector2 = _font.get_multiline_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, text_w, fs, 3)
+		var h := maxf(measured.y, float(fs) + 4.0) + 8.0
+		var tag := ("x%d" % t.count) if t.count > 1 else ""
+		var tag_w := 0.0
+		if tag != "":
+			tag_w = _font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs - 2).x + 10.0
+		var box_w := 22.0 + text_w + tag_w + 8.0
+		var slide := (1.0 - t.slide_in()) * 18.0
+		var x := right - box_w + slide
+		# Faint smoked backing so lines stay legible over explosions; no border, no card.
+		draw_rect(Rect2(x, y, box_w, h), Color(0.02, 0.014, 0.008, 0.46 * a), true)
+		draw_rect(Rect2(right - 2.0 + slide, y + 3.0, 2.0, h - 6.0), Color(col.r, col.g, col.b, 0.85 * a), true)
+		var base_y := y + 4.0 + float(fs)
+		_text_left(Vector2(x + 6.0, base_y), ">", fs, Color(col.r, col.g, col.b, a))
+		var tcol := UiTheme.TEXT if t.kind == "info" else col.lerp(UiTheme.TEXT, 0.45)
+		var n := t.revealed_chars()
+		var typed := full.substr(0, n)
+		draw_multiline_string(_font, Vector2(x + 22.0, base_y), typed, HORIZONTAL_ALIGNMENT_LEFT, text_w, fs, 3, Color(tcol.r, tcol.g, tcol.b, a))
+		if n < full.length() and measured.y <= float(fs) * 1.6:
+			var cw: float = _font.get_string_size(typed, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+			draw_rect(Rect2(x + 23.0 + cw, base_y - float(fs) + 3.0, 7.0, float(fs) - 1.0), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.9 * a), true)
+		if tag != "":
+			_text_left(Vector2(x + 22.0 + text_w + 10.0, base_y), tag, fs - 2, Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, a))
+		y += h + 3.0
 		shown += 1
 
 func _draw_cursor() -> void:
@@ -823,7 +864,7 @@ func _blip_color(player_team: int, other_team: int) -> Color:
 	if other_team == player_team:
 		return UiTheme.TEAL
 	if other_team == C.TEAM_NEUTRAL:
-		return Color(0.66, 0.71, 0.75, 1.0)
+		return Color(0.86, 0.80, 0.68, 1.0)
 	if C.hostile(player_team, other_team):
 		return UiTheme.RED
 	return UiTheme.AMBER
@@ -904,6 +945,7 @@ func _draw_target_panel(v: Vessel, t: Vessel) -> void:
 		return
 	var rect := Rect2(MARGIN, MARGIN, TARGET_W, TARGET_H)
 	draw_style_box(_panel_style, rect)
+	UiTheme.draw_plate_deco(self, rect, UiTheme.BRACKET, true, 8.0)
 	var tcol := _team_color(t.team)
 	draw_rect(Rect2(rect.position.x + 3.0, rect.position.y + 8.0, 4.0, TARGET_H - 16.0), tcol, true)
 	var x := rect.position.x + 18.0
@@ -975,35 +1017,49 @@ func _draw_fleet_summary(on_foot: bool) -> void:
 		_font = UiTheme.font(false)
 		if _hint_style == null:
 			_ensure_styles()
-	var text := "FLEET  %d %s  ·  %d %s  ·  %d crew    [%s] Tactical" % [ships, "ship" if ships == 1 else "ships", drones, "drone" if drones == 1 else "drones", crew_n, Keys.label("tactical")]
-	# PILOT: sits just below the top-left radar/sensor label, clear of the scan prompt and bottom
-	# panels. ON_FOOT: sits under the top-left supplies chip so it never covers the interior view.
-	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
+	var items: Array = [["ship", str(ships)], ["drone", str(drones)], ["crew", str(crew_n)]]
+	var keyp := _prompt_parts("%s: TACTICAL" % Keys.label("tactical"))
+	var tw := _icon_row(items, 0.0, 0.0, 13, UiTheme.TEXT, false) + 18.0 + _prompt_row(keyp, 0.0, 0.0, 12, 19, UiTheme.TEXT_DIM, false)
+	# PILOT: sits just below the top-left radar. ON_FOOT: under the top-left supplies chip.
 	var fy := 66.0 if on_foot else 376.0
-	var rect := Rect2(MARGIN, fy, minf(tw + 26.0, 440.0), 26.0)
+	var rect := Rect2(MARGIN, fy, tw + 26.0, 26.0)
 	if rect.position.y + rect.size.y > size.y - 8.0:
 		return
 	draw_style_box(_hint_style, rect)
-	_text_left(Vector2(rect.position.x + 12.0, rect.position.y + 18.0), text, 13, UiTheme.TEAL)
+	var ex := _icon_row(items, rect.position.x + 12.0, rect.position.y + 18.0, 13, UiTheme.TEXT, true)
+	_prompt_row(keyp, rect.position.x + 12.0 + ex + 18.0, rect.position.y + 18.0, 12, 19, UiTheme.TEXT_DIM, true)
 
 func _draw_radar(v: Vessel, tgt: Vessel) -> void:
 	if not _feature("radar"):
 		return
 	var center := Vector2(MARGIN + RADAR_R + 4.0, MARGIN + TARGET_H + 14.0 + RADAR_R + 4.0)
 	var r := RADAR_R
-	draw_circle(center, r + 8.0, Color(UiTheme.BG_PANEL.r, UiTheme.BG_PANEL.g, UiTheme.BG_PANEL.b, 0.84))
-	draw_arc(center, r + 8.0, 0.0, TAU, 64, Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.55), 1.2, true)
-	draw_circle(center, r, Color(0.016, 0.03, 0.044, 0.88))
-	var ring_col := Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.18)
+	var amb := UiTheme.AMBER
+	# Phosphor scope: smoked glass, faint range rings, bezel ticks.
+	draw_circle(center, r + 7.0, Color(0.03, 0.022, 0.014, 0.86))
+	draw_arc(center, r + 7.0, 0.0, TAU, 64, Color(amb.r, amb.g, amb.b, 0.22), 1.0, true)
+	draw_circle(center, r, Color(0.045, 0.030, 0.014, 0.90))
+	var ring_col := Color(amb.r, amb.g, amb.b, 0.13)
 	draw_arc(center, r * 0.66, 0.0, TAU, 48, ring_col, 1.0, true)
 	draw_arc(center, r * 0.33, 0.0, TAU, 36, ring_col, 1.0, true)
-	draw_line(center + Vector2(-r, 0.0), center + Vector2(r, 0.0), Color(1.0, 1.0, 1.0, 0.07), 1.0, true)
-	draw_line(center + Vector2(0.0, -r), center + Vector2(0.0, r), Color(1.0, 1.0, 1.0, 0.07), 1.0, true)
-	draw_arc(center, r, 0.0, TAU, 64, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.42), 1.6, true)
-	# Sweep wedge.
-	var sweep_dir := Vector2(cos(_time * 1.15), sin(_time * 1.15))
-	draw_line(center, center + sweep_dir.rotated(-0.24) * r, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.07), 3.0, true)
-	draw_line(center, center + sweep_dir * r, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.24), 1.4, true)
+	draw_line(center + Vector2(-r, 0.0), center + Vector2(r, 0.0), Color(amb.r, amb.g, amb.b, 0.07), 1.0)
+	draw_line(center + Vector2(0.0, -r), center + Vector2(0.0, r), Color(amb.r, amb.g, amb.b, 0.07), 1.0)
+	for k in 24:
+		var ta := float(k) * TAU / 24.0
+		var tl := 5.0 if k % 6 == 0 else 2.5
+		var td := Vector2(cos(ta), sin(ta))
+		draw_line(center + td * (r + 1.5), center + td * (r + 1.5 + tl), Color(amb.r, amb.g, amb.b, 0.42 if k % 6 == 0 else 0.2), 1.0)
+	draw_arc(center, r, 0.0, TAU, 64, Color(amb.r, amb.g, amb.b, 0.38), 1.4, true)
+	# Rotating sweep with a fading phosphor wake (a short fan of translucent wedges).
+	var sweep_a := fmod(_time * 1.4 * UiTheme.motion(), TAU)
+	const WAKE := 9
+	const WAKE_SPAN := 0.75
+	for k in WAKE:
+		var a0 := sweep_a - WAKE_SPAN * float(k + 1) / float(WAKE)
+		var a1 := sweep_a - WAKE_SPAN * float(k) / float(WAKE)
+		var wa := 0.16 * (1.0 - float(k) / float(WAKE))
+		draw_colored_polygon(PackedVector2Array([center, center + Vector2(cos(a0), sin(a0)) * r, center + Vector2(cos(a1), sin(a1)) * r]), Color(amb.r, amb.g, amb.b, wa))
+	draw_line(center, center + Vector2(cos(sweep_a), sin(sweep_a)) * r, Color(1.0, 0.86, 0.6, 0.7), 1.4, true)
 	# Contacts, scaled to sensor range.
 	var sensor := maxf(float(v.stats.get("sensor_range", 0.0)), 600.0)
 	var pcenter := Targeting.center(v)
@@ -1027,6 +1083,10 @@ func _draw_radar(v: Vessel, tgt: Vessel) -> void:
 				alpha = minf(alpha, 0.42)
 			var bp := center + scaled
 			var col := _blip_color(v.team, o.team)
+			# Blips flare as the sweep passes and decay until the next revolution.
+			if UiTheme.motion() > 0.0:
+				var since := fposmod(sweep_a - scaled.angle(), TAU) / TAU
+				alpha *= 0.35 + 0.65 * (1.0 - since) * (1.0 - since)
 			var br := 3.4
 			if o.kind == "drone":
 				br = 2.3
@@ -1043,8 +1103,7 @@ func _draw_radar(v: Vessel, tgt: Vessel) -> void:
 	var tip := center + fdir * 7.5
 	var bl := center - fdir * 4.5 + fperp * 4.4
 	var br2 := center - fdir * 4.5 - fperp * 4.4
-	draw_colored_polygon(PackedVector2Array([tip, bl, br2]), UiTheme.TEAL)
-	_text_center(center.x, center.y + r + 22.0, "SENSOR  %d px" % roundi(sensor), 11, UiTheme.TEXT_FAINT)
+	draw_colored_polygon(PackedVector2Array([tip, bl, br2]), UiTheme.TEXT)
 
 # --- on-foot HUD ----------------------------------------------------------------------------
 
@@ -1053,11 +1112,12 @@ func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
 	var panel_h: float = OF_STATUS_H + (30.0 if surface else 0.0)
 	var rect := Rect2(MARGIN, size.y - MARGIN - panel_h, OF_PANEL_W, panel_h)
 	draw_style_box(_panel_style, rect)
+	UiTheme.draw_plate_deco(self, rect, UiTheme.BRACKET, true, 8.0)
 	var x := rect.position.x + 16.0
 	var w := rect.size.x - 32.0
 	var y := rect.position.y
 	var ch: Character = ofp.character if (ofp.character != null and is_instance_valid(ofp.character)) else null
-	_text_left(Vector2(x, y + 26.0), "ON FOOT  ·  SURFACE" if surface else "ON FOOT", 16, UiTheme.TEAL)
+	_text_left(Vector2(x, y + 26.0), "ON FOOT  ·  SURFACE" if surface else "ON FOOT", 16, UiTheme.AMBER)
 	var env: Dictionary = ch.environment() if ch != null else {}
 	var vacuum: bool = ch != null and float(env.get("pressure", 1.0)) < 0.1 and not surface
 	var right_txt := "SUIT SEALED"
@@ -1087,7 +1147,7 @@ func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
 		hcol = UiTheme.RED.lerp(Color(1.0, 0.75, 0.7, 1.0), 0.5 + 0.5 * sin(_time * 11.0))
 	elif hf <= 0.5:
 		hcol = UiTheme.AMBER
-	_text_left(Vector2(x, y + 52.0), "HEALTH", 13, UiTheme.TEXT_DIM)
+	HudIcons.draw(self, "health", Vector2(x + 7.0, y + 47.0), 6.5, hcol)
 	_text_right(x + w, y + 52.0, "%d / %d" % [ceili(hp), roundi(mx)], 14, hcol)
 	draw_rect(Rect2(x, y + 58.0, w, 12.0), UiTheme.BG_TRACK, true)
 	if hf > 0.0:
@@ -1106,7 +1166,7 @@ func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
 		ocol = UiTheme.RED
 	elif of <= 0.5:
 		ocol = UiTheme.AMBER
-	_text_left(Vector2(x, y + 90.0), "SUIT OXYGEN", 13, UiTheme.TEXT_DIM)
+	HudIcons.draw(self, "oxygen", Vector2(x + 7.0, y + 85.0), 7.0, ocol)
 	_text_right(x + w, y + 90.0, otxt, 14, ocol)
 	draw_rect(Rect2(x, y + 96.0, w, 10.0), UiTheme.BG_TRACK, true)
 	if of > 0.0:
@@ -1119,9 +1179,11 @@ func _draw_onfoot_status(ofp: OnFootPlayer) -> void:
 		var hcap: float = maxf(ofp.hazard_capacity(), 1.0)
 		var hval: float = ofp.hazard_meter("thermal" if htype == "none" else htype)
 		var hfrac: float = clampf(hval / hcap, 0.0, 1.0)
-		var hz_label := "HAZARD PROTECTION" if htype == "none" else "HAZARD PROTECTION  ·  %s" % htype.to_upper()
+		var hz_label := "" if htype == "none" else htype.to_upper()
 		var hz_col := UiTheme.TEAL_SOFT if htype == "none" else (UiTheme.RED if hfrac <= 0.25 else (UiTheme.AMBER if hfrac <= 0.5 else Color(1.0, 0.82, 0.42, 1.0)))
-		_text_left(Vector2(x, y + 124.0), hz_label, 13, UiTheme.TEXT_DIM)
+		HudIcons.draw(self, "hazard", Vector2(x + 7.0, y + 119.0), 7.0, hz_col)
+		if hz_label != "":
+			_text_left(Vector2(x + 22.0, y + 124.0), hz_label, 13, UiTheme.TEXT_DIM)
 		_text_right(x + w, y + 124.0, "%d / %d" % [roundi(hval), roundi(hcap)], 14, hz_col)
 		draw_rect(Rect2(x, y + 130.0, w, 8.0), UiTheme.BG_TRACK, true)
 		if hfrac > 0.0:
@@ -1247,6 +1309,7 @@ func _draw_base_build(ofp: OnFootPlayer) -> void:
 	var h := 78.0
 	var r := Rect2((size.x - w) * 0.5, MARGIN + 64.0, w, h)
 	draw_style_box(_panel_style, r)
+	UiTheme.draw_plate_deco(self, r, UiTheme.BRACKET, true, 8.0)
 	draw_rect(Rect2(r.position.x + 3.0, r.position.y + 8.0, 4.0, h - 16.0), col, true)
 	_text_left(Vector2(r.position.x + 16.0, r.position.y + 21.0), line1, 14, UiTheme.TEXT)
 	_text_left(Vector2(r.position.x + 16.0, r.position.y + 42.0), line2, 12, UiTheme.TEXT_DIM)
@@ -1256,6 +1319,7 @@ func _draw_onfoot_weapon(ofp: OnFootPlayer) -> void:
 	var hint_h := _hint_height()
 	var rect := Rect2(size.x - MARGIN - OF_WEAPON_W, size.y - MARGIN - hint_h - 12.0 - OF_WEAPON_H, OF_WEAPON_W, OF_WEAPON_H)
 	draw_style_box(_panel_style, rect)
+	UiTheme.draw_plate_deco(self, rect, UiTheme.BRACKET, true, 8.0)
 	var x := rect.position.x + 14.0
 	var y := rect.position.y
 	var iw := rect.size.x - 28.0
@@ -1325,16 +1389,33 @@ func _draw_supplies(v: Vessel) -> void:
 	var inv := Inventory.current()
 	if inv == null:
 		return
-	var parts: Array[String] = []
+	# Icon chips instead of words: [crate] used/cap   [coin] credits   [I] key cap.
+	var items: Array = []
 	if v != null and is_instance_valid(v):
-		parts.append("CARGO %d/%d" % [v.cargo_used(), v.cargo_cap()])
-	parts.append("%d cr" % inv.credits)
-	parts.append("[%s]" % Keys.label("inventory"))
-	var text := "  ·  ".join(parts)
-	var tw: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
+		items.append(["cargo", "%d/%d" % [v.cargo_used(), v.cargo_cap()]])
+	items.append(["credits", "%d" % inv.credits])
+	var keyp := _prompt_parts("%s: " % Keys.label("inventory"))
+	var tw := _icon_row(items, 0.0, 0.0, 13, UiTheme.TEXT, false) + 14.0 + _prompt_row(keyp, 0.0, 0.0, 12, 19, UiTheme.TEXT_DIM, false)
 	var rect := Rect2(MARGIN, MARGIN, tw + 24.0, 26.0)
 	draw_style_box(_hint_style, rect)
-	_text_left(Vector2(rect.position.x + 12.0, rect.position.y + 18.0), text, 12, UiTheme.TEXT_DIM)
+	var ex := _icon_row(items, rect.position.x + 12.0, rect.position.y + 18.0, 13, UiTheme.TEXT, true)
+	_prompt_row(keyp, rect.position.x + 12.0 + ex + 14.0, rect.position.y + 18.0, 12, 19, UiTheme.TEXT_DIM, true)
+
+## Draws (or measures) a row of [icon, text] pairs; returns the row width.
+func _icon_row(items: Array, x: float, base: float, fs: int, col: Color, do_draw: bool) -> float:
+	var cx := x
+	for i in items.size():
+		var it: Array = items[i]
+		if i > 0:
+			cx += 16.0
+		if do_draw:
+			HudIcons.draw(self, str(it[0]), Vector2(cx + 7.0, base - float(fs) * 0.36), 6.5, UiTheme.AMBER)
+		cx += 19.0
+		var txt := str(it[1])
+		if do_draw:
+			_text_left(Vector2(cx, base), txt, fs, col)
+		cx += _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+	return cx - x
 
 ## Compact top-center crew strip: hired specialists + autopilot status. Hidden until the crew
 ## chapter unlocks and at least one specialist is aboard.
@@ -1502,17 +1583,15 @@ func _draw_economy() -> void:
 		py = 64.0
 	var rect := Rect2(px, py, panel_w, panel_h)
 	draw_style_box(_panel_style, rect)
+	UiTheme.draw_plate_deco(self, rect, UiTheme.BRACKET, true, 8.0)
 	var x := px + 14.0
 	var w := panel_w - 28.0
 	var y := py + 22.0
 	var cx := x
-	var header := "CONTRACTS %d/%d" % [active.size(), missions.max_active() if missions != null else 4]
-	_text_left(Vector2(cx, y), header, 13, UiTheme.TEAL)
-	var hw := _font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
-	cx += hw + 12.0
+	var head_items: Array = [["contract", "%d/%d" % [active.size(), missions.max_active() if missions != null else 4]]]
 	if inv != null:
-		var cr_txt := "%d cr" % inv.credits
-		_text_left(Vector2(cx, y), cr_txt, 13, UiTheme.FOCUS_RING)
+		head_items.append(["credits", "%d" % inv.credits])
+	_icon_row(head_items, cx, y, 13, UiTheme.TEXT, true)
 	# Faction standing line (current system faction; pirate truce/aggro status on the right).
 	var stand_txt := "Independent space"
 	var stand_col := UiTheme.TEXT_DIM
@@ -1733,28 +1812,83 @@ func _draw_prompt() -> void:
 	var total: float = main_h + gap_h + alt_h
 	var top: float = base_center - total * 0.5
 	if main_h > 0.0:
-		var tw: float = _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, PROMPT_FONT).x
-		var lead: float = 46.0 if hack_active else 22.0
-		var pw: float = tw + lead + 24.0
+		var parts := _prompt_parts(text)
+		var tw: float = _prompt_row(parts, 0.0, 0.0, PROMPT_FONT - 2, 26, UiTheme.TEXT, false)
+		var lead: float = 46.0 if hack_active else 18.0
+		var pw: float = tw + lead + 20.0
 		var px: float = (size.x - pw) * 0.5
 		var rect := Rect2(px, top, pw, main_h)
 		draw_style_box(_prompt_style, rect)
+		UiTheme.draw_plate_deco(self, rect, UiTheme.BRACKET, false, 7.0)
 		if hack_active:
 			var cc := Vector2(px + 25.0, top + 20.0)
 			draw_arc(cc, 12.0, 0.0, TAU, 28, Color(1.0, 1.0, 1.0, 0.14), 3.4, true)
 			if hack_p > 0.001:
 				draw_arc(cc, 12.0, -PI * 0.5, -PI * 0.5 + TAU * hack_p, 28, UiTheme.AMBER, 3.4, true)
 			draw_circle(cc, 2.2, UiTheme.AMBER)
-		_text_left(Vector2(px + lead, top + 26.0), text, PROMPT_FONT, Color(0.94, 1.0, 0.99, 1.0))
+		_prompt_row(parts, px + lead, top + 26.0, PROMPT_FONT - 2, 26, UiTheme.TEXT, true)
 		if dock_prog >= 0.0:
-			draw_rect(Rect2(px + 10.0, top + main_h - 6.0, (pw - 20.0) * dock_prog, 3.0), UiTheme.TEAL, true)
+			draw_rect(Rect2(px + 10.0, top + main_h - 6.0, (pw - 20.0) * dock_prog, 3.0), UiTheme.AMBER, true)
 		top += main_h + gap_h
 	if alt_h > 0.0:
-		var aw: float = _font.get_string_size(alt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x
-		var apw: float = aw + 28.0
+		var aparts := _prompt_parts(alt)
+		var aw: float = _prompt_row(aparts, 0.0, 0.0, 13, 20, UiTheme.TEXT_DIM, false)
+		var apw: float = aw + 24.0
 		var ar := Rect2((size.x - apw) * 0.5, top, apw, alt_h)
 		draw_style_box(_prompt_alt_style, ar)
-		_text_left(Vector2(ar.position.x + 14.0, top + 19.0), alt, 14, UiTheme.TEXT_DIM)
+		_prompt_row(aparts, ar.position.x + 12.0, top + 19.0, 13, 20, UiTheme.TEXT_DIM, true)
+
+## Splits a prompt like "Hold F: Undock   |   V: Walk ship" into key-cap segments.
+func _prompt_parts(text: String) -> Array:
+	var out: Array = []
+	for seg_v: String in text.split("|"):
+		var sg := seg_v.strip_edges()
+		if sg == "":
+			continue
+		var hold := false
+		if sg.begins_with("Hold "):
+			hold = true
+			sg = sg.substr(5)
+		if sg.ends_with(":") and sg.length() <= 13:
+			out.append({"key": sg.trim_suffix(":"), "label": "", "hold": hold})
+			continue
+		var ci := sg.find(": ")
+		if ci > 0 and ci <= 12:
+			out.append({"key": sg.substr(0, ci), "label": sg.substr(ci + 2).strip_edges().to_upper(), "hold": hold})
+		else:
+			out.append({"key": "", "label": (("Hold " if hold else "") + sg).to_upper(), "hold": false})
+	return out
+
+## Draws (or just measures, when do_draw is false) a row of key-cap prompt segments:
+## inverse-video amber key caps in the display face followed by the action in caps.
+## Returns the row width.
+func _prompt_row(parts: Array, x: float, base: float, fs: int, kfs: int, col: Color, do_draw: bool) -> float:
+	var dfont := UiTheme.display_font()
+	var cx := x
+	for i in parts.size():
+		var p: Dictionary = parts[i]
+		if i > 0:
+			if do_draw:
+				draw_rect(Rect2(cx + 9.0, base - float(fs) * 0.42, 3.0, 3.0), Color(col.r, col.g, col.b, 0.45), true)
+			cx += 22.0
+		if bool(p.get("hold", false)):
+			var hw: float = _font.get_string_size("HOLD", HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs - 4).x
+			if do_draw:
+				_text_left(Vector2(cx, base), "HOLD", fs - 4, Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.8))
+			cx += hw + 6.0
+		var key := str(p.get("key", ""))
+		if key != "":
+			var kw: float = dfont.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1.0, kfs).x
+			if do_draw:
+				var kh := float(kfs) * 0.86
+				draw_rect(Rect2(cx, base - kh * 0.80, kw + 10.0, kh), UiTheme.AMBER, true)
+				draw_string(dfont, Vector2(cx + 5.0, base + 1.0), key, HORIZONTAL_ALIGNMENT_LEFT, -1.0, kfs, UiTheme.TEXT_DARK)
+			cx += kw + 10.0 + 8.0
+		var label := str(p.get("label", ""))
+		if do_draw:
+			_text_left(Vector2(cx, base), label, fs, col)
+		cx += _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+	return cx - x
 
 # --- discovery scanner ----------------------------------------------------------------------
 
@@ -1842,7 +1976,12 @@ func _draw_scan_marker(sp: Vector2, cur: Dictionary, label: String, scanned: boo
 
 func _draw_scan_offscreen(label: String, scanned: bool, scanning_now: bool, prog: float, accent: Color) -> void:
 	var on_foot: bool = Game.player_mode == C.PM_ON_FOOT
-	var y := size.y - MARGIN - OF_STATUS_H - 38.0 if on_foot else size.y - MARGIN - STATUS_H - 38.0
+	var of_h := OF_STATUS_H
+	if on_foot:
+		var ofp_s := _onfoot_player()
+		if ofp_s != null and ch_is_surface(ofp_s):
+			of_h += 30.0
+	var y := size.y - MARGIN - of_h - 38.0 if on_foot else size.y - MARGIN - STATUS_H - 38.0
 	var text := ""
 	var key: String = Keys.label("scan")
 	if scanning_now:
@@ -1852,12 +1991,14 @@ func _draw_scan_offscreen(label: String, scanned: bool, scanning_now: bool, prog
 	else:
 		text = "%s: scan — %s" % [key, label.trim_prefix("Scan ")]
 	var fs := 13
-	var tw := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+	var parts := _prompt_parts(text)
+	var tcol := accent if (scanned or scanning_now) else UiTheme.TEXT_DIM
+	var tw := _prompt_row(parts, 0.0, 0.0, fs, 19, tcol, false)
 	var pw := tw + 26.0
 	var ph := 26.0
 	var prect := Rect2(MARGIN, y, pw, ph)
 	draw_style_box(_hint_style, prect)
-	_text_left(Vector2(prect.position.x + 13.0, prect.position.y + 18.0), text, fs, accent if (scanned or scanning_now) else UiTheme.TEXT_DIM)
+	_prompt_row(parts, prect.position.x + 13.0, prect.position.y + 18.0, fs, 19, tcol, true)
 	if scanning_now:
 		draw_rect(Rect2(prect.position.x + 8.0, prect.position.y + ph - 3.0, (pw - 16.0) * prog, 2.0), UiTheme.AMBER, true)
 

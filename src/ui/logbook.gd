@@ -118,7 +118,7 @@ class EntryRow extends Control:
 		var hs := host as LogbookScreen
 		if hs == null:
 			return
-		var font: Font = hs._font if hs._font != null else ThemeDB.fallback_font
+		var font: Font = hs._font if hs._font != null else UiTheme.font()
 		var sz := size
 		var rect := Rect2(2.0, 2.0, maxf(sz.x - 4.0, 10.0), ROW_H - 4.0)
 		var is_sel := index == hs.selected
@@ -181,12 +181,12 @@ func _ready() -> void:
 	clip_contents = true
 	theme = UiTheme.make_theme()
 	_opened_frame = Engine.get_process_frames()
-	_font = ThemeDB.fallback_font
-	_sb_panel = UiTheme.panel_style(Color(0.024, 0.043, 0.062, 0.90), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.55), 10, 1)
-	_sb_card = UiTheme.panel_style(Color(0.035, 0.062, 0.082, 0.92), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.35), 8, 1)
-	_sb_row_sel = UiTheme.panel_style(Color(0.065, 0.22, 0.215, 0.85), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.75), 7, 1)
-	_sb_row_hover = UiTheme.panel_style(Color(0.05, 0.10, 0.12, 0.65), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.25), 7, 1)
-	_sb_cat_sel = UiTheme.panel_style(Color(UiTheme.TEAL.r * 0.14, UiTheme.TEAL.g * 0.24, UiTheme.TEAL.b * 0.24, 0.92), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.55), 6, 1)
+	_font = UiTheme.font()
+	_sb_panel = UiTheme.panel_style(Color(0.057, 0.043, 0.031, 0.90), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.55), 10, 1)
+	_sb_card = UiTheme.panel_style(Color(0.079, 0.060, 0.043, 0.92), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.35), 8, 1)
+	_sb_row_sel = UiTheme.row_style(Color(0.26, 0.175, 0.07, 0.92), UiTheme.AMBER, 3, 1, 0.0, 0.0)
+	_sb_row_hover = UiTheme.row_style(Color(0.119, 0.090, 0.065, 0.65), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.45), 3, 1, 0.0, 0.0)
+	_sb_cat_sel = UiTheme.panel_style(UiTheme.AMBER_DIM, UiTheme.AMBER, 0, 1)
 	_resolve_discoveries()
 	if _args.has("category"):
 		category = str(_args["category"])
@@ -234,8 +234,8 @@ func _build_children() -> void:
 	_search.add_theme_font_size_override("font_size", 16)
 	_search.add_theme_color_override("font_color", UiTheme.TEXT)
 	_search.add_theme_color_override("font_placeholder_color", UiTheme.TEXT_FAINT)
-	_search.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.018, 0.032, 0.050, 0.96), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.50), 1, 12.0, 6.0))
-	_search.add_theme_stylebox_override("focus", UiTheme.button_style(Color(0.024, 0.045, 0.062, 0.98), UiTheme.TEAL, 2, 12.0, 6.0))
+	_search.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.044, 0.033, 0.024, 0.96), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.50), 1, 12.0, 6.0))
+	_search.add_theme_stylebox_override("focus", UiTheme.button_style(Color(0.07, 0.052, 0.035, 0.96), UiTheme.AMBER, 2, 12.0, 6.0))
 	_search.text_changed.connect(_on_search_changed)
 	_search.text_submitted.connect(_on_search_submitted)
 	add_child(_search)
@@ -888,10 +888,10 @@ func _sig_line() -> Dictionary:
 
 func _draw() -> void:
 	if _font == null:
-		_font = ThemeDB.fallback_font
+		_font = UiTheme.font()
 	# Backdrop.
-	draw_rect(Rect2(0, 0, _w, _h), Color(0.010, 0.018, 0.030, 0.985), true)
-	draw_rect(Rect2(0, 0, _w, 3.0), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.55), true)
+	draw_rect(Rect2(0, 0, _w, _h), Color(0.026, 0.019, 0.014, 0.985), true)
+	draw_rect(Rect2(0, 0, _w, 2.0), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.45), true)
 	# Column panels.
 	draw_style_box(_sb_panel, _left_rect)
 	draw_style_box(_sb_panel, _mid_rect)
@@ -912,7 +912,7 @@ func _draw() -> void:
 		draw_string(_font, Vector2(_mid_rect.position.x + (_mid_rect.size.x - mw) * 0.5, my), msg, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16, UiTheme.TEXT_DIM)
 
 func _draw_header() -> void:
-	draw_string(_font, Vector2(_margin + 4.0, 48.0), "DISCOVERY LOGBOOK", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 28, UiTheme.TEAL)
+	draw_string(UiTheme.display_font(), Vector2(_margin + 4.0, 52.0), "LOGBOOK", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 48, Color(1.0, 0.83, 0.58, 1.0))
 	var n_entries := discoveries.count() if discoveries != null else 0
 	var earned := discoveries.credits_earned if discoveries != null else 0
 	var totals := "Discovery Log — %d entries  ·  %s cr earned in first-scan rewards" % [n_entries, _fmt_int(earned)]
@@ -970,7 +970,7 @@ func _draw_categories() -> void:
 		var is_sel := cid == category
 		if is_sel:
 			draw_style_box(_sb_cat_sel, rect)
-			draw_rect(Rect2(rect.position.x, rect.position.y + 5.0, 3.0, rect.size.y - 10.0), UiTheme.TEAL, true)
+			draw_rect(Rect2(rect.position.x, rect.position.y + 5.0, 3.0, rect.size.y - 10.0), UiTheme.AMBER, true)
 		elif i == _hover_cat:
 			draw_rect(rect, Color(1, 1, 1, 0.045), true)
 		var ty := rect.position.y + rect.size.y * 0.5 + 5.0

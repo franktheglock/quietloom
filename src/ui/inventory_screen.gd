@@ -106,10 +106,13 @@ func _ready() -> void:
 	clip_contents = true
 	theme = UiTheme.make_theme()
 	_opened_frame = Engine.get_process_frames()
-	_font = ThemeDB.fallback_font
+	_font = UiTheme.font()
 	if DisplayServer.get_name() != "headless" and Input.get_mouse_mode() != Input.MOUSE_MODE_VISIBLE:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	_ensure_styles()
+	var bd := UiTheme.add_crt_backdrop(self)
+	bd.show_behind_parent = true
+	bd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if inventory == null:
 		inventory = Inventory.current()
 	if inventory == null:
@@ -121,9 +124,9 @@ func _ready() -> void:
 	_search.clear_button_enabled = true
 	_search.add_theme_font_size_override("font_size", 14)
 	_search.add_theme_color_override("font_color", UiTheme.TEXT)
-	_search.add_theme_color_override("font_placeholder_color", UiTheme.TEXT_FAINT)
-	_search.add_theme_stylebox_override("normal", UiTheme.button_style(Color(0.018, 0.032, 0.050, 0.96), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.50), 1, 12.0, 6.0))
-	_search.add_theme_stylebox_override("focus", UiTheme.button_style(Color(0.024, 0.045, 0.062, 0.98), UiTheme.TEAL, 2, 12.0, 6.0))
+	_search.add_theme_stylebox_override("normal", UiTheme.row_style(Color(0.07, 0.054, 0.038, 0.95), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.55), 3, 1, 12.0, 6.0))
+	_search.add_theme_color_override("font_placeholder_color", UiTheme.TEXT_DIM)
+	_search.add_theme_stylebox_override("focus", UiTheme.row_style(Color(0.07, 0.052, 0.035, 0.96), UiTheme.AMBER, 0, 2, 12.0, 6.0))
 	_search.text_changed.connect(_on_search_changed)
 	add_child(_search)
 	_content = ContentCanvas.new()
@@ -140,19 +143,20 @@ func focus() -> void:
 		grab_focus()
 
 func _ensure_styles() -> void:
-	_sb_panel = UiTheme.panel_style(Color(0.024, 0.043, 0.062, 0.90), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.55), 10, 1)
-	_sb_header = UiTheme.panel_style(Color(0.030, 0.054, 0.076, 0.94), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.6), 10, 1)
-	_sb_row = UiTheme.panel_style(Color(0.035, 0.060, 0.080, 0.86), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.24), 7, 1)
-	_sb_row_hover = UiTheme.panel_style(Color(0.05, 0.10, 0.12, 0.78), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.35), 7, 1)
-	_sb_tab = UiTheme.panel_style(Color(0.035, 0.062, 0.085, 0.82), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.30), 7, 1)
-	_sb_tab_sel = UiTheme.panel_style(Color(0.065, 0.22, 0.215, 0.92), UiTheme.TEAL, 7, 2)
-	_sb_btn = UiTheme.button_style(Color(0.06, 0.14, 0.16, 0.95), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.65), 1, 8.0, 4.0)
-	_sb_btn_disabled = UiTheme.button_style(Color(0.05, 0.07, 0.09, 0.7), Color(1, 1, 1, 0.08), 1, 8.0, 4.0)
-	_sb_btn_primary = UiTheme.button_style(Color(0.07, 0.22, 0.215, 0.96), UiTheme.TEAL, 1, 8.0, 4.0)
-	_sb_chip = UiTheme.panel_style(Color(0.035, 0.062, 0.085, 0.82), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.30), 6, 1)
-	_sb_chip_sel = UiTheme.panel_style(Color(0.065, 0.22, 0.215, 0.92), UiTheme.TEAL, 6, 1)
-	_sb_card = UiTheme.panel_style(Color(0.040, 0.068, 0.090, 0.90), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.30), 7, 1)
-	_sb_thumb = UiTheme.panel_style(Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.55), Color(0, 0, 0, 0), 3, 0)
+	var edge := Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.30)
+	_sb_panel = UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.92), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.55), 0, 1)
+	_sb_header = UiTheme.panel_style(Color(0.045, 0.035, 0.026, 0.94), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.45), 0, 1)
+	_sb_row = UiTheme.row_style(Color(0.055, 0.043, 0.032, 0.88), edge, 3, 1, 0.0, 0.0)
+	_sb_row_hover = UiTheme.row_style(Color(0.10, 0.072, 0.040, 0.92), UiTheme.AMBER, 3, 1, 0.0, 0.0)
+	_sb_tab = UiTheme.row_style(Color(0.055, 0.043, 0.032, 0.86), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.36), 3, 1, 0.0, 0.0)
+	_sb_tab_sel = UiTheme.row_style(UiTheme.AMBER, Color(1.0, 0.9, 0.7, 1.0), 3, 1, 0.0, 0.0)
+	_sb_btn = UiTheme.button_style(Color(0.09, 0.068, 0.045, 0.95), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.55), 1, 8.0, 4.0)
+	_sb_btn_disabled = UiTheme.button_style(Color(0.05, 0.04, 0.032, 0.7), Color(1, 1, 1, 0.07), 1, 8.0, 4.0)
+	_sb_btn_primary = UiTheme.button_style(Color(0.26, 0.175, 0.07, 0.96), UiTheme.AMBER, 1, 8.0, 4.0)
+	_sb_chip = UiTheme.button_style(Color(0.055, 0.043, 0.032, 0.86), edge, 1, 0.0, 0.0)
+	_sb_chip_sel = UiTheme.button_style(UiTheme.AMBER_DIM, UiTheme.AMBER, 1, 0.0, 0.0)
+	_sb_card = UiTheme.panel_style(Color(0.055, 0.043, 0.032, 0.90), edge, 0, 1)
+	_sb_thumb = UiTheme.panel_style(Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.55), Color(0, 0, 0, 0), 0, 0)
 
 func _on_resized() -> void:
 	_layout()
@@ -262,7 +266,7 @@ func _parts_sorted() -> Array[String]:
 
 func rebuild() -> void:
 	if _font == null:
-		_font = ThemeDB.fallback_font
+		_font = UiTheme.font()
 	_rows.clear()
 	_entry_count = 0
 	_total_h = 0.0
@@ -484,7 +488,7 @@ func _update_visible() -> void:
 	_visible_rows.clear()
 	_hits.clear()
 	if _font == null:
-		_font = ThemeDB.fallback_font
+		_font = UiTheme.font()
 	# Fixed hits: tabs, transfer, craft chips.
 	for tr: Dictionary in _tab_rects:
 		_hits.append({"rect": tr["rect"] as Rect2, "action": "tab", "payload": str(tr["tab"]), "enabled": true})
@@ -704,20 +708,18 @@ func _draw_btn(rect: Rect2, label: String, style: StyleBoxFlat, enabled: bool, f
 	ci.draw_style_box(style, rect)
 	var col := col_override
 	if col.a <= 0.0:
-		col = Color(0.94, 1.0, 0.99, 1.0) if enabled else UiTheme.TEXT_FAINT
+		col = Color(1.0, 0.94, 0.82, 1.0) if enabled else UiTheme.TEXT_FAINT
 	var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	ci.draw_string(_font, Vector2(rect.position.x + (rect.size.x - w) * 0.5, rect.position.y + rect.size.y * 0.5 + float(font_size) * 0.36), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, col)
 
 func _draw() -> void:
 	if _font == null:
-		_font = ThemeDB.fallback_font
-	# Backdrop.
-	draw_rect(Rect2(0, 0, size.x, size.y), Color(0.008, 0.014, 0.026, 0.86), true)
+		_font = UiTheme.font()
 	# Header panel.
 	draw_style_box(_sb_header, _header_rect)
+	UiTheme.draw_plate_deco(self, _header_rect)
 	var hx := _header_rect.position.x + 20.0
-	draw_string(_font, Vector2(hx, _header_rect.position.y + 36.0), "INVENTORY", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 25, UiTheme.TEAL)
-	draw_string(_font, Vector2(hx, _header_rect.position.y + 58.0), "SHARED BANK  ·  FABRICATION  ·  GEAR", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_DIM)
+	draw_string(UiTheme.display_font(), Vector2(hx, _header_rect.position.y + 50.0), "INVENTORY", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 48, Color(1.0, 0.83, 0.58, 1.0))
 	var inv := inventory
 	var credits := inv.credits if inv != null else 0
 	var bank_val := inv.total_value() if inv != null else 0
@@ -727,11 +729,13 @@ func _draw() -> void:
 		cargo_txt = "SHIP CARGO  %d / %d" % [ship.cargo_used(), ship.cargo_cap()]
 	var hr := _header_rect
 	var right := hr.end.x - 16.0
+	var bank_txt := "BANK VALUE  %d cr" % bank_val
+	var cred_txt := "CREDITS  %d cr" % credits
 	_text_right(right, hr.position.y + 28.0, cargo_txt, 13, UiTheme.TEXT_DIM)
-	right -= 160.0
-	_text_right(right, hr.position.y + 28.0, "BANK VALUE  %d cr" % bank_val, 14, UiTheme.TEXT)
-	right -= 190.0
-	_text_right(right, hr.position.y + 28.0, "CREDITS  %d cr" % credits, 15, UiTheme.AMBER)
+	right -= _font.get_string_size(cargo_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x + 34.0
+	_text_right(right, hr.position.y + 28.0, bank_txt, 14, UiTheme.TEXT)
+	right -= _font.get_string_size(bank_txt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 14).x + 34.0
+	_text_right(right, hr.position.y + 28.0, cred_txt, 15, UiTheme.AMBER)
 	var tr_enabled := _can_transfer()
 	_draw_btn(_transfer_rect, "Transfer ship cargo" if ship != null else "No ship cargo", _sb_btn if tr_enabled else _sb_btn_disabled, tr_enabled, 13)
 	# Tabs.
@@ -740,17 +744,13 @@ func _draw() -> void:
 		var r: Rect2 = tr_v["rect"]
 		var sel := t == tab
 		draw_style_box(_sb_tab_sel if sel else _sb_tab, r)
-		draw_string(_font, Vector2(r.position.x + 16.0, r.position.y + r.size.y * 0.5 + 5.0), str(TAB_LABELS[t]), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 15, Color(0.95, 1.0, 0.99, 1.0) if sel else UiTheme.TEXT_DIM)
-	# Footer hint.
-	draw_string(_font, Vector2(_header_rect.position.x + 4.0, _h - 14.0), "%s / Esc close   ·   %s transfer ship cargo   ·   mouse wheel scroll   ·   %s craft / use / unlock" % [Keys.label("inventory"), Keys.label("interact"), Keys.label("fire")], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_FAINT)
-	if tab == "resources" and _entry_count > 0 and inv != null:
-		_text_right(_header_rect.end.x - 4.0, _h - 14.0, "%d resource stacks  ·  bank %d cr" % [_entry_count, bank_val], 11, UiTheme.TEXT_FAINT)
+		draw_string(UiTheme.display_font(), Vector2(r.position.x + 16.0, r.position.y + r.size.y * 0.5 + 8.0), str(TAB_LABELS[t]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 24, UiTheme.TEXT_DARK if sel else UiTheme.TEXT_DIM)
 
 # --- content drawing (inside clipped ContentCanvas) --------------------------------------------
 
 func draw_content(canvas: Control) -> void:
 	if _font == null:
-		_font = ThemeDB.fallback_font
+		_font = UiTheme.font()
 	_cd = canvas
 	var origin := _content_rect.position
 	if tab == "craft":
@@ -786,9 +786,9 @@ func _draw_row(row: Dictionary, rect: Rect2) -> void:
 		return
 	match str(row.get("type", "")):
 		"cat":
-			ci.draw_string(_font, Vector2(rect.position.x + 4.0, rect.position.y + 20.0), str(row.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEAL_SOFT)
+			ci.draw_string(_font, Vector2(rect.position.x + 4.0, rect.position.y + 20.0), str(row.get("label", "")).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.AMBER)
 			var lw := _font.get_string_size(str(row.get("label", "")), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x
-			ci.draw_line(Vector2(rect.position.x + lw + 16.0, rect.position.y + 16.0), Vector2(rect.position.x + rect.size.x - 8.0, rect.position.y + 16.0), Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.16), 1.0)
+			ci.draw_line(Vector2(rect.position.x + lw + 16.0, rect.position.y + 16.0), Vector2(rect.position.x + rect.size.x - 8.0, rect.position.y + 16.0), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.18), 1.0)
 		"empty":
 			ci.draw_style_box(_sb_row, rect)
 			var t := str(row.get("text", ""))
@@ -853,7 +853,7 @@ func _draw_craft_row(row: Dictionary, rect: Rect2) -> void:
 	var chip_w := _font.get_string_size(cat_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10).x + 14.0
 	var chip_r := Rect2(x + minf(text_w - 150.0, _font.get_string_size(_fit(str(row.get("name", "")), 16, text_w - 150.0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16).x) + 12.0, y + 9.0, chip_w, 18.0)
 	ci.draw_style_box(_sb_chip, chip_r)
-	ci.draw_string(_font, Vector2(chip_r.position.x + 7.0, chip_r.position.y + 13.0), cat_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, UiTheme.TEAL_SOFT)
+	ci.draw_string(_font, Vector2(chip_r.position.x + 7.0, chip_r.position.y + 13.0), cat_label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 10, UiTheme.AMBER_DEEP)
 	# Output hint (line 1 right side).
 	var outs: Array = row.get("outputs_info", [])
 	if not outs.is_empty():
@@ -914,9 +914,9 @@ func _draw_upgrade_row(row: Dictionary, rect: Rect2) -> void:
 	for i in max_lv:
 		var c := Vector2(pip_x + float(i) * 14.0, y + 17.0)
 		if i < lv:
-			ci.draw_circle(c, 5.0, UiTheme.TEAL)
+			ci.draw_rect(Rect2(c - Vector2(4, 4), Vector2(8, 8)), UiTheme.AMBER)
 		else:
-			ci.draw_arc(c, 4.5, 0.0, TAU, 16, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.45), 1.4, true)
+			ci.draw_rect(Rect2(c - Vector2(4, 4), Vector2(8, 8)), Color(UiTheme.AMBER.r, UiTheme.AMBER.g, UiTheme.AMBER.b, 0.45), false, 1.0)
 	ci.draw_string(_font, Vector2(pip_x + float(max_lv) * 14.0 + 4.0, y + 21.0), "Lv %d/%d" % [lv, max_lv], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11, UiTheme.TEXT_DIM)
 	ci.draw_string(_font, Vector2(x, y + 42.0), _fit(str(row.get("desc", "")), 12, text_w), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEXT_DIM)
 	ci.draw_string(_font, Vector2(x, y + 60.0), "Now: %s%s" % [str(row.get("effect_now", "")), ("  →  " + str(row.get("effect_next", ""))) if not is_max else ""], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, UiTheme.TEAL_SOFT if lv > 0 else UiTheme.TEXT_FAINT)

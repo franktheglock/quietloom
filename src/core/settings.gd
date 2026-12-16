@@ -26,6 +26,8 @@ const DEFAULTS := {
 	"view_25d": true,           # 2.5D depth pass: extruded ship hulls, drop shadows, layered lighting
 	"auto_perf": true,          # adaptive performance safety net (drops optional effects under load)
 	"show_perf_overlay": false, # live FPS / frame-time monitor overlay (F3 toggles)
+	"crt_effects": true,        # amber CRT tube behind menus / modal screens + UI scanlines
+	"reduce_motion": false,     # no CRT roll/flicker, backdrop drift or typing/boot animations
 	"keybinds": {},             # action -> {key: int} or {mouse: int}; see Keys
 }
 

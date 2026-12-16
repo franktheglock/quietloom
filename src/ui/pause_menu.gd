@@ -53,44 +53,34 @@ func _build() -> void:
 		return
 	_built = true
 
-	var dim := ColorRect.new()
-	dim.name = "Dim"
-	dim.color = UiTheme.DIM_OVERLAY
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(dim)
+	UiTheme.add_crt_backdrop(self)
 
-	var center := CenterContainer.new()
+	var center := MarginContainer.new()
 	center.name = "Center"
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_theme_constant_override("margin_left", 168)
+	center.add_theme_constant_override("margin_top", 60)
+	center.add_theme_constant_override("margin_bottom", 60)
 	add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var panel := PanelContainer.new()
 	panel.name = "Panel"
-	panel.custom_minimum_size = Vector2(580, 0)
+	panel.custom_minimum_size = Vector2(560, 0)
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_PANEL_SOLID, UiTheme.BORDER, 1, 2))
+	panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	center.add_child(panel)
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 38)
-	margin.add_theme_constant_override("margin_right", 38)
-	margin.add_theme_constant_override("margin_top", 30)
-	margin.add_theme_constant_override("margin_bottom", 30)
-	panel.add_child(margin)
 
 	_main_col = VBoxContainer.new()
 	_main_col.name = "Column"
-	_main_col.add_theme_constant_override("separation", 12)
-	margin.add_child(_main_col)
+	_main_col.add_theme_constant_override("separation", 4)
+	panel.add_child(_main_col)
 
 	# Header
-	var tag := UiTheme.make_label("■  QUIETLOOM  //  FLIGHT", 13, UiTheme.AMBER_DEEP)
-	_main_col.add_child(tag)
-
-	var title := UiTheme.make_label("PAUSED", 38, UiTheme.AMBER)
-	title.add_theme_font_override("font", UiTheme.font(true))
+	var title := UiTheme.make_title("PAUSED", 112, Color(1.0, 0.83, 0.58, 1.0))
+	title.add_theme_constant_override("line_spacing", -12)
 	_main_col.add_child(title)
 
 	var ship_name := "No ship"
@@ -100,56 +90,55 @@ func _build() -> void:
 			var d: ShipDesign = (v as Vessel).design
 			if d != null:
 				ship_name = d.name
-	var sub_text := "Free flight suspended  ·  %s" % ship_name
-	var subtitle := UiTheme.make_label(sub_text, 15, UiTheme.TEXT_DIM)
+	var subtitle := UiTheme.make_label("%s  ·  free flight suspended" % ship_name, 16, UiTheme.TEXT_DIM)
 	_main_col.add_child(subtitle)
 
-	var rule := ColorRect.new()
-	rule.custom_minimum_size = Vector2(0, 2)
-	rule.color = Color(UiTheme.AMBER_DEEP.r, UiTheme.AMBER_DEEP.g, UiTheme.AMBER_DEEP.b, 0.45)
-	_main_col.add_child(rule)
-
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 4)
+	gap.custom_minimum_size = Vector2(0, 22)
 	_main_col.add_child(gap)
 
 	# Buttons
-	_resume_btn = UiTheme.make_button("Resume", true)
+	_resume_btn = UiTheme.make_button("RESUME", true)
 	_resume_btn.name = "ResumeButton"
 	_resume_btn.pressed.connect(_resume)
+	UiTheme.style_menu_row(_resume_btn, 32, 44)
 	_main_col.add_child(_resume_btn)
 
-	var builder_btn := UiTheme.make_button("Open Builder")
+	var builder_btn := UiTheme.make_button("OPEN BUILDER")
 	builder_btn.name = "BuilderButton"
 	builder_btn.pressed.connect(_on_builder_pressed)
+	UiTheme.style_menu_row(builder_btn, 32, 44)
 	_main_col.add_child(builder_btn)
 
-	_controls_btn = UiTheme.make_button("Controls")
+	_controls_btn = UiTheme.make_button("CONTROLS")
 	_controls_btn.name = "ControlsButton"
 	_controls_btn.pressed.connect(_on_controls_pressed)
+	UiTheme.style_menu_row(_controls_btn, 32, 44)
 	_main_col.add_child(_controls_btn)
 
-	var settings_btn := UiTheme.make_button("Settings")
+	var settings_btn := UiTheme.make_button("SETTINGS")
 	settings_btn.name = "SettingsButton"
 	settings_btn.pressed.connect(_on_settings_pressed)
+	UiTheme.style_menu_row(settings_btn, 32, 44)
 	_main_col.add_child(settings_btn)
 
-	var bench_btn := UiTheme.make_button("Benchmark")
+	var bench_btn := UiTheme.make_button("BENCHMARK")
 	bench_btn.name = "BenchmarkButton"
 	bench_btn.pressed.connect(_on_benchmark_pressed)
+	UiTheme.style_menu_row(bench_btn, 32, 44)
 	_main_col.add_child(bench_btn)
 
-	var menu_btn := UiTheme.make_button("Main Menu")
+	var menu_btn := UiTheme.make_button("MAIN MENU")
 	menu_btn.name = "MainMenuButton"
 	menu_btn.pressed.connect(_on_main_menu_pressed)
+	UiTheme.style_menu_row(menu_btn, 32, 44)
 	_main_col.add_child(menu_btn)
 
-	var quit_btn := UiTheme.make_button("Quit to Desktop")
+	var quit_btn := UiTheme.make_button("QUIT TO DESKTOP")
 	quit_btn.name = "QuitButton"
-	quit_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.82, 1.0))
-	quit_btn.add_theme_stylebox_override("hover", UiTheme.button_style(UiTheme.RED_DIM, Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.9), 1))
-	quit_btn.add_theme_stylebox_override("pressed", UiTheme.button_style(Color(0.19, 0.06, 0.05, 0.98), UiTheme.RED, 2))
+	UiTheme.make_danger(quit_btn)
 	quit_btn.pressed.connect(_on_quit_pressed)
+	UiTheme.style_menu_row(quit_btn, 32, 44)
 	_main_col.add_child(quit_btn)
 
 	_notice = UiTheme.make_label("", 15, UiTheme.AMBER)
@@ -162,7 +151,8 @@ func _build() -> void:
 	_controls_panel = PanelContainer.new()
 	_controls_panel.name = "ControlsPanel"
 	_controls_panel.visible = false
-	_controls_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(UiTheme.BG_DEEP, UiTheme.BORDER_SOFT, 1, 1))
+	_controls_panel.add_theme_stylebox_override("panel", UiTheme.panel_style(Color(0.035, 0.027, 0.020, 0.92), UiTheme.BORDER_SOFT, 0, 1))
+	UiTheme.decorate(_controls_panel)
 	_main_col.add_child(_controls_panel)
 
 	var cm := MarginContainer.new()
@@ -200,9 +190,7 @@ func _build() -> void:
 	footer.custom_minimum_size = Vector2(0, 2)
 	_main_col.add_child(footer)
 
-	var hint := UiTheme.make_label("Esc  resume     ·     Enter  select", 13, UiTheme.TEXT_FAINT)
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_main_col.add_child(hint)
+	UiTheme.add_scan_overlay(self, 0.10)
 
 func _rebuild_bindings() -> void:
 	if _controls_list == null:
@@ -259,7 +247,7 @@ func _on_controls_pressed() -> void:
 		_rebuild_bindings()
 	_controls_panel.visible = _bindings_shown
 	if _controls_btn != null:
-		_controls_btn.text = "Hide Controls" if _bindings_shown else "Controls"
+		_controls_btn.text = "HIDE CONTROLS" if _bindings_shown else "CONTROLS"
 
 func _on_builder_pressed() -> void:
 	if Game.ui == null or not is_instance_valid(Game.ui) or Game.player == null or not is_instance_valid(Game.player):
