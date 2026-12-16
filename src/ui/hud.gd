@@ -22,6 +22,19 @@ const HULL_SEGMENTS := 24
 const TOAST_W := 360.0
 const TOAST_FONT := 15
 const TOAST_MAX := 6
+const TARGET_W := 336.0
+const TARGET_H := 118.0
+const RADAR_R := 90.0
+
+const TEAM_COLORS: Dictionary = {
+	C.TEAM_PLAYER: Color(0.24, 0.86, 0.80, 1.0),
+	C.TEAM_MERIDIAN: Color(0.38, 0.76, 0.98, 1.0),
+	C.TEAM_PIRATE: Color(0.98, 0.38, 0.32, 1.0),
+	C.TEAM_VAEL: Color(0.72, 0.56, 0.98, 1.0),
+	C.TEAM_KORRUN: Color(1.0, 0.62, 0.30, 1.0),
+	C.TEAM_SWARM: Color(0.72, 0.90, 0.32, 1.0),
+	C.TEAM_NEUTRAL: Color(0.68, 0.73, 0.77, 1.0),
+}
 
 var speed: float = 0.0
 var show_hint: bool = true
@@ -39,6 +52,7 @@ var _toast_style: StyleBoxFlat = null
 var _cursor_hidden: bool = false
 var _slot_parts: Array = []        # slot index -> Array[Dictionary] {def, toggle}
 var _slot_scratch: Array = []      # reusable per-slot arrays
+var _target_state: Targeting.TargetState = null
 
 func _init() -> void:
 	for i in C.BIND_SLOTS:
@@ -53,6 +67,23 @@ func _ready() -> void:
 	_font = ThemeDB.fallback_font
 	_ensure_styles()
 	Ev.on(EV_TOAST, _on_toast)
+	if _target_state == null:
+		_target_state = Targeting.TargetState.new()
+		_target_state.name = "TargetState"
+		add_child(_target_state)
+
+## The player's targeting state node (Tab cycles hostile vessels in sensor range).
+func target_state() -> Targeting.TargetState:
+	return _target_state
+
+## The currently selected target, or null when there is none / it is no longer valid.
+func current_target() -> Vessel:
+	if _target_state == null:
+		return null
+	var t: Vessel = _target_state.target
+	if t != null and is_instance_valid(t) and not t.is_queued_for_deletion() and t.design != null:
+		return t
+	return null
 
 func _exit_tree() -> void:
 	Ev.off(EV_TOAST, _on_toast)
@@ -159,7 +190,11 @@ func _draw() -> void:
 	_draw_hint()
 	_draw_toasts()
 	if v != null:
+		var tgt := current_target()
+		_draw_target_bracket(v, tgt)
 		_draw_cursor()
+		_draw_target_panel(v, tgt)
+		_draw_radar(v, tgt)
 
 func _draw_status(v: Vessel) -> void:
 	var rect := Rect2(MARGIN, size.y - MARGIN - STATUS_H, STATUS_W, STATUS_H)
@@ -514,6 +549,214 @@ func _draw_cursor() -> void:
 		draw_line(sp + d * 12.5, sp + d * 18.5, teal, 2.0, true)
 	draw_circle(sp, 2.4, shadow)
 	draw_circle(sp, 1.6, teal)
+
+# --- targeting / radar ----------------------------------------------------------------------
+
+func _team_color(team: int) -> Color:
+	if TEAM_COLORS.has(team):
+		return TEAM_COLORS[team] as Color
+	return UiTheme.TEXT_DIM
+
+func _team_label(team: int) -> String:
+	match team:
+		C.TEAM_PLAYER:
+			return "PLAYER"
+		C.TEAM_MERIDIAN:
+			return "MERIDIAN"
+		C.TEAM_PIRATE:
+			return "PIRATE"
+		C.TEAM_VAEL:
+			return "VAEL"
+		C.TEAM_KORRUN:
+			return "KORRUN"
+		C.TEAM_SWARM:
+			return "SWARM"
+		C.TEAM_NEUTRAL:
+			return "NEUTRAL"
+		_:
+			return "UNKNOWN"
+
+func _blip_color(player_team: int, other_team: int) -> Color:
+	if other_team == player_team:
+		return UiTheme.TEAL
+	if other_team == C.TEAM_NEUTRAL:
+		return Color(0.66, 0.71, 0.75, 1.0)
+	if C.hostile(player_team, other_team):
+		return UiTheme.RED
+	return UiTheme.AMBER
+
+func _world_to_screen(p: Vector2) -> Vector2:
+	if Game.has_method("world_to_screen"):
+		return Game.world_to_screen(p)
+	if Game.camera == null or not is_instance_valid(Game.camera) or Game.world_viewport == null or not is_instance_valid(Game.world_viewport):
+		return Vector2.ZERO
+	var vis: Vector2 = get_viewport().get_visible_rect().size if is_inside_tree() else size
+	var px: Vector2 = Game.world_viewport.get_visible_rect().size
+	var d: Vector2 = (p - Game.camera.get_screen_center_position()) * Game.camera.zoom
+	return vis * 0.5 + Vector2(d.x * vis.x / maxf(px.x, 1.0), d.y * vis.y / maxf(px.y, 1.0))
+
+func _canvas_per_world() -> float:
+	if Game.camera == null or not is_instance_valid(Game.camera):
+		return 1.0
+	var zx: float = maxf(Game.camera.zoom.x, 0.001)
+	if Game.world_viewport != null and is_instance_valid(Game.world_viewport):
+		var vis: Vector2 = get_viewport().get_visible_rect().size if is_inside_tree() else size
+		var px: Vector2 = Game.world_viewport.get_visible_rect().size
+		return zx * vis.x / maxf(px.x, 1.0)
+	return zx
+
+func _draw_target_bracket(v: Vessel, t: Vessel) -> void:
+	if t == null or not is_instance_valid(t) or t.design == null:
+		return
+	var center_w := Targeting.center(t)
+	var sp := _world_to_screen(center_w)
+	var radius_w := Targeting.radius(t)
+	var screen_r := maxf(radius_w * _canvas_per_world(), 14.0)
+	var h := clampf(screen_r * 0.95 + 10.0, 22.0, 320.0)
+	var col := UiTheme.RED
+	if t.team == v.team:
+		col = UiTheme.TEAL
+	elif t.team == C.TEAM_NEUTRAL:
+		col = Color(0.72, 0.78, 0.82, 1.0)
+	var pulse := 0.80 + 0.20 * sin(_time * 5.0)
+	var c := Color(col.r, col.g, col.b, pulse)
+	var shadow := Color(0.0, 0.02, 0.03, 0.55 * pulse)
+	var margin := 46.0
+	var on_screen := sp.x >= margin and sp.y >= margin and sp.x <= size.x - margin and sp.y <= size.y - margin
+	if on_screen:
+		var arm := clampf(h * 0.36, 7.0, 22.0)
+		var corners: Array[Vector2] = [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
+		for corner: Vector2 in corners:
+			var p := sp + corner * h
+			var ax := Vector2(-corner.x * arm, 0.0)
+			var ay := Vector2(0.0, -corner.y * arm)
+			draw_line(p, p + ax, shadow, 4.6, true)
+			draw_line(p, p + ay, shadow, 4.6, true)
+			draw_line(p, p + ax, c, 2.2, true)
+			draw_line(p, p + ay, c, 2.2, true)
+		# Small mid-edge ticks.
+		draw_line(sp + Vector2(0.0, -h - 5.0), sp + Vector2(0.0, -h + 5.0), c, 1.8, true)
+		draw_line(sp + Vector2(0.0, h - 5.0), sp + Vector2(0.0, h + 5.0), c, 1.8, true)
+		draw_line(sp + Vector2(-h - 5.0, 0.0), sp + Vector2(-h + 5.0, 0.0), c, 1.8, true)
+		draw_line(sp + Vector2(h - 5.0, 0.0), sp + Vector2(h + 5.0, 0.0), c, 1.8, true)
+	else:
+		# Off-screen: pin a small diamond to the screen edge with a pointer toward the target.
+		var edge := Vector2(clampf(sp.x, margin, size.x - margin), clampf(sp.y, margin, size.y - margin))
+		var r := 11.0
+		var pts := PackedVector2Array([edge + Vector2(0, -r), edge + Vector2(r, 0), edge + Vector2(0, r), edge + Vector2(-r, 0), edge + Vector2(0, -r)])
+		draw_polyline(pts, shadow, 4.4, true)
+		draw_polyline(pts, c, 2.0, true)
+		var dirv := sp - edge
+		if dirv.length() > 2.0:
+			var dn := dirv.normalized()
+			var tip := edge + dn * (r + 10.0)
+			var base := edge + dn * (r + 2.0)
+			var perp := Vector2(-dn.y, dn.x)
+			draw_colored_polygon(PackedVector2Array([tip, base + perp * 5.0, base - perp * 5.0]), c)
+
+func _draw_target_panel(v: Vessel, t: Vessel) -> void:
+	if t == null or not is_instance_valid(t) or t.design == null:
+		return
+	var rect := Rect2(MARGIN, MARGIN, TARGET_W, TARGET_H)
+	draw_style_box(_panel_style, rect)
+	var tcol := _team_color(t.team)
+	draw_rect(Rect2(rect.position.x + 3.0, rect.position.y + 8.0, 4.0, TARGET_H - 16.0), tcol, true)
+	var x := rect.position.x + 18.0
+	var w := rect.size.x - 34.0
+	var y := rect.position.y
+	var nm := str(t.design.name).to_upper().strip_edges()
+	if nm == "":
+		nm = "UNKNOWN"
+	if nm.length() > 26:
+		nm = nm.substr(0, 26)
+	_text_left(Vector2(x, y + 27.0), nm, 16, tcol)
+	var kind_txt := str(t.design.meta.get("role", "")).to_upper()
+	if kind_txt == "":
+		kind_txt = t.design.kind.to_upper()
+	if kind_txt == "":
+		kind_txt = "SHIP"
+	_text_right(x + w, y + 27.0, kind_txt, 12, UiTheme.TEXT_DIM)
+	var dist := Targeting.center(v).distance_to(Targeting.center(t))
+	_text_left(Vector2(x, y + 45.0), _team_label(t.team), 12, tcol)
+	_text_right(x + w, y + 45.0, "%d px" % roundi(dist), 13, UiTheme.TEXT)
+	# Hull bar.
+	var hull_frac := _hull_fraction(t)
+	var hull_col := UiTheme.HULL
+	if hull_frac <= 0.25:
+		hull_col = UiTheme.RED
+	elif hull_frac <= 0.5:
+		hull_col = UiTheme.AMBER
+	_text_left(Vector2(x, y + 66.0), "HULL", 12, UiTheme.TEXT_DIM)
+	_text_right(x + w, y + 66.0, "%d%%" % roundi(hull_frac * 100.0), 12, UiTheme.TEXT)
+	draw_rect(Rect2(x, y + 71.0, w, 9.0), UiTheme.BG_TRACK, true)
+	if hull_frac > 0.0:
+		draw_rect(Rect2(x, y + 71.0, w * clampf(hull_frac, 0.0, 1.0), 9.0), hull_col, true)
+	# Shield bar.
+	var sh_cap := float(t.stats.get("shield_cap", 0.0))
+	var sh_frac := 0.0
+	var sh_txt := "NONE"
+	if sh_cap > 0.0:
+		sh_frac = clampf(t.shield / sh_cap, 0.0, 1.0)
+		sh_txt = "%d / %d" % [roundi(t.shield), roundi(sh_cap)]
+	_text_left(Vector2(x, y + 96.0), "SHIELD", 12, UiTheme.TEXT_DIM)
+	_text_right(x + w, y + 96.0, sh_txt, 12, UiTheme.TEXT if sh_cap > 0.0 else UiTheme.TEXT_FAINT)
+	draw_rect(Rect2(x, y + 101.0, w, 7.0), UiTheme.BG_TRACK, true)
+	if sh_frac > 0.0:
+		draw_rect(Rect2(x, y + 101.0, w * sh_frac, 7.0), UiTheme.SHIELD, true)
+
+func _draw_radar(v: Vessel, tgt: Vessel) -> void:
+	var center := Vector2(MARGIN + RADAR_R + 4.0, MARGIN + TARGET_H + 14.0 + RADAR_R + 4.0)
+	var r := RADAR_R
+	draw_circle(center, r + 8.0, Color(UiTheme.BG_PANEL.r, UiTheme.BG_PANEL.g, UiTheme.BG_PANEL.b, 0.84))
+	draw_arc(center, r + 8.0, 0.0, TAU, 64, Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.55), 1.2, true)
+	draw_circle(center, r, Color(0.016, 0.03, 0.044, 0.88))
+	var ring_col := Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.18)
+	draw_arc(center, r * 0.66, 0.0, TAU, 48, ring_col, 1.0, true)
+	draw_arc(center, r * 0.33, 0.0, TAU, 36, ring_col, 1.0, true)
+	draw_line(center + Vector2(-r, 0.0), center + Vector2(r, 0.0), Color(1.0, 1.0, 1.0, 0.07), 1.0, true)
+	draw_line(center + Vector2(0.0, -r), center + Vector2(0.0, r), Color(1.0, 1.0, 1.0, 0.07), 1.0, true)
+	draw_arc(center, r, 0.0, TAU, 64, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.42), 1.6, true)
+	# Sweep wedge.
+	var sweep_dir := Vector2(cos(_time * 1.15), sin(_time * 1.15))
+	draw_line(center, center + sweep_dir.rotated(-0.24) * r, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.07), 3.0, true)
+	draw_line(center, center + sweep_dir * r, Color(UiTheme.TEAL.r, UiTheme.TEAL.g, UiTheme.TEAL.b, 0.24), 1.4, true)
+	# Contacts, scaled to sensor range.
+	var sensor := maxf(float(v.stats.get("sensor_range", 0.0)), 600.0)
+	var pcenter := Targeting.center(v)
+	var inner := r - 9.0
+	if is_inside_tree():
+		for n_v: Node in get_tree().get_nodes_in_group("vessels"):
+			if not (n_v is Vessel):
+				continue
+			var o: Vessel = n_v
+			if o == v or not is_instance_valid(o) or o.is_queued_for_deletion() or o.design == null:
+				continue
+			var rel := Targeting.center(o) - pcenter
+			var scaled := rel / sensor * inner
+			var l := scaled.length()
+			var alpha := 1.0
+			if l > inner:
+				scaled = scaled / maxf(l, 0.001) * inner
+				alpha = 0.34
+			if o.is_derelict:
+				alpha = minf(alpha, 0.42)
+			var bp := center + scaled
+			var col := _blip_color(v.team, o.team)
+			var br := 3.4
+			if o.kind == "drone":
+				br = 2.3
+			draw_circle(bp, br + 1.4, Color(0.0, 0.0, 0.0, 0.55 * alpha))
+			draw_circle(bp, br, Color(col.r, col.g, col.b, alpha))
+			if tgt != null and o == tgt:
+				draw_arc(bp, br + 4.6, 0.0, TAU, 20, Color(UiTheme.RED.r, UiTheme.RED.g, UiTheme.RED.b, 0.95), 1.8, true)
+	# Player marker at the centre, pointing along the ship's heading.
+	var fdir := Vector2.RIGHT.rotated(v.global_rotation)
+	var fperp := Vector2(-fdir.y, fdir.x)
+	var tip := center + fdir * 7.5
+	var bl := center - fdir * 4.5 + fperp * 4.4
+	var br2 := center - fdir * 4.5 - fperp * 4.4
+	draw_colored_polygon(PackedVector2Array([tip, bl, br2]), UiTheme.TEAL)
+	_text_center(center.x, center.y + r + 22.0, "SENSOR  %d px" % roundi(sensor), 11, UiTheme.TEXT_FAINT)
 
 # --- text helpers ---------------------------------------------------------------------------
 
