@@ -326,6 +326,7 @@ func _draw() -> void:
 			_draw_speed(v)
 			_draw_bindings(v)
 	_draw_supplies(v)
+	_draw_economy()
 	_draw_paim_banner()
 	_draw_prompt()
 	_draw_hint()
@@ -1144,6 +1145,91 @@ func _draw_supplies(v: Vessel) -> void:
 	var rect := Rect2(MARGIN, MARGIN, tw + 28.0, 30.0)
 	draw_style_box(_hint_style, rect)
 	_text_left(Vector2(rect.position.x + 14.0, rect.position.y + 20.0), text, 13, UiTheme.TEXT_DIM)
+
+## Mission tracker + credits + faction standing panel (bottom-left above the status panel).
+func _draw_economy() -> void:
+	if Game.player == null or not is_instance_valid(Game.player):
+		return
+	var main_n := Game.main
+	if main_n == null or not is_instance_valid(main_n):
+		return
+	var inv := Inventory.current()
+	var missions_v: Variant = (main_n as Object).get("missions")
+	var rep_v: Variant = (main_n as Object).get("reputation")
+	var missions: MissionManager = missions_v as MissionManager if missions_v is MissionManager else null
+	var rep_mgr: ReputationManager = rep_v as ReputationManager if rep_v is ReputationManager else null
+	if inv == null and missions == null and rep_mgr == null:
+		return
+	var active: Array = missions.active if missions != null else []
+	var shown_n := mini(active.size(), 4)
+	var panel_w := 392.0
+	var panel_h := 58.0 + float(shown_n) * 22.0 + (10.0 if shown_n == 0 else 4.0)
+	var status_h := OF_STATUS_H if Game.player_mode == C.PM_ON_FOOT else STATUS_H
+	var px := MARGIN
+	# Leave room above the status panel for the scanner's off-screen target line.
+	var py := size.y - MARGIN - status_h - 12.0 - panel_h - 34.0
+	if py < 64.0:
+		py = 64.0
+	var rect := Rect2(px, py, panel_w, panel_h)
+	draw_style_box(_panel_style, rect)
+	var x := px + 14.0
+	var w := panel_w - 28.0
+	var y := py + 22.0
+	var cx := x
+	var header := "CONTRACTS %d/%d" % [active.size(), missions.max_active() if missions != null else 4]
+	_text_left(Vector2(cx, y), header, 13, UiTheme.TEAL)
+	var hw := _font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 13).x
+	cx += hw + 12.0
+	if inv != null:
+		var cr_txt := "%d cr" % inv.credits
+		_text_left(Vector2(cx, y), cr_txt, 13, UiTheme.FOCUS_RING)
+	# Faction standing line (current system faction; pirate truce/aggro status on the right).
+	var stand_txt := "Independent space"
+	var stand_col := UiTheme.TEXT_DIM
+	if Game.system is StarSystem and rep_mgr != null:
+		var sys := Game.system as StarSystem
+		var fac := "none"
+		if sys.galaxy != null and sys.sid >= 0 and sys.sid < sys.galaxy.systems.size():
+			fac = str(sys.galaxy.systems[sys.sid].get("faction", "none"))
+		if fac != "" and fac != "none" and Factions.known(fac):
+			stand_txt = "%s  %+d · %s" % [Factions.short_name(fac), rep_mgr.rep(fac), rep_mgr.standing(fac)]
+			stand_col = rep_mgr.standing_color(fac)
+		else:
+			stand_txt = "Unclaimed space  ·  no flag"
+	if rep_mgr != null:
+		var aggro := "Pirates: %s" % rep_mgr.pirate_aggro_label()
+		_text_right(x + w, y, aggro, 11, UiTheme.AMBER if rep_mgr.is_hostile("rust") else UiTheme.TEXT_FAINT)
+	y += 17.0
+	_text_left(Vector2(x, y), stand_txt, 12, stand_col)
+	y += 12.0
+	draw_line(Vector2(x, y), Vector2(x + w, y), Color(UiTheme.BORDER.r, UiTheme.BORDER.g, UiTheme.BORDER.b, 0.28), 1.0)
+	y += 17.0
+	if missions == null or active.is_empty():
+		_text_left(Vector2(x, y), "No active contracts — dock at a station and open its Mission Board.", 11, UiTheme.TEXT_FAINT)
+		return
+	for i in shown_n:
+		var mv: Variant = active[i]
+		if not (mv is Dictionary):
+			continue
+		var m: Dictionary = mv as Dictionary
+		var st := str(m.get("state", "active"))
+		var title := str(m.get("title", "Contract"))
+		if title.length() > 24:
+			title = title.substr(0, 23) + "…"
+		var tcol := UiTheme.TEXT
+		if st == "ready":
+			tcol = UiTheme.GREEN
+		_text_left(Vector2(x, y), "● " + title, 12, tcol)
+		var ptxt := missions.progress_text(m)
+		if st == "ready":
+			ptxt = "READY · " + ptxt
+		var max_pw := 168.0
+		if _font.get_string_size(ptxt, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 11).x > max_pw:
+			ptxt = ptxt.substr(0, 22) + "…"
+		_text_right(x + w, y, ptxt, 11, UiTheme.GREEN if st == "ready" else UiTheme.TEXT_DIM)
+		y += 22.0
+	if active.size() > shown_n:
+		_text_left(Vector2(x, y - 4.0), "+%d more active contract(s)" % (active.size() - shown_n), 11, UiTheme.TEXT_FAINT)
 
 ## Mining beam progress banner above the interaction prompt.
 func _draw_mining(ofp: OnFootPlayer) -> void:

@@ -1,0 +1,65 @@
+{
+	"max_active": 4,
+	"offer_count": 4,
+	"offer_ttl": 900.0,
+	"types": {
+		"deliver": {
+			"title": "Delivery",
+			"base_reward": 190,
+			"rep_reward": 8,
+			"time_limit": 1200.0,
+			"items": ["ferrite_plate", "glass", "medkit", "fuel_cell", "circuits", "biomass", "copper_wire", "oxygen_can"],
+			"qty_min": 4,
+			"qty_max": 10
+		},
+		"hunt": {
+			"title": "Bounty",
+			"base_reward": 240,
+			"rep_reward": 10,
+			"time_limit": 1200.0,
+			"targets": ["rust", "swarm"],
+			"meridian_targets": ["rust"],
+			"count_min": 2,
+			"count_max": 5,
+			"bounty_names": ["Kess the Breaker", "Old Rustjaw", "Vexa Coil", "Hollow Marrow", "The Tin Widow", "Sable Fang", "Grask Nine-Teeth", "Lumen Jack"]
+		},
+		"mine": {
+			"title": "Mining Contract",
+			"base_reward": 170,
+			"rep_reward": 7,
+			"time_limit": 1500.0,
+			"resources": ["ferrite_ore", "copper_ore", "titanium_ore", "silicate", "carbon", "sulfur", "water_ice", "lumen_crystal"],
+			"qty_min": 8,
+			"qty_max": 22
+		},
+		"survey": {
+			"title": "Survey",
+			"base_reward": 210,
+			"rep_reward": 8,
+			"time_limit": 1500.0,
+			"kinds": ["planet", "anomaly", "poi", "asteroid", "star"],
+			"count_min": 2,
+			"count_max": 4
+		},
+		"salvage": {
+			"title": "Salvage Contract",
+			"base_reward": 160,
+			"rep_reward": 7,
+			"time_limit": 1200.0,
+			"count_min": 4,
+			"count_max": 10
+		},
+		"escort": {
+			"title": "Escort",
+			"base_reward": 260,
+			"rep_reward": 11,
+			"time_limit": 900.0,
+			"distance_min": 3200.0,
+			"distance_max": 5200.0
+		}
+	},
+	"reward_rep_bonus_per_tier": 0.06,
+	"abandon_rep": -4,
+	"fail_rep": -6,
+	"blueprint_rewards": ["warp_drive", "cargo_l", "sensor_l", "shield_m", "targeting_computer"]
+}

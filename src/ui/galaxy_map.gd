@@ -517,6 +517,7 @@ func _draw() -> void:
 
 	_draw_header(sz, font, cur, st)
 	_draw_side_panel(sz, font, cur, st)
+	_draw_mission_markers(font)
 	_draw_legend_and_controls(sz, font)
 	SignalTrail.draw_map_overlay(self, Callable(self, "to_screen"), _galaxy, cur)
 	if hover_id >= 0 and hover_id != selected_id:
@@ -611,8 +612,12 @@ func _draw_side_panel(_sz: Vector2, font: Font, cur: int, _st: Dictionary) -> vo
 	var econ_name := str(_galaxy.economy_info(econ_id).get("name", econ_id.capitalize()))
 	_draw_text(font, "%s  ·  %s" % [Galaxy.faction_display(faction), econ_name], Vector2(x, y), 14, UiTheme.TEXT_DIM)
 	y += 16.0
+	var stand_line := _standing_text(show_id, sys)
+	if stand_line != "":
+		_draw_text(font, stand_line, Vector2(x, y + 14.0), 12, _standing_color(show_id, sys))
+		y += 17.0
 	draw_line(Vector2(x, y), Vector2(x + w, y), Color(0.24, 0.86, 0.80, 0.24), 1.0)
-	y += 26.0
+	y += 24.0
 	var stype := str(sys.get("star_type", "G"))
 	var planets := int(sys.get("planet_count", 0))
 	var danger := float(sys.get("danger", 0.0))
@@ -732,6 +737,62 @@ func _draw_legend_and_controls(sz: Vector2, font: Font) -> void:
 			lx += 24.0 + font.get_string_size(str(item[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
 
 # --- text helpers ----------------------------------------------------------------------------
+
+# --- economy overlays: faction standing + active mission markers ------------------------------
+
+func _reputation_manager() -> ReputationManager:
+	if Game.main != null and is_instance_valid(Game.main):
+		var rv: Variant = (Game.main as Object).get("reputation")
+		if rv is ReputationManager:
+			return rv as ReputationManager
+	return null
+
+func _mission_manager() -> MissionManager:
+	if Game.main != null and is_instance_valid(Game.main):
+		var mv: Variant = (Game.main as Object).get("missions")
+		if mv is MissionManager:
+			return mv as MissionManager
+	return null
+
+func _standing_text(sid: int, sys: Dictionary) -> String:
+	var rep_mgr := _reputation_manager()
+	if rep_mgr == null:
+		return ""
+	var fac := str(sys.get("faction", "none"))
+	if fac == "" or fac == "none":
+		return "Standing: independent space  ·  Pirates: %s" % rep_mgr.pirate_aggro_label()
+	return "Standing: %s (%+d)  ·  Pirates: %s" % [rep_mgr.standing(fac), rep_mgr.rep(fac), rep_mgr.pirate_aggro_label()]
+
+func _standing_color(sid: int, sys: Dictionary) -> Color:
+	var rep_mgr := _reputation_manager()
+	if rep_mgr == null:
+		return UiTheme.TEXT_DIM
+	var fac := str(sys.get("faction", "none"))
+	if fac == "" or fac == "none":
+		return UiTheme.TEXT_DIM
+	return rep_mgr.standing_color(fac)
+
+func _draw_mission_markers(font: Font) -> void:
+	var mm := _mission_manager()
+	if mm == null or _galaxy == null:
+		return
+	for m_v: Variant in mm.active:
+		if not (m_v is Dictionary):
+			continue
+		var m: Dictionary = m_v as Dictionary
+		var tsid := int(m.get("target_sid", -1))
+		if tsid < 0 or tsid >= _galaxy.systems.size():
+			continue
+		var pos := to_screen(_galaxy.systems[tsid]["pos"] as Vector2)
+		var col := UiTheme.GREEN if str(m.get("state", "")) == "ready" else UiTheme.FOCUS_RING
+		var r := 8.0
+		var pts := PackedVector2Array([pos + Vector2(0, -r), pos + Vector2(r, 0), pos + Vector2(0, r), pos + Vector2(-r, 0), pos + Vector2(0, -r)])
+		draw_polyline(pts, Color(0.0, 0.0, 0.0, 0.65), 4.0, true)
+		draw_polyline(pts, col, 1.8, true)
+		var lbl := "◆ " + str(m.get("title", "Contract"))
+		if lbl.length() > 34:
+			lbl = lbl.substr(0, 33) + "…"
+		_draw_text(font, lbl, pos + Vector2(12.0, -10.0), 12, col)
 
 func _draw_text(font: Font, text: String, pos: Vector2, fsize: int, col: Color) -> void:
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)

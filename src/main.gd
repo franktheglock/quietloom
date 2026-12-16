@@ -20,6 +20,11 @@ const SCREENS: Dictionary = {
 	"settings": "res://src/ui/settings_screen.gd",
 	"main_menu": "res://src/ui/main_menu.gd",
 	"inventory": "res://src/ui/inventory_screen.gd",
+	"market": "res://src/ui/market_screen.gd",
+	"missions": "res://src/ui/missions_screen.gd",
+	"services": "res://src/ui/services_screen.gd",
+	"decipher": "res://src/ui/decipher_screen.gd",
+	"epilogue": "res://src/ui/epilogue_screen.gd",
 }
 
 const DEFAULT_ARENA := "default"
@@ -45,6 +50,15 @@ var inventory: Inventory = null
 ## 2D radiance-cascade GI + the bridge that submits the live world to it (Milestone 8).
 var gi: GI = null
 var gi_bridge: GIBridge = null
+# Economy / meta managers (Milestone 7): reputation, markets, scrapping, missions, language/mystery,
+# station services. Also exposed through Game metadata.
+var reputation: ReputationManager = null
+var market: MarketManager = null
+var salvage: SalvageManager = null
+var missions: MissionManager = null
+var language: LanguageManager = null
+var services: StationServices = null
+var fleet: Object = null                # optional FleetManager hook (duck-typed when present)
 
 var _save_provider: Galaxy.SaveProvider = null
 var _start_system: int = Galaxy.HOME_ID
@@ -79,14 +93,17 @@ func _ready() -> void:
 	Ev.on("screen_closed", _on_screen_closed)
 	Ev.on("screen_opened", _on_audio_screen_opened)
 	Ev.on("warp", _on_audio_event)
+	Ev.on("reputation_changed", _on_reputation_changed)
 	get_window().size_changed.connect(_apply_resolution)
 	_apply_settings()
+	_apply_reputation_effects()
 
 func _exit_tree() -> void:
 	Ev.off("settings_changed", _apply_settings)
 	Ev.off("screen_closed", _on_screen_closed)
 	Ev.off("screen_opened", _on_audio_screen_opened)
 	Ev.off("warp", _on_audio_event)
+	Ev.off("reputation_changed", _on_reputation_changed)
 	Ev.off("save_request", _on_save_request)
 	if Game.main == self:
 		_stop_audio_loops()
@@ -98,6 +115,28 @@ func _exit_tree() -> void:
 		Game.set("gi", null)
 		gi = null
 		gi_bridge = null
+	if reputation != null:
+		reputation.dispose()
+		reputation = null
+	if market != null:
+		market.dispose()
+		market = null
+	if salvage != null:
+		salvage.dispose()
+		salvage = null
+	if missions != null:
+		missions.dispose()
+		missions = null
+	if language != null:
+		language.dispose()
+		language = null
+	if services != null:
+		services.dispose()
+		services = null
+	for prop: String in ["reputation", "market", "salvage", "missions", "language", "services"]:
+		Game.set(prop, null)
+		if Game.has_meta(prop):
+			Game.remove_meta(prop)
 	if _save_provider != null:
 		var cur: Variant = Save.providers.get("galaxy", null)
 		if cur == _save_provider:
@@ -264,6 +303,26 @@ func _build() -> void:
 	scanner.discoveries = discoveries
 	add_child(scanner)
 
+	# Economy / meta layer: factions & reputation, station markets, wreck scrapping, mission boards,
+	# languages/ruins/mystery, station services. Each registers its own Save provider and Ev hooks.
+	reputation = ReputationManager.new()
+	market = MarketManager.new(reputation)
+	salvage = SalvageManager.new()
+	salvage.inventory = inventory
+	missions = MissionManager.new(reputation)
+	missions.inventory = inventory
+	missions.discoveries = discoveries
+	missions.salvage = salvage
+	language = LanguageManager.new()
+	language.discoveries = discoveries
+	language.inventory = inventory
+	services = StationServices.new(reputation, market, missions, language)
+	services.inventory = inventory
+	for prop: String in ["reputation", "market", "salvage", "missions", "language", "services"]:
+		var mgr_v: Variant = self.get(prop)
+		Game.set(prop, mgr_v)
+		Game.set_meta(prop, mgr_v)
+
 	var hud := Hud.new()
 	hud.name = "Hud"
 	hud_layer.add_child(hud)
@@ -312,6 +371,74 @@ func open_main_menu() -> void:
 	if Game.ui == null or not is_instance_valid(Game.ui):
 		return
 	Game.ui.open("main_menu")
+
+func _physics_process(delta: float) -> void:
+	if missions != null and not get_tree().paused:
+		missions.update(delta)
+
+func _on_reputation_changed(_data: Dictionary) -> void:
+	_apply_reputation_effects()
+
+## Applies reputation thresholds to the encounter director (Rust Choir truce stops ambient pirate
+## wave spawns) and updates the last-safe / mission hooks.
+func _apply_reputation_effects() -> void:
+	if Game.director == null or not is_instance_valid(Game.director):
+		return
+	var director := Game.director as AIDirector
+	if director == null:
+		return
+	var ambient := arena_variant != "empty" and DisplayServer.get_name() != "headless" and is_galaxy
+	if not is_galaxy:
+		return
+	# Truce with the Rust Choir turns off automatic pirate waves until standing drops again.
+	if reputation != null and reputation.pirate_truce():
+		director.auto_waves = false
+	else:
+		director.auto_waves = ambient
+
+# --- station / economy screen openers ---------------------------------------------------------
+
+## Opens the station hub screen for a docked/targeted station (or a specific service screen:
+## "market", "missions", or a services tab like "shipyard"/"hangar"/"crew"/"bar"). Returns the
+## screen node or null.
+func open_station_screen(station: Vessel, service: String = "") -> Node:
+	var ui := Game.ui as ScreenManager
+	if ui == null or not is_instance_valid(ui):
+		return null
+	if station == null or not is_instance_valid(station):
+		return null
+	var scr_name := "services"
+	var args := {
+		"station": station, "services": services, "market": market,
+		"missions": missions, "language": language, "inventory": inventory,
+	}
+	if service == "market":
+		scr_name = "market"
+	elif service == "missions":
+		scr_name = "missions"
+	elif service != "":
+		args["tab"] = service
+	return ui.open(scr_name, args)
+
+func open_decipher(args: Dictionary = {}) -> Node:
+	var ui := Game.ui as ScreenManager
+	if ui == null or not is_instance_valid(ui):
+		return null
+	var a := args.duplicate()
+	if not a.has("language"):
+		a["language"] = language
+	if not a.has("discoveries"):
+		a["discoveries"] = discoveries
+	return ui.open("decipher", a)
+
+func open_epilogue(args: Dictionary = {}) -> Node:
+	var ui := Game.ui as ScreenManager
+	if ui == null or not is_instance_valid(ui):
+		return null
+	var a := args.duplicate()
+	if not a.has("language"):
+		a["language"] = language
+	return ui.open("epilogue", a)
 
 func _on_screen_closed(data: Dictionary) -> void:
 	if str(data.get("name", "")) != "main_menu":
@@ -565,14 +692,31 @@ func new_game(seed_value: int = 0, p_system_id: int = -1) -> void:
 		sd = DEFAULT_GALAXY_SEED
 	Game.galaxy_seed = sd
 	galaxy = Galaxy.generate(sd)
+	if inventory != null:
+		inventory.load_data({})
+		inventory.last_safe_station = ""
 	if discoveries != null:
 		discoveries.reset()
+	if reputation != null:
+		reputation.reset()
+	if market != null:
+		market.reset()
+	if salvage != null:
+		salvage.reset()
+	if missions != null:
+		missions.reset()
+	if language != null:
+		language.reset()
+	if services != null:
+		services.reset()
 	if scanner != null and scanner.has_method("cancel_scan"):
 		scanner.cancel_scan()
 	var sid := p_system_id if p_system_id >= 0 else Galaxy.HOME_ID
 	sid = clampi(sid, 0, maxi(galaxy.systems.size() - 1, 0))
 	_start_system = sid
 	system.setup(galaxy, sid)
+	if salvage != null:
+		salvage.apply_to_system(system)
 	var player := Game.player as Player
 	if player != null:
 		player.system_id = sid
