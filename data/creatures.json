@@ -1,0 +1,100 @@
+{
+"grazer": {
+	"name": "grazer", "shape": "grazer", "biomes": ["verdant", "jungle", "tundra", "ocean"],
+	"temperament": "passive", "hp": 30.0, "speed": 26.0, "damage": 0.0, "size": 11.0,
+	"color": [0.72, 0.62, 0.42], "accent": [0.95, 0.9, 0.75], "herd": [2, 4], "aggro": 0.0,
+	"loot": {"biomass": [1, 2]}, "scannable": true,
+	"desc": "A docile herd browser that crops the low growth with a long flexible snout."
+},
+"flitter": {
+	"name": "flitter", "shape": "flitter", "biomes": ["verdant", "jungle", "tundra", "frozen", "toxic", "fungal", "crystal", "ocean", "stormlocked", "machine"],
+	"temperament": "skittish", "hp": 12.0, "speed": 78.0, "damage": 0.0, "size": 7.0,
+	"color": [0.55, 0.78, 0.9], "accent": [0.98, 0.85, 0.45], "herd": [3, 5], "aggro": 0.0,
+	"loot": {"chitin": [1, 1], "biomass": [1, 1]}, "scannable": true,
+	"desc": "A skittish glider that bursts into the air at the first footstep."
+},
+"stalker": {
+	"name": "stalker", "shape": "stalker", "biomes": ["verdant", "jungle", "desert", "fungal"],
+	"temperament": "predator", "hp": 46.0, "speed": 66.0, "damage": 8.0, "size": 12.0,
+	"color": [0.42, 0.28, 0.36], "accent": [1.0, 0.42, 0.3], "herd": [1, 2], "aggro": 260.0,
+	"loot": {"chitin": [1, 2], "venom_sac": [1, 1]}, "scannable": true,
+	"desc": "A lean pack hunter with glassy eyes that tracks warm bodies through cover."
+},
+"borer": {
+	"name": "borer", "shape": "borer", "biomes": ["verdant", "desert", "fungal", "volcanic", "barren"],
+	"temperament": "defensive", "hp": 34.0, "speed": 24.0, "damage": 6.0, "size": 12.0,
+	"color": [0.58, 0.46, 0.34], "accent": [0.95, 0.8, 0.4], "herd": [1, 2], "aggro": 90.0,
+	"loot": {"chitin": [1, 2], "ferrite_ore": [1, 1]}, "scannable": true,
+	"desc": "A plated burrower that defends its tunnel mouth by headbutting intruders."
+},
+"mimic": {
+	"name": "mimic", "shape": "mimic", "biomes": ["jungle", "toxic"],
+	"temperament": "predator", "hp": 40.0, "speed": 52.0, "damage": 11.0, "size": 13.0,
+	"color": [0.35, 0.58, 0.3], "accent": [0.95, 0.4, 0.55], "herd": [1, 1], "aggro": 200.0,
+	"loot": {"venom_sac": [1, 2], "biomass": [1, 1]}, "scannable": true,
+	"desc": "A patient ambusher that folds itself into the shape of an ordinary shrub."
+},
+"prowler": {
+	"name": "prowler", "shape": "prowler", "biomes": ["tundra", "frozen", "crystal", "stormlocked"],
+	"temperament": "predator", "hp": 44.0, "speed": 74.0, "damage": 9.0, "size": 12.0,
+	"color": [0.62, 0.68, 0.75], "accent": [0.65, 0.95, 1.0], "herd": [1, 2], "aggro": 250.0,
+	"loot": {"chitin": [1, 2], "venom_sac": [1, 1]}, "scannable": true,
+	"desc": "A pale cold-country hunter that runs down prey in short lethal bursts."
+},
+"brute": {
+	"name": "brute", "shape": "brute", "biomes": ["volcanic", "toxic"],
+	"temperament": "defensive", "hp": 90.0, "speed": 34.0, "damage": 14.0, "size": 20.0,
+	"color": [0.5, 0.3, 0.22], "accent": [1.0, 0.55, 0.25], "herd": [1, 1], "aggro": 110.0,
+	"loot": {"chitin": [2, 3], "venom_sac": [1, 1]}, "scannable": true,
+	"desc": "A hulking armoured beast with a temper as heavy as its tread."
+},
+"leviathan": {
+	"name": "leviathan", "shape": "leviathan", "biomes": ["ocean"],
+	"temperament": "passive", "hp": 220.0, "speed": 30.0, "damage": 0.0, "size": 28.0,
+	"color": [0.2, 0.42, 0.56], "accent": [0.6, 0.95, 0.88], "herd": [1, 1], "aggro": 0.0,
+	"loot": {"pearl": [1, 2], "biomass": [2, 3]}, "scannable": true,
+	"desc": "A vast gentle giant that surfaces only to graze on kelp mats."
+},
+"sentinel": {
+	"name": "sentinel", "shape": "sentinel", "biomes": ["machine"],
+	"temperament": "defensive", "hp": 60.0, "speed": 48.0, "damage": 12.0, "size": 14.0,
+	"color": [0.62, 0.64, 0.7], "accent": [1.0, 0.45, 0.3], "herd": [1, 2], "aggro": 180.0,
+	"loot": {"chitin": [1, 2], "circuits": [1, 1]}, "scannable": true,
+	"desc": "A hovering guard unit still patrolling a perimeter whose owners are long gone."
+},
+"drone_hound": {
+	"name": "drone hound", "shape": "drone_hound", "biomes": ["machine"],
+	"temperament": "predator", "hp": 50.0, "speed": 64.0, "damage": 10.0, "size": 12.0,
+	"color": [0.48, 0.5, 0.55], "accent": [0.4, 1.0, 0.55], "herd": [1, 3], "aggro": 240.0,
+	"loot": {"chitin": [1, 2], "ferrite_plate": [1, 1]}, "scannable": true,
+	"desc": "A quadruped machine that hunts by sound and never seems to tire."
+},
+"skitter": {
+	"name": "skitter", "shape": "skitter", "biomes": ["verdant"],
+	"temperament": "skittish", "hp": 10.0, "speed": 86.0, "damage": 0.0, "size": 6.0,
+	"color": [0.5, 0.4, 0.62], "accent": [0.95, 0.75, 1.0], "herd": [3, 6], "aggro": 0.0,
+	"loot": {"chitin": [1, 1]}, "scannable": true,
+	"desc": "A many-legged scavenger that scatters in a rustling wave when approached."
+},
+"shellback": {
+	"name": "shellback", "shape": "shellback", "biomes": ["ocean"],
+	"temperament": "passive", "hp": 70.0, "speed": 14.0, "damage": 0.0, "size": 16.0,
+	"color": [0.7, 0.58, 0.46], "accent": [0.98, 0.92, 0.88], "herd": [1, 3], "aggro": 0.0,
+	"loot": {"pearl": [1, 1], "chitin": [1, 2]}, "scannable": true,
+	"desc": "A slow dome-shelled shore grazer that carries a pearl in its mantle."
+},
+"wisp": {
+	"name": "wisp", "shape": "wisp", "biomes": ["crystal"],
+	"temperament": "skittish", "hp": 8.0, "speed": 60.0, "damage": 0.0, "size": 6.0,
+	"color": [0.55, 0.95, 1.0], "accent": [1.0, 1.0, 1.0], "herd": [2, 4], "aggro": 0.0,
+	"loot": {"lumen_crystal": [1, 1]}, "scannable": true,
+	"desc": "A drifting mote of light that rings like a struck glass when startled."
+},
+"ram": {
+	"name": "ram", "shape": "ram", "biomes": ["tundra"],
+	"temperament": "defensive", "hp": 64.0, "speed": 44.0, "damage": 12.0, "size": 17.0,
+	"color": [0.66, 0.6, 0.52], "accent": [0.9, 0.82, 0.65], "herd": [1, 3], "aggro": 100.0,
+	"loot": {"chitin": [1, 2], "biomass": [1, 2]}, "scannable": true,
+	"desc": "A thick-fleeced tundra ram that lowers its spiral horns at anything that comes close."
+}
+}
