@@ -17,11 +17,12 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 
 ## Lead integration queue (wiring to do in `src/main.gd` / merged files)
 
-- [ ] Player fire groups in `Player._write_pilot_controls`: LMB (`fire` action) triggers slot `part_1` (primary group); the `part_1..part_12` actions trigger their own slot directly (`control.fire["part_N"] = true`). Do after the on-foot worker's `player.gd` merges. Starter ship carries a pulse laser bound to `part_1` at (5,0).
-- [ ] Create `CrewSpawner` in `main.gd` (`Game.crew`) when `src/onfoot/crew_spawner.gd` merges.
+- [x] Player fire groups in `Player._write_pilot_controls` (LMB fires group `part_1`; keys `part_1..part_12` fire their own group; neutral clears `fire`).
+- [x] Create `CrewSpawner` in `main.gd` (`Game.crew`) in the world viewport.
 - [ ] HUD binding bar: show the bound part's sprite/icon per slot (currently key label + dot).
 - [ ] Explosion flashes are overexposed white in big fights (fx tuning: lower peak energy / size).
 - [ ] Starter ship has no sensor part (targeting range falls back to the 600 px minimum).
+- [ ] On-foot camera zoom 2.6 leaves the starter interior small on screen; consider zoom ~3.2 or zoom-to-fit by room size in polish.
 
 ## Log
 
@@ -41,5 +42,5 @@ screenshot was inspected, and the breaker pass has no open crash or save-corrupt
 - **Interior/character art (merged).** 48 interior tiles (floors, walls, machines, doors both orientations, props) with normal and emissive maps, 7 character kinds x 3 frames, 11 on-foot icons. Contact sheet inspected. Art suite: 3,275 checks.
 - **Ship interiors (merged).** `ShipInterior` generated from a ship's parts (rooms, 4-tile doors, hatches, dock doors, props, machines), atmosphere/fire/smoke simulation, pathfinding, and the cut-away `InteriorView` chunk renderer. Suite: 550 checks. Cross-dock walking fixed: `ShipInterior.resolve_circle` accepts open doorway rects that make the out-of-bounds doorway band passable while docked.
 - **Crew AI (merged and wired).** `Vision` (cones, light/sneak/smoke modifiers, exposure), `CrewBrain` (patrol, guard, investigate, combat, search, flee, down; hearing, bodies, alerts, detection events), `CrewSpawner` (crews every crewed vessel, pilots at the helm, civilians on stations, camera-bubble freezing), `InternalTurret` (room defence, EMP and hack reactions), `AIBrain` no-pilot/boarded reactions. Suite: 245 checks; 5-minute station soak with 12 crew clean. Wired as `Game.crew` in the world viewport.
-- **Milestone 3 in progress.** On-foot play worker (boarding, gadgets, hacking, pause-and-aim, HUD) still running.
+- **On-foot play (merged and wired).** `OnFootPlayer` (movement, guns, melee, gadgets, hacking, interaction prompts), `Boarding` (guided docking, dock prompts, hold-F undock), `PauseAim` (+ overlay), `DeathScreen` + respawn, `OnFootFx`, `Player` ON_FOOT/DEAD states, on-foot HUD (health, oxygen, weapon/ammo, gadgets, prompts, hack ring, detection eye and arcs). Suite: 382 checks. Lead fixes on merge: `Character._draw` now draws the 12x12 character-atlas region (was drawing the whole atlas); `Vessel.dock_candidate` no longer rejects loose approaches; player fire groups wired; `test_character` door-span helper made deterministic (cone + walk simulation). On-foot screenshot inspected: interior cut-away with rooms, characters, HUD and hack prompt. **Milestone 3 feature-complete; breaker passes pending.**
 - **Milestone 4 terrain worker launched** (`briefs/terrain.md`): `TileWorld`, biome terrain streaming, planet surfaces, weather, flora, creatures, POIs.

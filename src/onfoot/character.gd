@@ -822,9 +822,14 @@ func _draw() -> void:
 	if knocked_out and alive:
 		rot += PI * 0.5
 	if tex != null:
-		var sz: Vector2 = tex.get_size()
+		# character_tex() returns the shared atlas: draw only this kind/frame's 12x12 region.
+		var src := Rect2(0.0, 0.0, 12.0, 12.0)
+		if Art.has_method("character_rect"):
+			var rv: Variant = Art.call("character_rect", kind, frame)
+			if rv is Rect2:
+				src = rv as Rect2
 		draw_set_transform(Vector2.ZERO, rot, Vector2.ONE)
-		draw_texture_rect(tex, Rect2(-sz * 0.5, sz), false, tint)
+		draw_texture_rect_region(tex, Rect2(-src.size * 0.5, src.size), src, tint)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
 		_draw_fallback(rot, tint)

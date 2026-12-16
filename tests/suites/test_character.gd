@@ -782,10 +782,28 @@ func _find_door_span(interior: Variant, exclude: Variant = null) -> Dictionary:
 				# The real interior's door tiles are 16x16 px, so a spot 14 px from the centre is
 				# 6 px clear of the doorway rect: allow "not inside / touching" checks with radius 5.
 				if not interior.is_solid(ta) and not interior.is_solid(tb) and interior.door_near(pa, 5.0) == null and interior.door_near(pb, 5.0) == null and not _is_prop_tile(interior, ta) and not _is_prop_tile(interior, tb):
-					# Muzzle when facing the door is 3 px ahead of the shooter; the ray must reach the door.
-					var rc: Dictionary = interior.raycast(pa - n * 3.0, pb)
-					if bool(rc.get("hit", false)) and rc.get("door", null) == d:
-						return {"door": d, "normal": n, "pos_a": pa, "pos_b": pb, "room_a": interior.room_at(pa), "room_b": interior.room_at(pb)}
+					# Muzzle when facing the door is 3 px ahead of the shooter. The ray must reach the
+					# door straight on AND with the weapon's spread cone (+-1.2 deg), otherwise a shot
+					# from a spot on a tile boundary can clip a neighbouring prop tile.
+					var muzzle: Vector2 = pa - n * 3.0
+					var clear_cone := true
+					for spread_deg: float in [-1.2, 1.2]:
+						var rc2: Dictionary = interior.raycast(muzzle, muzzle + (-n).rotated(deg_to_rad(spread_deg)) * 60.0)
+						if not (bool(rc2.get("hit", false)) and rc2.get("door", null) == d):
+							clear_cone = false
+							break
+					if clear_cone:
+						# The span must also be walkable: a body of radius 4 crossing the open doorway
+						# from pos_a towards pos_b has to end up on the far side (no prop tile hugging
+						# the walking line that a straight walk would jam against).
+						var was_open: bool = bool(d.open)
+						interior.set_door_open(d, true)
+						var sim: Vector2 = pa
+						for _w: int in 60:
+							sim = interior.resolve_circle(sim + (-n) * (70.0 / 60.0), 4.0)
+						interior.set_door_open(d, was_open)
+						if interior.room_at(sim) == interior.room_at(pb) and interior.room_at(sim) != interior.room_at(pa) and sim.distance_to(pa) > 24.0:
+							return {"door": d, "normal": n, "pos_a": pa, "pos_b": pb, "room_a": interior.room_at(pa), "room_b": interior.room_at(pb)}
 	return {}
 
 ## Tile-direction helpers: returns the floor tile at the low end of the widest room axis and the

@@ -1873,9 +1873,6 @@ func dock_candidate(target: Vessel, tol_px: float = 64.0, tol_deg: float = 35.0)
 							best_s = s
 					if best_s < 0:
 						continue
-					# Do not pick a face that looks away from the clamp's approach direction.
-					if Vector2(_dir_of_rot(best_s)).dot(to_mouth) > 4.0:
-						continue
 					var ang := rad_to_deg(acos(clampf(best_dot, -1.0, 1.0)))
 					if ang > tol_deg:
 						continue

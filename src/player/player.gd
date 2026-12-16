@@ -748,6 +748,17 @@ func _write_pilot_controls(v: Vessel) -> void:
 	c["turn"] = turn_r - turn_l
 	c["boost"] = Input.is_action_pressed("boost")
 	c["brake"] = Input.is_action_pressed("brake")
+	# Weapons: the primary fire button (LMB) fires binding group part_1; the 12 binding keys
+	# (part_1..part_12) each fire their own group directly. Toggle weapons flip on press edges
+	# inside the WeaponController.
+	var fire_map: Dictionary = {}
+	if Input.is_action_pressed("fire"):
+		fire_map["part_1"] = true
+	for i in C.BIND_SLOTS:
+		var slot: String = Keys.SLOT_ACTIONS[i]
+		if Input.is_action_pressed(slot):
+			fire_map[slot] = true
+	c["fire"] = fire_map
 
 func _write_neutral_to(v: Vessel) -> void:
 	if v == null or not is_instance_valid(v):
@@ -757,6 +768,7 @@ func _write_neutral_to(v: Vessel) -> void:
 	c["turn"] = 0.0
 	c["boost"] = false
 	c["brake"] = false
+	c["fire"] = {}
 
 func _write_neutral() -> void:
 	if _vessel_valid():

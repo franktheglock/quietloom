@@ -1,6 +1,6 @@
-class_name ShipInterior
+﻿class_name ShipInterior
 extends RefCounted
-## Ship interior model (DESIGN.md §7): generated deterministically from a vessel's ShipDesign,
+## Ship interior model (DESIGN.md Â§7): generated deterministically from a vessel's ShipDesign,
 ## with rooms, doors, props, atmosphere, breaches, fire, smoke, pathfinding and collision queries.
 ## Tile grid: 8 px tiles, 4x4 tiles per part cell, vessel-local px coordinates.
 
@@ -2349,41 +2349,50 @@ func resolve_circle(local_pos: Vector2, radius: float, open_rects: Array = []) -
 					if d2 > 1e-9:
 						var d := sqrt(d2)
 						pos = Vector2(cx + dx / d * r, cy + dy / d * r)
+					elif pos.x > min_x + 1e-6 and pos.x < max_x - 1e-6 and pos.y > min_y + 1e-6 and pos.y < max_y - 1e-6:
+							# Centre inside a solid tile: only push towards a face whose neighbour tile is
+							# not solid, so a circle inside a multi-tile wall/doorway exits the block.
+							var can_l := not _blocks_circle(Vector2i(tx - 1, ty))
+							var can_r := not _blocks_circle(Vector2i(tx + 1, ty))
+							var can_u := not _blocks_circle(Vector2i(tx, ty - 1))
+							var can_d := not _blocks_circle(Vector2i(tx, ty + 1))
+							if can_l or can_r or can_u or can_d:
+								var dl := (pos.x - min_x) if can_l else INF
+								var dr2 := (max_x - pos.x) if can_r else INF
+								var dt := (pos.y - min_y) if can_u else INF
+								var db := (max_y - pos.y) if can_d else INF
+								var m := minf(minf(dl, dr2), minf(dt, db))
+								if m == dl:
+									pos.x = min_x - r
+								elif m == dr2:
+									pos.x = max_x + r
+								elif m == dt:
+									pos.y = min_y - r
+								else:
+									pos.y = max_y + r
+							else:
+								var dl2 := pos.x - min_x
+								var dr3 := max_x - pos.x
+								var dt2 := pos.y - min_y
+								var db2 := max_y - pos.y
+								var m2 := minf(minf(dl2, dr3), minf(dt2, db2))
+								if m2 == dl2:
+									pos.x = min_x - r
+								elif m2 == dr3:
+									pos.x = max_x + r
+								elif m2 == dt2:
+									pos.y = min_y - r
+								else:
+									pos.y = max_y + r
 					else:
-						# Centre inside a solid tile: only push towards a face whose neighbour tile is
-						# not solid, so a circle inside a multi-tile wall/doorway exits the block.
-						var can_l := not _blocks_circle(Vector2i(tx - 1, ty))
-						var can_r := not _blocks_circle(Vector2i(tx + 1, ty))
-						var can_u := not _blocks_circle(Vector2i(tx, ty - 1))
-						var can_d := not _blocks_circle(Vector2i(tx, ty + 1))
-						if can_l or can_r or can_u or can_d:
-							var dl := (pos.x - min_x) if can_l else INF
-							var dr2 := (max_x - pos.x) if can_r else INF
-							var dt := (pos.y - min_y) if can_u else INF
-							var db := (max_y - pos.y) if can_d else INF
-							var m := minf(minf(dl, dr2), minf(dt, db))
-							if m == dl:
-								pos.x = min_x - r
-							elif m == dr2:
-								pos.x = max_x + r
-							elif m == dt:
-								pos.y = min_y - r
-							else:
-								pos.y = max_y + r
+						# Centre exactly on a tile edge or corner (e.g. sliding along a tile boundary next to
+						# a prop or wall tile): push out along the dominant direction from the tile centre.
+						var tc := Vector2((float(tx) + 0.5) * ts, (float(ty) + 0.5) * ts)
+						var away := pos - tc
+						if absf(away.x) >= absf(away.y):
+							pos.x = (max_x + r) if away.x > 0.0 else (min_x - r)
 						else:
-							var dl2 := pos.x - min_x
-							var dr3 := max_x - pos.x
-							var dt2 := pos.y - min_y
-							var db2 := max_y - pos.y
-							var m2 := minf(minf(dl2, dr3), minf(dt2, db2))
-							if m2 == dl2:
-								pos.x = min_x - r
-							elif m2 == dr3:
-								pos.x = max_x + r
-							elif m2 == dt2:
-								pos.y = min_y - r
-							else:
-								pos.y = max_y + r
+							pos.y = (max_y + r) if away.y > 0.0 else (min_y - r)
 					moved = true
 		if not moved:
 			break

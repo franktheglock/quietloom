@@ -208,6 +208,21 @@ func _fresh_player_ship(t: TestCtx, design: ShipDesign = null, xf: Transform2D =
 	_clear_events()
 	return v
 
+## Removes the crew that the real CrewSpawner (running because the real main scene is booted)
+## automatically puts aboard every non-player vessel, so a test vessel has only test-created crew.
+func _clear_auto_crew(t: TestCtx, v: Vessel) -> void:
+	await t.step(1)
+	var inter_v: Variant = v.get_interior()
+	for occ_v: Variant in (inter_v.occupants as Array).duplicate():
+		if occ_v is Character:
+			var c: Character = occ_v
+			if c.alive:
+				c.die("test_cleanup")
+			if is_instance_valid(c) and c.get_parent() == v:
+				c.queue_free()
+	v.pilot = null
+	await t.step(2)
+
 func _spawn_vessel(design: ShipDesign, xf: Transform2D, team: int) -> Vessel:
 	var v := Vessel.new()
 	v.name = "TestVessel"
@@ -1008,6 +1023,7 @@ func _test_reactor_turret_crate(t: TestCtx) -> void:
 	# --- claim vessel: enemy helm with no living conscious hostile crew ---
 	# The player's own ship stays the piloted vessel; the character is inside the enemy ship.
 	var claim_target := _spawn_vessel(ExampleDesigns.starter_ship(), Transform2D(0.0, Vector2(1500.0, 0.0)), C.TEAM_PIRATE)
+	await _clear_auto_crew(t, claim_target)
 	claim_target.is_derelict = true
 	var claim_spot: Vector2 = OnFootPlayer.helm_stand_spot(claim_target.get_interior())
 	await _place(t, ch, claim_target, claim_spot)
@@ -1036,6 +1052,7 @@ func _test_reactor_turret_crate(t: TestCtx) -> void:
 	if ch == null:
 		return
 	var sab := _spawn_vessel(ExampleDesigns.starter_ship(), Transform2D(0.0, Vector2(1900.0, 0.0)), C.TEAM_PIRATE)
+	await _clear_auto_crew(t, sab)
 	var sab_inter: ShipInterior = sab.get_interior()
 	var crew := _spawn_char(sab, "pirate", Vector2(140.0, 44.0), C.TEAM_PIRATE, true)
 	var brain := AIBrain.new()
