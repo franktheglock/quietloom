@@ -307,6 +307,21 @@ func _build_graphics() -> Control:
 	v.add_child(_slider_row("Resolution scale", "res_scale", 0.5, 1.0))
 	_toggles["auto_perf"] = _make_check("auto_perf")
 	v.add_child(_row("Adaptive performance", _toggles["auto_perf"], "Automatically sheds GI/glow/FX lights if frame time stays high"))
+	_toggles["show_perf_overlay"] = _make_check("show_perf_overlay")
+	v.add_child(_row("Performance overlay [F3]", _toggles["show_perf_overlay"], "Live FPS, 1% low, frame-time graph & engine stats"))
+	var bench_btn := UiTheme.make_button("Open Benchmark Suite")
+	bench_btn.name = "OpenBenchmarkButton"
+	bench_btn.pressed.connect(func() -> void:
+		var ui_v: Variant = Game.ui
+		if ui_v != null and is_instance_valid(ui_v) and ui_v is ScreenManager:
+			var sm := ui_v as ScreenManager
+			var ret := "main_menu" if sm.is_open("main_menu") else ("pause" if sm.is_open("pause") else "")
+			sm.close_all()
+			sm.call_deferred("open", "benchmark", {"return_to": ret})
+		else:
+			_close()
+	)
+	v.add_child(_row("Built-in benchmark", bench_btn, "4-stage performance test with sparklines & JSON report"))
 
 	v.add_child(_section_title("DISPLAY"))
 	_window_opt = OptionButton.new()

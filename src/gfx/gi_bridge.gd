@@ -210,6 +210,12 @@ func _process(delta: float) -> void:
 			_flashes.clear()
 		frames_skipped += 1
 		return
+	# Skip redundant GDScript occluder/emitter scans on intermediate high-FPS frames between
+	# 60 Hz GI ticks (GI keeps the previous frame's irradiance map with UV reprojection).
+	if gi.has_method("wants_feed") and not bool(gi.call("wants_feed")):
+		_deferred_delta += delta
+		frames_skipped += 1
+		return
 	# Under adaptive load (tier >= 1) feed GI at half rate: the previous frame's submissions stay
 	# in GI (clear_frame is only called on an active frame) so the overlay keeps its data.
 	if _perf_tier >= 1:

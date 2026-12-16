@@ -27,6 +27,7 @@ const SCREENS: Dictionary = {
 	"epilogue": "res://src/ui/epilogue_screen.gd",
 	"base": "res://src/ui/base_panel.gd",
 	"tactical": "res://src/ui/tactical_map.gd",
+	"benchmark": "res://src/ui/benchmark_screen.gd",
 }
 
 const DEFAULT_ARENA := "default"
@@ -74,6 +75,7 @@ var tutorial_guide: TutorialGuide = null
 var comms_director: CommsDirector = null
 var waypoints: WaypointSystem = null
 var guide_ui: GuideUI = null
+var perf_overlay: PerfOverlay = null
 var ship_crew: ShipCrew = null
 var _staged_vessels: Array[Vessel] = []
 var _staging_t: float = 0.0
@@ -127,10 +129,10 @@ func _exit_tree() -> void:
 	Ev.off("reputation_changed", _on_reputation_changed)
 	Ev.off("tutorial_changed", _on_tutorial_changed)
 	Ev.off("save_request", _on_save_request)
-	for key_m: String in ["tutorial", "comms", "waypoints", "ship_crew"]:
+	for key_m: String in ["tutorial", "comms", "waypoints", "ship_crew", "perf_overlay"]:
 		if Game.has_meta(key_m):
 			var mv: Variant = Game.get_meta(key_m)
-			if mv != null and is_instance_valid(mv) and (mv as Node).get_parent() == self:
+			if mv != null and is_instance_valid(mv) and ((mv as Node).get_parent() == self or (mv as Node).get_parent().get_parent() == self):
 				Game.remove_meta(key_m)
 	if Game.get("ship_crew") == ship_crew:
 		Game.set("ship_crew", null)
@@ -441,6 +443,15 @@ func _build() -> void:
 		if ResourceLoader.exists(screen_path):
 			ui.register(screen_name, screen_path)
 
+	var perf_layer := CanvasLayer.new()
+	perf_layer.name = "PerfOverlayLayer"
+	perf_layer.layer = 10
+	perf_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(perf_layer)
+	perf_overlay = PerfOverlay.new()
+	perf_layer.add_child(perf_overlay)
+	Game.set_meta("perf_overlay", perf_overlay)
+
 	# --- the player's starter ship ---
 	if is_galaxy and system != null:
 		_spawn_galaxy_starter(player as Player)
@@ -450,8 +461,10 @@ func _build() -> void:
 		if fleet != null and starter != null and is_instance_valid(fleet):
 			fleet.register_owned(starter, "player")
 	# Title screen on a normal windowed launch (never under tests/tools, `--no-menu` skips it,
-	# `--menu` forces it for screenshots).
-	if _want_main_menu():
+	# `--menu` forces it for screenshots; `--benchmark` jumps straight into the built-in benchmark).
+	if OS.get_cmdline_user_args().has("--benchmark"):
+		call_deferred("open_benchmark", true)
+	elif _want_main_menu():
 		call_deferred("open_main_menu")
 
 ## True when this main is the actual launched game scene (not a test/tool instance).
@@ -470,11 +483,17 @@ func _want_main_menu() -> bool:
 		return false
 	return tree.current_scene == self
 
-## Opens the title screen (Continue / New Game / Load / Settings / Quit).
+## Opens the title screen (Continue / New Game / Load / Settings / Benchmark / Quit).
 func open_main_menu() -> void:
 	if Game.ui == null or not is_instance_valid(Game.ui):
 		return
 	Game.ui.open("main_menu")
+
+## Opens the built-in performance benchmark screen.
+func open_benchmark(autostart: bool = false, return_to: String = "") -> void:
+	if Game.ui == null or not is_instance_valid(Game.ui):
+		return
+	Game.ui.open("benchmark", {"autostart": autostart, "return_to": return_to})
 
 var _ambient_sync_t: float = 0.0
 
@@ -603,13 +622,24 @@ func open_epilogue(args: Dictionary = {}) -> Node:
 	return ui.open("epilogue", a)
 
 func _on_screen_closed(data: Dictionary) -> void:
-	if str(data.get("name", "")) != "main_menu":
+	var sname := str(data.get("name", ""))
+	if sname == "benchmark":
+		var bd_v: Variant = data.get("data", {})
+		var bd: Dictionary = bd_v if bd_v is Dictionary else {}
+		var ret := str(bd.get("return_to", ""))
+		if ret != "" and Game.ui != null and is_instance_valid(Game.ui) and Game.ui.has_screen(ret):
+			Game.ui.call_deferred("open", ret)
+		_sync_audio_state()
+		return
+	if sname != "main_menu":
 		return
 	var d_v: Variant = data.get("data", {})
 	var d: Dictionary = d_v if d_v is Dictionary else {}
 	var action := str(d.get("action", ""))
 	if action == "new_game" or action == "load":
 		call_deferred("_apply_menu_action", d.duplicate())
+	elif action == "benchmark":
+		call_deferred("open_benchmark", false, "main_menu")
 	_audio_combat_hold = 0.0
 	_sync_audio_state()
 

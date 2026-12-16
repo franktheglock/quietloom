@@ -13,6 +13,9 @@ const RESPAWN_TIME := 60.0
 const MAX_LIGHTS := 6
 const SPAWN_BASE := 0.032
 const SIZE_SCALE := 1.3
+const _SHADOW_COL := Color(0.0, 0.0, 0.0, 0.2)
+const _SHADOW_OVAL_X := [1.0, 0.7071, 0.0, -0.7071, -1.0, -0.7071, 0.0, 0.7071]
+const _SHADOW_OVAL_Y := [0.0, 0.2970, 0.42, 0.2970, 0.0, -0.2970, -0.42, -0.2970]
 
 var planet: Planet = null
 var active: bool = false
@@ -402,12 +405,39 @@ func _draw() -> void:
 	if planet == null:
 		return
 	var off := planet.center
+	var has_cull := _last_view.x > 0.0 and _last_center.x < 1e11
+	var min_x := _last_center.x - _last_view.x * 0.5 - 48.0
+	var max_x := _last_center.x + _last_view.x * 0.5 + 48.0
+	var min_y := _last_center.y - _last_view.y * 0.5 - 48.0
+	var max_y := _last_center.y + _last_view.y * 0.5 + 48.0
+	var visible_plants: Array[Dictionary] = []
+	# Pass 1: batch all ground shadows together (zero transform changes).
 	for p_v: Variant in _active:
 		var p: Dictionary = p_v
 		if bool(p["harvested"]):
 			continue
 		var pos: Vector2 = p["pos"]
-		_draw_plant(p, pos - off)
+		if has_cull and (pos.x < min_x or pos.x > max_x or pos.y < min_y or pos.y > max_y):
+			continue
+		visible_plants.append(p)
+		var lpos := pos - off
+		var s := float(p["size"])
+		var sx := lpos.x
+		var sy := lpos.y + s * 0.18
+		var sr := s * 0.42
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(sx + sr, sy),
+			Vector2(sx + sr * 0.7071, sy + sr * 0.2970),
+			Vector2(sx, sy + sr * 0.42),
+			Vector2(sx - sr * 0.7071, sy + sr * 0.2970),
+			Vector2(sx - sr, sy),
+			Vector2(sx - sr * 0.7071, sy - sr * 0.2970),
+			Vector2(sx, sy - sr * 0.42),
+			Vector2(sx + sr * 0.7071, sy - sr * 0.2970),
+		]), _SHADOW_COL)
+	# Pass 2: draw plant bodies.
+	for p2: Dictionary in visible_plants:
+		_draw_plant(p2, (p2["pos"] as Vector2) - off)
 
 func _draw_plant(p: Dictionary, pos: Vector2) -> void:
 	var s := float(p["size"])
@@ -415,10 +445,6 @@ func _draw_plant(p: Dictionary, pos: Vector2) -> void:
 	var acc: Color = p["accent"]
 	var shape := str(p["shape"])
 	var sway := sin(_sway_time * 1.7 + float(p["phase"])) * s * 0.11
-	# soft ground shadow
-	draw_set_transform(pos + Vector2(0.0, s * 0.18), 0.0, Vector2(1.0, 0.42))
-	draw_circle(Vector2.ZERO, s * 0.42, Color(0.0, 0.0, 0.0, 0.2))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	match shape:
 		"fern":
 			var tip := pos + Vector2(sway, -s * 0.95)
@@ -480,9 +506,7 @@ func _draw_plant(p: Dictionary, pos: Vector2) -> void:
 		"pitcher":
 			var ptop := pos + Vector2(sway, -s * 0.62)
 			draw_line(pos, ptop, col.darkened(0.25), 1.8)
-			draw_set_transform(ptop + Vector2(s * 0.08, s * 0.2), 0.2, Vector2(0.78, 1.0))
-			draw_circle(Vector2.ZERO, s * 0.36, col)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_circle(ptop + Vector2(s * 0.08, s * 0.2), s * 0.32, col)
 			draw_circle(ptop + Vector2(s * 0.08, -s * 0.18), s * 0.18, acc)
 			draw_line(ptop + Vector2(s * 0.1, -s * 0.2), ptop + Vector2(s * 0.34, -s * 0.46), col.darkened(0.1), 1.8)
 		"cactus":

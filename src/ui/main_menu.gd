@@ -201,6 +201,11 @@ func _build() -> void:
 	settings_btn.pressed.connect(_on_settings)
 	_main_panel.add_child(settings_btn)
 
+	var bench_btn := UiTheme.make_button("Benchmark")
+	bench_btn.name = "BenchmarkButton"
+	bench_btn.pressed.connect(_on_benchmark)
+	_main_panel.add_child(bench_btn)
+
 	var quit_btn := UiTheme.make_button("Quit to Desktop")
 	quit_btn.name = "QuitButton"
 	quit_btn.add_theme_color_override("font_hover_color", Color(1.0, 0.86, 0.82, 1.0))
@@ -330,3 +335,6 @@ func _on_new_game_pressed() -> void:
 func _on_settings() -> void:
 	if Game.ui != null and is_instance_valid(Game.ui) and Game.ui.has_method("open"):
 		Game.ui.open("settings")
+
+func _on_benchmark() -> void:
+	close_menu({"action": "benchmark"})

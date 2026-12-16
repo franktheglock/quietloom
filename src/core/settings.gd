@@ -24,6 +24,7 @@ const DEFAULTS := {
 	"flight_assist": true,
 	"pilot_turrets_follow_mouse": true,  # player-piloted ship weapons track the mouse cursor
 	"auto_perf": true,          # adaptive performance safety net (drops optional effects under load)
+	"show_perf_overlay": false, # live FPS / frame-time monitor overlay (F3 toggles)
 	"keybinds": {},             # action -> {key: int} or {mouse: int}; see Keys
 }
 

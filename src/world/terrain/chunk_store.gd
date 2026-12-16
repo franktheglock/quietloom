@@ -8,6 +8,9 @@ const CHUNK_TILES := 32
 const CHUNK_PX := 512
 const MARGIN_LOAD := 1
 const MARGIN_UNLOAD := 3
+## Cap synchronous 512x512 chunk builds per frame during live windowed panning so chunk
+## streaming never causes 20+ ms frame spikes (initial load & headless tests stay immediate).
+const MAX_LIVE_CHUNKS_PER_FRAME := 1
 
 var world: TileWorld = null
 var gen: TerrainGen = null
@@ -263,12 +266,29 @@ func stream(view_center: Vector2, view_size: Vector2) -> void:
 			need.append([d.length_squared(), cc2])
 	if need.size() > 1:
 		need.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	var had_loaded := not _loaded.is_empty()
+	var budget: int = MAX_LIVE_CHUNKS_PER_FRAME if (had_loaded and DisplayServer.get_name() != "headless") else 1000000
+	var remaining := need.size()
 	for item: Array in need:
+		if last_generated >= budget:
+			break
 		var cc3: Vector2i = item[1]
 		if load_chunk(cc3):
 			last_generated += 1
+			remaining -= 1
+	# Hide loaded chunks that sit outside the visible + 1-chunk margin so off-screen sprites
+	# do not incur draw calls or PointLight2D passes while remaining cached in memory.
+	for cc_v2: Variant in _loaded:
+		var cc_vis: Vector2i = cc_v2
+		var e_vis: Dictionary = _loaded[cc_v2]
+		var sp_v: Variant = e_vis.get("sprite", null)
+		if sp_v is Sprite2D:
+			var sp := sp_v as Sprite2D
+			var vis := cc_vis.x >= c0x - MARGIN_LOAD and cc_vis.x <= c1x + MARGIN_LOAD and cc_vis.y >= c0y - MARGIN_LOAD and cc_vis.y <= c1y + MARGIN_LOAD
+			if sp.visible != vis:
+				sp.visible = vis
 	_last_bounds = bounds
-	_bounds_valid = true
+	_bounds_valid = remaining <= 0
 	var t1 := Time.get_ticks_usec()
 	last_stream_ms = float(t1 - t0) / 1000.0
 	if last_generated > 0:
